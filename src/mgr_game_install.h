@@ -26,6 +26,8 @@ ManifestView Manifest();
 [[nodiscard]] uint64_t TotalBytes(ManifestView manifest);
 
 // Where the supported xex identifies itself (XEX2 execution info).
+// TODO(tu4-dlc-mods): also accept disc v4 + title update 4 (delta 0.0.0.4 -> 0.0.4.4), which Jetstream
+// Sam, Blade Wolf and the VR DLC (data106-108) need.
 inline constexpr uint32_t kTitleId = 0x4B4E080A;
 inline constexpr uint32_t kMediaId = 0x6CC18291;
 inline constexpr uint32_t kVersion = 4;

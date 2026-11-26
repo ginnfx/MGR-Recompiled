@@ -109,6 +109,8 @@ bool VerifyBlocks(const Mapping& file, size_t base, uint64_t total_blocks) {
 
 }  // namespace
 
+// TODO(tu4-dlc-mods): the disc v4 executable only recognises data101-105; data106-108 (VR, Jetstream
+// Sam, Blade Wolf) install here but stay unused until the title update 4 build exists.
 DlcPackage CheckDlcPackage(const fs::path& package) {
   DlcPackage result;
   const Mapping file(package);

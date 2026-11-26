@@ -1,4 +1,5 @@
 # MGR-specific codegen hints (analysis gaps found by rexglue validate)
+# TODO(tu4-dlc-mods): every address here is for disc v4 (0.0.0.4); a title update 4 build needs its own set.
 
 [functions]
 "0x8266A500" = {}
