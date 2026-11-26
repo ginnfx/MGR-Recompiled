@@ -123,7 +123,7 @@ u32 Video::AllocateBindlessTextureSlot() {
 
 void Video::FreeBindlessTextureSlot(u32 slot) {
   auto &s = state();
-  std::lock_guard lock(s.mutex);
+  const auto lock = LockUnlessInOverlayHook(s);
   ParkDescriptorSlotLocked(s, slot, kNullTexture2DDescriptorIndex);
 }
 

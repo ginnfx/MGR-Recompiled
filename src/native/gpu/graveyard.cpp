@@ -137,7 +137,7 @@ void Video::ParkTextureUntilFence(std::unique_ptr<plume::RenderTexture> tex) {
   if (!tex)
     return;
   auto &s = state();
-  std::lock_guard lock(s.mutex);
+  const auto lock = LockUnlessInOverlayHook(s);
   s.texture_graveyard[Video::RetireSlot("texture")].push_back(std::move(tex));
 }
 
@@ -146,7 +146,7 @@ void Video::ParkTextureUntilFence(
   if (!view)
     return;
   auto &s = state();
-  std::lock_guard lock(s.mutex);
+  const auto lock = LockUnlessInOverlayHook(s);
   s.texture_view_graveyard[Video::RetireSlot("texture view")].push_back(
       std::move(view));
 }
