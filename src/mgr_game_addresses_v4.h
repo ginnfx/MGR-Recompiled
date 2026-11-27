@@ -30,6 +30,10 @@
 // Model LOD (mgr_lod.cpp).
 #define Game_LodChooseLevel sub_82BF8758
 
+// File layer (mgr_mods.cpp): name -> mount entry, name -> size.
+#define Game_FileFindMount sub_828B4D70
+#define Game_FileSize sub_828B4C68
+
 // Chapter menu (mgr_test_unlock.cpp).
 #define Game_IsChapterCleared sub_82C35600  // (stage, category)
 
@@ -80,6 +84,9 @@ inline constexpr uint32_t kMenuInput = 0x83739CD0;
 inline constexpr uint32_t kSoundMove = 0x8218A538;
 inline constexpr uint32_t kSoundBack = 0x8218A524;
 inline constexpr uint32_t kSoundSelect = 0x8218A660;
+
+// Binder-less mount entry: the file is read from Game:\media\<name> (mgr_mods.cpp).
+inline constexpr uint32_t kFileDefaultMount = 0x83534158;
 
 // D3D device pointer kept by the engine (native/d3d_functions.h).
 inline constexpr uint32_t kEngineDevicePointer = 0x83733A08;

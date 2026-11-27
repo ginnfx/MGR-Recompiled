@@ -7,6 +7,7 @@
 #include <rex/rex_app.h>
 #include "mgr_game_addresses.h"
 #include "mgr_title_update.h"
+#include "mgr_mods.h"
 
 #include <crt_externs.h>
 #include <unistd.h>
@@ -235,6 +236,14 @@ class MgrApp : public rex::ReXApp {
       std::fprintf(stderr, "[mgr] cannot create %s: %s\n", root.c_str(), error.message().c_str());
   }
 
+  // mgr_mods_root, or mods/ beside the installed game in the packaged app.
+  std::filesystem::path ModsRoot() const {
+    const std::string configured = rex::cvar::GetFlagByName("mgr_mods_root");
+    if (!configured.empty()) return configured;
+    if (bundle_layout_) return bundle_layout_->game.parent_path() / "mods";
+    return {};
+  }
+
   // The .app ships the disc build (mgr) and the title update 4 build (mgr_tu4).
   // Each hands over to the other when the installed files call for it: TU4
   // when game-tu4 is installed, the disc build otherwise.
@@ -318,6 +327,7 @@ class MgrApp : public rex::ReXApp {
         rex::cvar::GetFlagByName("vulkan_output_resolution").c_str());
     DumpGuestImageIfRequested();
     MgrInstallPendingDlc(DlcPendingDir());
+    MgrModsSetup(runtime()->file_system(), game_root_, ModsRoot());
     MgrPromptDeviceInstall();
     const char* perf_log = std::getenv("MGR_PERF_LOG");
     if (perf_log && perf_log[0] == '1') MgrStartSessionLog(MGR_BUILD_ID);

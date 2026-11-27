@@ -1,0 +1,30 @@
+diff --git a/src/filesystem/virtual_file_system.cpp b/src/filesystem/virtual_file_system.cpp
+index 682b23d..f0d6a92 100644
+--- a/src/filesystem/virtual_file_system.cpp
++++ b/src/filesystem/virtual_file_system.cpp
+@@ -115,10 +115,21 @@ Entry* VirtualFileSystem::ResolvePath(const std::string_view path) {
+     normalized_path = resolved_path;
+   }
+ 
+-  // Find the device.
+-  auto it = std::find_if(devices_.cbegin(), devices_.cend(), [&](const auto& d) {
+-    return rex::string::utf8_starts_with_case(normalized_path, d->mount_path());
+-  });
++  // Find the device: the longest mount path that prefixes the request on a
++  // path boundary, so a device mounted inside another one (MGR mods mount
++  // \Device\Harddisk0\Partition1\media\ui over the game device) wins.
++  auto it = devices_.cend();
++  size_t best_length = 0;
++  for (auto d = devices_.cbegin(); d != devices_.cend(); ++d) {
++    const auto& mount = (*d)->mount_path();
++    if (!rex::string::utf8_starts_with_case(normalized_path, mount)) continue;
++    const bool at_boundary = normalized_path.size() == mount.size() || mount.empty() ||
++                             mount.back() == '\\' || normalized_path[mount.size()] == '\\';
++    if (at_boundary && (it == devices_.cend() || mount.size() > best_length)) {
++      it = d;
++      best_length = mount.size();
++    }
++  }
+   if (it == devices_.cend()) {
+     REXFS_WARN("VFS: '{}' -> [no device]", path);
+     // Supress logging the error for ShaderDumpxe:\CompareBackEnds as this is

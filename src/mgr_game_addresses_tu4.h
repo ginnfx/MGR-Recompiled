@@ -35,6 +35,9 @@
 // #define Game_OptionsRowHelpText  // v4 82C4C6A0: unmapped, hooks compiled out; no candidate (code changed)
 // #define Game_SaveDataRequest  // v4 82C39DD8: unmapped, hooks compiled out; candidate 82C6FE10 (12/24, code changed)
 
+// #define Game_FileFindMount  // v4 828B4D70: TU4 candidate 828D33F0 (uses the mount table and the
+// #define Game_FileSize       // v4 828B4C68: default entry) but its code changed (4/40); mods off on TU4.
+
 namespace mgr::game {
 
 // Loaded image range (generated/tu4/mgr_pch.h: REX_IMAGE_SIZE 0x1E00000).
@@ -68,5 +71,6 @@ inline constexpr uint32_t kSoundBack = 0x8218D62C;    // "core_se_sys_cancel"
 inline constexpr uint32_t kSoundSelect = 0x8218D720;  // "core_se_sys_decide_s"
 
 inline constexpr uint32_t kEngineDevicePointer = 0x83ACD818;  // x40
+inline constexpr uint32_t kFileDefaultMount = 0x838D1678;     // x5
 
 }  // namespace mgr::game
