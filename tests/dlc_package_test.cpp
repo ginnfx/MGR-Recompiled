@@ -56,9 +56,47 @@ DlcCheck Check(const std::vector<uint8_t>& bytes) {
   return result;
 }
 
+mgr_install::TitleUpdateCheck CheckTu(const std::vector<uint8_t>& bytes) {
+  const fs::path path = Write(bytes, "tu");
+  const auto result = mgr_install::CheckTitleUpdate(path).check;
+  fs::remove(path);
+  return result;
+}
+
+// Title update 4 header: content type 0x000B0000, media ID, version 4 on base 4.
+std::vector<uint8_t> FakeTitleUpdate(uint32_t version = mgr_install::kTitleUpdateVersion,
+                                     uint32_t media = mgr_install::kMediaId) {
+  auto b = FakePackage(mgr_install::kTitleId, mgr_install::kTitleUpdateContent);
+  Put32(b, 0x354, media);
+  Put32(b, 0x358, version);
+  Put32(b, 0x35C, mgr_install::kVersion);
+  return b;
+}
+
+void TestTitleUpdate() {
+  using mgr_install::TitleUpdateCheck;
+  const auto tu = FakeTitleUpdate();
+  assert(CheckTu(tu) == TitleUpdateCheck::kOk);
+  assert(CheckTu(FakeTitleUpdate(3)) == TitleUpdateCheck::kOtherVersion);
+  assert(CheckTu(FakeTitleUpdate(4, 0x12345678)) == TitleUpdateCheck::kOtherVersion);
+  assert(CheckTu(FakePackage()) == TitleUpdateCheck::kNotTitleUpdate);  // DLC
+  auto other = tu;
+  Put32(other, 0x360, 0x5345085E);
+  assert(CheckTu(other) == TitleUpdateCheck::kOtherGame);
+  auto damaged = tu;
+  damaged[kBase + 2 * kBlock + 7] ^= 0xFF;
+  assert(CheckTu(damaged) == TitleUpdateCheck::kDamaged);
+  assert(CheckTu(std::vector<uint8_t>(64, 0)) == TitleUpdateCheck::kNotPackage);
+  // A title update is never accepted as DLC.
+  assert(Check(tu) == DlcCheck::kNotDlc);
+  for (auto c : {TitleUpdateCheck::kOk, TitleUpdateCheck::kOtherVersion, TitleUpdateCheck::kDamaged})
+    assert(*mgr_install::Describe(c) != '\0');
+}
+
 }  // namespace
 
 int main() {
+  TestTitleUpdate();
   assert(mgr_install::DamagedPackagePath("pending/wolf.pkg") == fs::path("pending/wolf.pkg.damaged"));
   assert(mgr_install::IsPendingPackageFile("pending/wolf"));
   assert(!mgr_install::IsPendingPackageFile("pending/wolf.partial"));

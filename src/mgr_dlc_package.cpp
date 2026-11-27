@@ -107,10 +107,76 @@ bool VerifyBlocks(const Mapping& file, size_t base, uint64_t total_blocks) {
   return true;
 }
 
+constexpr size_t kVersionOffset = 0x358;
+constexpr size_t kBaseVersionOffset = 0x35C;
+constexpr size_t kMediaIdOffset = 0x354;
+
+enum class LayoutCheck { kOk, kUnsupported, kDamaged };
+
+// Read-only STFS volume whose data blocks all match their level-0 hashes.
+LayoutCheck CheckLayout(const Mapping& file) {
+  const uint8_t* h = file.data;
+  const uint8_t* descriptor = h + kDescriptorOffset;
+  const bool read_only = descriptor[2] & 1;
+  if (ReadBE32(h + kVolumeTypeOffset) != 0 || !read_only) return LayoutCheck::kUnsupported;
+  const uint32_t header_size = ReadBE32(h + kHeaderSizeOffset);
+  const size_t base = (size_t(header_size) + kBlockSize - 1) & ~(kBlockSize - 1);
+  const uint32_t total_blocks = ReadBE32(descriptor + 0x1C);
+  // With no blocks VerifyBlocks would check nothing and pass.
+  if (total_blocks == 0) return LayoutCheck::kDamaged;
+  return VerifyBlocks(file, base, total_blocks) ? LayoutCheck::kOk : LayoutCheck::kDamaged;
+}
+
 }  // namespace
 
-// TODO(tu4-dlc-mods): the disc v4 executable only recognises data101-105; data106-108 (VR, Jetstream
-// Sam, Blade Wolf) install here but stay unused until the title update 4 build exists.
+TitleUpdatePackage CheckTitleUpdate(const fs::path& package) {
+  TitleUpdatePackage result;
+  const Mapping file(package);
+  if (!file.data || file.size < kMinHeaderBytes) return result;
+  const uint8_t* h = file.data;
+  const uint32_t magic = ReadBE32(h);
+  if (magic != kMagicLive && magic != kMagicPirs) return result;
+  result.size = file.size;
+  result.name = DisplayName(h + kDisplayNameOffset);
+  auto with = [&](TitleUpdateCheck check) { return TitleUpdatePackage{check, result.name, result.size}; };
+  if (ReadBE32(h + kTitleIdOffset) != kTitleId) return with(TitleUpdateCheck::kOtherGame);
+  if (ReadBE32(h + kContentTypeOffset) != kTitleUpdateContent) return with(TitleUpdateCheck::kNotTitleUpdate);
+  if (ReadBE32(h + kMediaIdOffset) != kMediaId || ReadBE32(h + kVersionOffset) != kTitleUpdateVersion ||
+      ReadBE32(h + kBaseVersionOffset) != kVersion)
+    return with(TitleUpdateCheck::kOtherVersion);
+  switch (CheckLayout(file)) {
+    case LayoutCheck::kOk: return with(TitleUpdateCheck::kOk);
+    case LayoutCheck::kUnsupported: return with(TitleUpdateCheck::kUnsupported);
+    case LayoutCheck::kDamaged: return with(TitleUpdateCheck::kDamaged);
+  }
+  return with(TitleUpdateCheck::kUnsupported);
+}
+
+const char* Describe(TitleUpdateCheck check) {
+  switch (check) {
+    case TitleUpdateCheck::kOk:
+      return "Title update 4 found. Jetstream Sam, Blade Wolf and the VR missions can be installed.";
+    case TitleUpdateCheck::kNotPackage:
+      return "That's not an Xbox 360 content package. Title updates are files named like "
+             "tu00000004_00000000.";
+    case TitleUpdateCheck::kOtherGame:
+      return "That title update is for a different game. MGR:R has title ID 4B4E080A.";
+    case TitleUpdateCheck::kNotTitleUpdate:
+      return "That's MGR:R content, but not a title update (DLC, a save or a theme).";
+    case TitleUpdateCheck::kOtherVersion:
+      return "That's an MGR:R title update, but not title update 4 for this disc release "
+             "(media ID 6CC18291, version 0.0.0.4).";
+    case TitleUpdateCheck::kUnsupported:
+      return "That title update uses a package layout setup can't read yet.";
+    case TitleUpdateCheck::kDamaged:
+      return "That title update is damaged. Some of it doesn't match its own checksums, so grab a "
+             "fresh copy.";
+  }
+  return "";
+}
+
+// Disc v4 recognises data101-105 only; data106-108 (VR, Jetstream Sam, Blade
+// Wolf) are used by the title update 4 build.
 DlcPackage CheckDlcPackage(const fs::path& package) {
   DlcPackage result;
   const Mapping file(package);
@@ -124,16 +190,11 @@ DlcPackage CheckDlcPackage(const fs::path& package) {
   if (ReadBE32(h + kContentTypeOffset) != kMarketplaceContent)
     return {DlcCheck::kNotDlc, result.name, result.size};
 
-  const uint8_t* descriptor = h + kDescriptorOffset;
-  const bool read_only = descriptor[2] & 1;
-  if (ReadBE32(h + kVolumeTypeOffset) != 0 || !read_only)
-    return {DlcCheck::kUnsupported, result.name, result.size};
-  const uint32_t header_size = ReadBE32(h + kHeaderSizeOffset);
-  const size_t base = (size_t(header_size) + kBlockSize - 1) & ~(kBlockSize - 1);
-  const uint32_t total_blocks = ReadBE32(descriptor + 0x1C);
-  // With no blocks the loop below would verify nothing and pass.
-  if (total_blocks == 0) return {DlcCheck::kDamaged, result.name, result.size};
-  result.check = VerifyBlocks(file, base, total_blocks) ? DlcCheck::kOk : DlcCheck::kDamaged;
+  switch (CheckLayout(file)) {
+    case LayoutCheck::kOk: result.check = DlcCheck::kOk; break;
+    case LayoutCheck::kUnsupported: result.check = DlcCheck::kUnsupported; break;
+    case LayoutCheck::kDamaged: result.check = DlcCheck::kDamaged; break;
+  }
   return result;
 }
 

@@ -26,8 +26,7 @@ ManifestView Manifest();
 [[nodiscard]] uint64_t TotalBytes(ManifestView manifest);
 
 // Where the supported xex identifies itself (XEX2 execution info).
-// TODO(tu4-dlc-mods): also accept disc v4 + title update 4 (delta 0.0.0.4 -> 0.0.4.4), which Jetstream
-// Sam, Blade Wolf and the VR DLC (data106-108) need.
+// Title update 4 on top of this disc release: CheckTitleUpdate, InstallTitleUpdate.
 inline constexpr uint32_t kTitleId = 0x4B4E080A;
 inline constexpr uint32_t kMediaId = 0x6CC18291;
 inline constexpr uint32_t kVersion = 4;
@@ -118,5 +117,27 @@ std::filesystem::path DamagedPackagePath(const std::filesystem::path& package);
 // MgrInstallPendingDlc).
 [[nodiscard]] InstallResult QueueDlcPackage(const std::filesystem::path& package,
                               const std::filesystem::path& data_root);
+
+// Title update packages (STFS content type 0x000B0000). Title update 4 patches
+// the disc executable 0.0.0.4 -> 0.0.4.4 (default.xexp) and adds patch_data/;
+// Jetstream Sam, Blade Wolf and the VR missions (data106-108) need it.
+inline constexpr uint32_t kTitleUpdateContent = 0x000B0000;
+inline constexpr uint32_t kTitleUpdateVersion = 4;  // header version and base version fields
+enum class TitleUpdateCheck {
+  kOk,
+  kNotPackage,      // not an Xbox 360 content package
+  kOtherGame,       // a package for another title
+  kNotTitleUpdate,  // MGR:R content, but DLC, a save or a theme
+  kOtherVersion,    // a title update other than 4, or for another disc release
+  kUnsupported,     // a package layout the checker doesn't handle
+  kDamaged,         // blocks fail their hashes
+};
+struct TitleUpdatePackage {
+  TitleUpdateCheck check = TitleUpdateCheck::kNotPackage;
+  std::string name;
+  uint64_t size = 0;
+};
+[[nodiscard]] TitleUpdatePackage CheckTitleUpdate(const std::filesystem::path& package);
+const char* Describe(TitleUpdateCheck check);
 
 }  // namespace mgr_install
