@@ -4,7 +4,7 @@
 // 30+ minutes to compile even at -O0. PPCFuncMappings (mgr_init.cpp) holds
 // the same address->function table, so register from it in a loop.
 
-#include "generated/default/mgr_init.h"
+#include "mgr_init.h"
 
 #include <rex/system/function_dispatcher.h>
 

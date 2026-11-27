@@ -129,4 +129,9 @@ MGR_D3D_WRAP(8278E640)
 MGR_D3D_WRAP(82791828)
 #undef MGR_D3D_WRAP
 
+#else
+
+// TU4: no address-keyed D3D timing yet; the present hook stays a no-op.
+void MgrD3DTraceOnPresent() {}
+
 #endif  // MGR_GAME_VERSION == MGR_GAME_V4

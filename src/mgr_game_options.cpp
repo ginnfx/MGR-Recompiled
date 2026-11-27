@@ -5,7 +5,7 @@
 #include "mgr_game_addresses.h"
 #include "mgr_native_options.h"
 
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 #include <rex/input/mnk/mnk_input_driver.h>
 
 #include <atomic>
@@ -14,8 +14,12 @@
 #include <cstring>
 
 REX_EXTERN(MGR_IMP(Game_OptionsMenuInit));
+#ifdef Game_OptionsMenuUpdate
 REX_EXTERN(MGR_IMP(Game_OptionsMenuUpdate));
+#endif
+#ifdef Game_OptionsMenuRelease
 REX_EXTERN(MGR_IMP(Game_OptionsMenuRelease));
+#endif
 
 namespace {
 std::atomic<bool> installed{false};
@@ -94,6 +98,7 @@ extern "C" REX_FUNC(Game_OptionsMenuInit) {
   std::fprintf(stderr, "[mgr-options] original OPTIONS session %u\n", session.load());
 }
 
+#ifdef Game_OptionsMenuUpdate
 extern "C" REX_FUNC(Game_OptionsMenuUpdate) {
   const uint32_t object = ctx.r3.u32;
   const bool ours = installed.load(std::memory_order_acquire) &&
@@ -130,7 +135,9 @@ extern "C" REX_FUNC(Game_OptionsMenuUpdate) {
   if (ours) MgrNativeOptionsAfterUpdate(ctx, base, object);
   if (ours) Publish(object, REX_LOAD_U8(object + 920));
 }
+#endif
 
+#ifdef Game_OptionsMenuRelease
 extern "C" REX_FUNC(Game_OptionsMenuRelease) {
   const uint32_t object = ctx.r3.u32;
   uint32_t expected = object;
@@ -143,3 +150,4 @@ extern "C" REX_FUNC(Game_OptionsMenuRelease) {
   }
   MGR_IMP(Game_OptionsMenuRelease)(ctx, base);
 }
+#endif

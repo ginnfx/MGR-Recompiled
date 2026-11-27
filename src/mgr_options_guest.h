@@ -2,7 +2,7 @@
 // endian; REX_RAW_ADDR expands to `base + ...`, so `base` is always used.
 #pragma once
 
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 
 #include <cstdint>
 #include <cstring>

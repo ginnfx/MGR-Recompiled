@@ -9,7 +9,24 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(cmake/MgrCompilerOptions.cmake)
-include(generated/rexglue.cmake)
+# Which game executable to build: the disc release (v4) or the disc release
+# patched by title update 4 (tu4, code in generated/tu4, own build directory).
+set(MGR_GAME_VARIANT "v4" CACHE STRING "Game executable: v4 (disc) or tu4 (title update 4)")
+set_property(CACHE MGR_GAME_VARIANT PROPERTY STRINGS v4 tu4)
+if(MGR_GAME_VARIANT STREQUAL "tu4")
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/rexglue-tu4.cmake")
+        message(FATAL_ERROR "Run experiments/lock.sh scripts/codegen-tu4.sh first")
+    endif()
+    include(generated/rexglue-tu4.cmake)
+    set(MGR_GAME_VERSION_VALUE 44)  # MGR_GAME_TU4 (src/mgr_game_version.h)
+elseif(MGR_GAME_VARIANT STREQUAL "v4")
+    include(generated/rexglue.cmake)
+    set(MGR_GAME_VERSION_VALUE 4)  # MGR_GAME_V4
+else()
+    message(FATAL_ERROR "MGR_GAME_VARIANT must be v4 or tu4, not '${MGR_GAME_VARIANT}'")
+endif()
+# Every target (mgr, mgr_native, checks) reads the address table of this version.
+add_compile_definitions(MGR_GAME_VERSION=${MGR_GAME_VERSION_VALUE})
 
 # Sources
 set(MGR_SOURCES
@@ -73,6 +90,7 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/private/mgr_native_shaders.xrnb")
     add_dependencies(mgr mgr_native_shader_asset)
 endif()
 rexglue_setup_target(mgr GPU_PLUGINS xenos)
+
 foreach(_target mgr mgr_recomp rexgpu-xenos)
     mgr_apply_compiler_options(${_target})
 endforeach()

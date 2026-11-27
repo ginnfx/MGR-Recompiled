@@ -41,6 +41,32 @@ namespace mgr::game {
 inline constexpr uint32_t kImageBase = 0x82000000;
 inline constexpr uint32_t kImageEnd = 0x83E00000;
 
-// TODO(tu4-dlc-mods): remaining data addresses (B3); see mgr_game_addresses_v4.h.
+// Data and return addresses mapped by tools/analysis/map_data_refs.py (the same
+// lis/lo instruction pair decoded at the same offset of the mapped TU4 function;
+// "xN" = N agreeing references), strings by content. Names as in the v4 table.
+inline constexpr uint32_t kGatherShader = 0x83CEE23C;       // x11
+inline constexpr uint32_t kGatherNoiseShader = 0x83CEE2D0;  // x6
+
+inline constexpr uint32_t kTimingState = 0x83AF80E0;         // x39
+inline constexpr uint32_t kTimingStartTicks = 0x83A75088;    // x1 (verify in parity runs)
+inline constexpr uint32_t kTimingFrameCounter = 0x83A75098;  // x2 (verify in parity runs)
+inline constexpr uint32_t kTimingFlags = 0x83A70040;         // x35
+
+inline constexpr uint32_t kOtManager = 0x838CA7C8;  // x40
+inline constexpr uint32_t kOtCallReturn = 0x827AEE20;
+inline constexpr uint32_t kGlareLevelReturns[] = {0x82873334, 0x828733D0, 0x82873464, 0x828734EC};
+inline constexpr uint32_t kGlareCompositeReturns[] = {0x8287360C, 0x82873638, 0x82873664};
+
+inline constexpr uint32_t kTextVtable = 0x821DC184;  // x3
+// Not mapped: no direct reference in v4 code (reached through a base). 0 = unknown;
+// mgr_options_text skips the shared bank when it is 0.
+inline constexpr uint32_t kSharedFontBank = 0;
+
+inline constexpr uint32_t kMenuInput = 0x83AD4140;    // x6 (1 vote each for two others)
+inline constexpr uint32_t kSoundMove = 0x8218D640;    // "core_se_sys_cursor"
+inline constexpr uint32_t kSoundBack = 0x8218D62C;    // "core_se_sys_cancel"
+inline constexpr uint32_t kSoundSelect = 0x8218D720;  // "core_se_sys_decide_s"
+
+inline constexpr uint32_t kEngineDevicePointer = 0x83ACD818;  // x40
 
 }  // namespace mgr::game

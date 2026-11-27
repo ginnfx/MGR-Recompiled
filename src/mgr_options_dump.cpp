@@ -2,7 +2,7 @@
 #include "mgr_options_dump.h"
 #include "mgr_game_addresses.h"
 
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 
 #include <bit>
 #include <cstdio>

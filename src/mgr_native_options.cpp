@@ -11,7 +11,7 @@
 #include "mgr_options_text.h"
 #include "mgr_settings.h"
 #include "native/mgr_native.h"
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 
 #include <rex/cvar.h>
 #include <rex/system/kernel_state.h>
@@ -35,9 +35,13 @@ REX_EXTERN(Game_OptionGroupSelectRow);  // OptionGroup::selectRow(group, absolut
 REX_EXTERN(Game_OptionGroupSetActive);  // OptionGroup::setActive(group, active)
 REX_EXTERN(Game_PlayMenuSound);  // native menu sound, shared-string argument
 REX_EXTERN(Game_OptionsDescriptionUpdate);  // existing description animation/update
+#ifdef Game_OptionsRowHelpText
 REX_EXTERN(Game_OptionsRowHelpText);  // existing help text for a retail row
+#endif
 REX_EXTERN(Game_OptionGroupExit);  // OptionGroup exit: commit working bytes (r4 = 1) or restore the entry copy (r4 = 0)
+#ifdef Game_SaveDataRequest
 REX_EXTERN(Game_SaveDataRequest);  // save-data request (mode r3, flag r4); the retail YES path uses (6, -1)
+#endif
 REX_EXTERN(Game_UiSetNodeY);  // Ui::setNodeY(owner, node, f1 = y), rounded like the retail cursor
 
 namespace {
@@ -450,7 +454,9 @@ void RetailPage(PPCContext& ctx, uint8_t* base, int category) {
     W32(base, container + kNodeY,
         std::bit_cast<uint32_t>(std::bit_cast<float>(menu.lifted_y) - menu.cursor_bias));
   }
+#ifdef Game_OptionsRowHelpText
   Call(ctx, base, Game_OptionsRowHelpText, menu.object, row);
+#endif
   MoveCursor(base, CursorY(row));
   PlaceCursor(ctx, base);
   std::fprintf(stderr, "[mgr-native-options] retail category=%d row=%d lift=%.1f\n", category, row,
@@ -471,7 +477,9 @@ bool RetailWrap(PPCContext& ctx, uint8_t* base, bool up, bool down) {
   base[menu.object + 921] = uint8_t(next); base[menu.object + 922] = 1;
   MoveCursor(base, CursorY(next));
   PlaceCursor(ctx, base);
+#ifdef Game_OptionsRowHelpText
   Call(ctx, base, Game_OptionsRowHelpText, menu.object, uint32_t(next));
+#endif
   Call(ctx, base, Game_OptionsDescriptionUpdate, U32(base, menu.object + 840));
   Sound(ctx, base, kSoundMove);
   std::fprintf(stderr, "[mgr-native-options] retail wrap row=%d\n", next);
@@ -489,7 +497,11 @@ void CommitRetailOptions(PPCContext& ctx, uint8_t* base) {
   if (!RetailChangesPending(base)) return;
   Call(ctx, base, Game_OptionGroupExit, menu.object, 1);
   // 82C39DD8 returns 0 when the write could not be started (82C39E88), else 1.
+#ifdef Game_SaveDataRequest
   const uint32_t accepted = Call(ctx, base, Game_SaveDataRequest, kSaveSettingsMode, kSaveNoFlag);
+#else
+  const uint32_t accepted = 0;  // TU4: save request not mapped yet
+#endif
   std::memcpy(Guest(base, menu.object + kEntryOptions), Guest(base, menu.object + kWorkOptions), kOptionBytes);
   std::fprintf(stderr, "[mgr-native-options] committed retail options; %s\n",
                accepted ? "save requested" : "SAVE REQUEST FAILED");

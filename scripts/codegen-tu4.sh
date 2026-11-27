@@ -20,7 +20,11 @@ done
 BACKUP="$(mktemp)"
 cp "$GLUE" "$BACKUP"
 restore() {
-  [[ -f "$GLUE" ]] && cp "$GLUE" generated/rexglue-tu4.cmake
+  if [[ -f "$GLUE" ]] && grep -q 'generated/tu4' "$GLUE"; then
+    # A rebuild must regenerate through this script, never the v4 manifest.
+    sed 's#COMMAND $<TARGET_FILE:rex::rexglue> codegen ${CMAKE_CURRENT_SOURCE_DIR}/mgr_manifest.toml#COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/codegen-tu4.sh#' \
+      "$GLUE" > generated/rexglue-tu4.cmake
+  fi
   cp "$BACKUP" "$GLUE"
   rm -f "$BACKUP"
 }

@@ -6,7 +6,7 @@
 // exits and animates its cursor, with arguments, return value and caller. Each
 // wrapper forwards to the original unchanged. Traced on 2026-10-22: the retail
 // exit (B) is 82C40728(group, 0), phase 1 -> 4 (fade) -> 5, with no save call.
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 
 #include <cstdio>
 #include <cstdlib>
