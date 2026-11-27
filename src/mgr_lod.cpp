@@ -12,6 +12,7 @@
 // returned each level (culled, 0, 1, 2) and how many were for a model with
 // more than one level (block +28, from model data +52).
 #include "mgr_lod_bias.h"
+#include "mgr_game_addresses.h"
 #include "mgr_settings.h"
 
 #include <rex/ppc/context.h>
@@ -25,7 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 
-REX_EXTERN(__imp__sub_82BF8758);
+REX_EXTERN(MGR_IMP(Game_LodChooseLevel));
 
 namespace {
 // Read on the guest thread per model; written by the settings callback.
@@ -72,7 +73,7 @@ void MgrApplyLod(std::string_view value) {
 
 // LOD level chooser: r3 = LOD block, f1 = camera distance, f2 = size metric,
 // r6 = current level (-1 culled). Returns the level, or -1 to cull.
-extern "C" REX_FUNC(sub_82BF8758) {
+extern "C" REX_FUNC(Game_LodChooseLevel) {
   const mgr_lod::Mode mode = lod_mode.load(std::memory_order_relaxed);
   const uint32_t block = ctx.r3.u32;
   if (mode != mgr_lod::Mode::kGame) {
@@ -81,6 +82,6 @@ extern "C" REX_FUNC(sub_82BF8758) {
     ctx.f1.f64 = scaled.distance;
     ctx.f2.f64 = scaled.metric;
   }
-  __imp__sub_82BF8758(ctx, base);
+  MGR_IMP(Game_LodChooseLevel)(ctx, base);
   if (Tracing()) TraceLevel(mode, ctx.r3.s32, LoadU32(base, block + kMaxLevelOffset));
 }

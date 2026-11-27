@@ -2,6 +2,7 @@
 // The ABI boundary carries guest addresses; algorithms use host values and never
 // stage a value through the emulated vector bank or the guest stack.
 #include "mgr_native_math.h"
+#include "mgr_game_addresses.h"
 #include "mgr_guest_ranges.h"
 #include <rex/ppc/context.h>
 #include <array>
@@ -16,9 +17,9 @@
 #include <arm_neon.h>
 #endif
 
-REX_EXTERN(__imp__sub_826CBFB8);
-REX_EXTERN(__imp__sub_826CC010);
-REX_EXTERN(__imp__sub_826CC160);
+REX_EXTERN(MGR_IMP(Game_PackHalf));
+REX_EXTERN(MGR_IMP(Game_UnpackHalf));
+REX_EXTERN(MGR_IMP(Game_Transpose));
 
 namespace {
 std::atomic<uint64_t> live_checks[2]{};
@@ -176,14 +177,14 @@ void MgrDispatchNativeMath(MgrNativeMathOp op, PPCContext& ctx, uint8_t* base,
   }
   if (!MgrRunNativeMath(op, ctx, base)) original(ctx, base);
 }
-extern "C" REX_FUNC(sub_826CBFB8) {
-  MgrDispatchNativeMath(MgrNativeMathOp::PackHalf, ctx, base, __imp__sub_826CBFB8);
+extern "C" REX_FUNC(Game_PackHalf) {
+  MgrDispatchNativeMath(MgrNativeMathOp::PackHalf, ctx, base, MGR_IMP(Game_PackHalf));
 }
-extern "C" REX_FUNC(sub_826CC010) {
-  MgrDispatchNativeMath(MgrNativeMathOp::UnpackHalf, ctx, base, __imp__sub_826CC010);
+extern "C" REX_FUNC(Game_UnpackHalf) {
+  MgrDispatchNativeMath(MgrNativeMathOp::UnpackHalf, ctx, base, MGR_IMP(Game_UnpackHalf));
 }
-extern "C" REX_FUNC(sub_826CC160) {
-  MgrDispatchNativeMath(MgrNativeMathOp::Transpose, ctx, base, __imp__sub_826CC160);
+extern "C" REX_FUNC(Game_Transpose) {
+  MgrDispatchNativeMath(MgrNativeMathOp::Transpose, ctx, base, MGR_IMP(Game_Transpose));
 }
 
 void MgrNativeMathOnPresent() {

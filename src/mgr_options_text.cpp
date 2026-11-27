@@ -1,4 +1,5 @@
 #include "mgr_options_text.h"
+#include "mgr_game_addresses.h"
 
 #include "mgr_options_guest.h"
 
@@ -12,12 +13,12 @@ namespace mgr_options_text {
 namespace {
 using namespace mgr_options_guest;
 
-constexpr uint32_t kTextVtable = 0x821CBF50;
+constexpr uint32_t kTextVtable = mgr::game::kTextVtable;
 // Widget pointer of a UI node (all node types), traced 2026-11-26.
 constexpr uint32_t kNodeWidget = 1008;
 constexpr uint32_t kLegendNode = 12;
 // Shared core font bank pointer; bit 0x4000 of a glyph selects that bank's textures.
-constexpr uint32_t kSharedFontBank = 0x83933450;
+constexpr uint32_t kSharedFontBank = mgr::game::kSharedFontBank;
 constexpr uint16_t kSharedBankFlag = 0x4000;
 constexpr uint16_t kMaxAscii = 128;
 constexpr size_t kMaxText = 180;

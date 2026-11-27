@@ -5,6 +5,7 @@
 #pragma once
 
 #include <rex/rex_app.h>
+#include "mgr_game_addresses.h"
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/system/interfaces/graphics.h>
@@ -296,8 +297,8 @@ class MgrApp : public rex::ReXApp {
   }
 
  private:
-  static constexpr uint32_t IMAGE_BASE = 0x82000000;
-  static constexpr uint32_t IMAGE_END = 0x83A40000;
+  static constexpr uint32_t IMAGE_BASE = mgr::game::kImageBase;
+  static constexpr uint32_t IMAGE_END = mgr::game::kImageEnd;
 
   // Diagnostic: MGR_DUMP_IMAGE=<file> writes the loaded (decrypted,
   // decompressed) guest image for offline function-boundary analysis.

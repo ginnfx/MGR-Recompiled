@@ -2,6 +2,7 @@
 // cOptionMenu vtable 0x8218C018: init +8, update +16. The title and pause
 // paths both create this object through 0x82C48890.
 #include "mgr_game_options.h"
+#include "mgr_game_addresses.h"
 #include "mgr_native_options.h"
 
 #include "generated/default/mgr_pch.h"
@@ -12,9 +13,9 @@
 #include <cstdlib>
 #include <cstring>
 
-REX_EXTERN(__imp__sub_82C5CC00);
-REX_EXTERN(__imp__sub_82C71448);
-REX_EXTERN(__imp__sub_82C40A88);
+REX_EXTERN(MGR_IMP(Game_OptionsMenuInit));
+REX_EXTERN(MGR_IMP(Game_OptionsMenuUpdate));
+REX_EXTERN(MGR_IMP(Game_OptionsMenuRelease));
 
 namespace {
 std::atomic<bool> installed{false};
@@ -60,9 +61,9 @@ void MgrGameOptionsSetPageInput(bool owned) {
 }
 
 // Resource initialization, before the original fade-in and interactive phase.
-extern "C" REX_FUNC(sub_82C5CC00) {
+extern "C" REX_FUNC(Game_OptionsMenuInit) {
   const uint32_t object = ctx.r3.u32;
-  __imp__sub_82C5CC00(ctx, base);
+  MGR_IMP(Game_OptionsMenuInit)(ctx, base);
   if (!installed.load(std::memory_order_acquire)) return;
   if (!current_object.exchange(object, std::memory_order_acq_rel))
     saved_mouse_look.store(rex::input::mnk::IsMouseLookActive());
@@ -93,7 +94,7 @@ extern "C" REX_FUNC(sub_82C5CC00) {
   std::fprintf(stderr, "[mgr-options] original OPTIONS session %u\n", session.load());
 }
 
-extern "C" REX_FUNC(sub_82C71448) {
+extern "C" REX_FUNC(Game_OptionsMenuUpdate) {
   const uint32_t object = ctx.r3.u32;
   const bool ours = installed.load(std::memory_order_acquire) &&
                     current_object.load(std::memory_order_acquire) == object;
@@ -108,7 +109,7 @@ extern "C" REX_FUNC(sub_82C71448) {
   }
   static const bool trace = std::getenv("MGR_OPTIONS_TRACE") != nullptr;
   const uint8_t phase_before = REX_LOAD_U8(object + 920);
-  __imp__sub_82C71448(ctx, base);
+  MGR_IMP(Game_OptionsMenuUpdate)(ctx, base);
   if (trace && REX_LOAD_U8(object + 920) != phase_before)
     std::fprintf(stderr,
                  "[mgr-options-trace] phase %u -> %u row=%u flag922=%u flag923=%u b931=%u b945=%u\n",
@@ -130,7 +131,7 @@ extern "C" REX_FUNC(sub_82C71448) {
   if (ours) Publish(object, REX_LOAD_U8(object + 920));
 }
 
-extern "C" REX_FUNC(sub_82C40A88) {
+extern "C" REX_FUNC(Game_OptionsMenuRelease) {
   const uint32_t object = ctx.r3.u32;
   uint32_t expected = object;
   if (current_object.compare_exchange_strong(expected, 0)) {
@@ -140,5 +141,5 @@ extern "C" REX_FUNC(sub_82C40A88) {
     page_owns_input.store(false, std::memory_order_release);
     rex::input::mnk::SetMouseLookActive(saved_mouse_look.load());
   }
-  __imp__sub_82C40A88(ctx, base);
+  MGR_IMP(Game_OptionsMenuRelease)(ctx, base);
 }

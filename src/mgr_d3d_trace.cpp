@@ -1,3 +1,7 @@
+// Diagnostics keyed by raw disc v4 addresses; compiled only for the v4 build.
+#include "mgr_game_version.h"
+#if MGR_GAME_VERSION == MGR_GAME_V4
+
 // Opt-in timing bridge for the statically linked XDK D3D entry points
 // identified in research/native-renderer-mgr.md. Calls always reach the guest
 // implementation; this gathers per-present call and inclusive-time evidence
@@ -124,3 +128,5 @@ MGR_D3D_WRAP(826B6310)
 MGR_D3D_WRAP(8278E640)
 MGR_D3D_WRAP(82791828)
 #undef MGR_D3D_WRAP
+
+#endif  // MGR_GAME_VERSION == MGR_GAME_V4

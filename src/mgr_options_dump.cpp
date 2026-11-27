@@ -1,5 +1,6 @@
 // MGR_OPTIONS_DUMP=<file> (diagnostic): layout of the retail Options UI nodes.
 #include "mgr_options_dump.h"
+#include "mgr_game_addresses.h"
 
 #include "generated/default/mgr_pch.h"
 
@@ -11,7 +12,7 @@
 namespace {
 // Constants of the cOptionMenu layout (see mgr_native_options.cpp).
 constexpr uint32_t kGroupOffsets[] = {28, 296, 564};
-constexpr uint32_t kTextVtable = 0x821CBF50;
+constexpr uint32_t kTextVtable = mgr::game::kTextVtable;
 constexpr uint32_t kCursorNode = 860, kGroupContainers = 848;
 
 uint32_t U32(const uint8_t* base, uint32_t a) {

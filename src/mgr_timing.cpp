@@ -2,6 +2,7 @@
 // Strong symbols override the generated weak entry points; __imp__sub_* is
 // always the original generated implementation, including synchronization.
 #include "mgr_timing.h"
+#include "mgr_game_addresses.h"
 
 #include <rex/chrono/clock.h>
 #include <rex/ppc/context.h>
@@ -17,16 +18,16 @@
 #include <cstring>
 #include <thread>
 
-REX_EXTERN(__imp__sub_828A35B0);
-REX_EXTERN(__imp__sub_826B3050);
-REX_EXTERN(__imp__sub_826B1C88);
+REX_EXTERN(MGR_IMP(Game_FramePacer));
+REX_EXTERN(MGR_IMP(Game_DevicePresent));
+REX_EXTERN(MGR_IMP(Game_FenceWait));
 
 namespace {
 using Clock = std::chrono::steady_clock;
-constexpr uint32_t kState = 0x8375DC38;
-constexpr uint32_t kStartTicks = 0x836DAFE8;
-constexpr uint32_t kFrameCounter = 0x836DAFF4;
-constexpr uint32_t kFlags = 0x836D2910;
+constexpr uint32_t kState = mgr::game::kTimingState;
+constexpr uint32_t kStartTicks = mgr::game::kTimingStartTicks;
+constexpr uint32_t kFrameCounter = mgr::game::kTimingFrameCounter;
+constexpr uint32_t kFlags = mgr::game::kTimingFlags;
 // Graphics device: integer refresh rate used by the flip phase calculation in
 // 0x826B26E8 (0 means 60). Nothing in the game writes it.
 constexpr uint32_t kDeviceRefreshHz = 21964;
@@ -128,7 +129,7 @@ struct FrameClock {
 thread_local FrameClock frame_clock;
 }  // namespace
 
-extern "C" REX_FUNC(sub_828A35B0) {
+extern "C" REX_FUNC(Game_FramePacer) {
   const uint64_t configuration = Configuration().load(std::memory_order_relaxed);
   const auto mode = MgrTimingMode(configuration & 0xFF);
   if (frame_clock.configuration != configuration) {
@@ -137,7 +138,7 @@ extern "C" REX_FUNC(sub_828A35B0) {
     samples = Samples{};
   }
   if (mode == MgrTimingMode::kOriginal) {
-    __imp__sub_828A35B0(ctx, base);
+    MGR_IMP(Game_FramePacer)(ctx, base);
     return;
   }
   const bool compensate = ctx.r3.u32 != 0;
@@ -159,7 +160,7 @@ extern "C" REX_FUNC(sub_828A35B0) {
   // Preserve original elapsed/accumulator fields, guest register effects,
   // forced-mode behavior, and the upper catch-up bound. Only replace the
   // shared result when a valid fractional sample is available.
-  __imp__sub_828A35B0(ctx, base);
+  MGR_IMP(Game_FramePacer)(ctx, base);
   const double units_per_second = double(F32(base, kState + 136)) * 1000.0;
   if ((compensate || force_elapsed) && have_delta &&
       std::isfinite(delta_seconds) && std::isfinite(units_per_second) &&
@@ -180,7 +181,7 @@ extern "C" REX_FUNC(sub_828A35B0) {
   s.flags4 = U32(base, kFlags + 4);
 }
 
-extern "C" REX_FUNC(sub_826B3050) {
+extern "C" REX_FUNC(Game_DevicePresent) {
   const uint64_t configuration = Configuration().load(std::memory_order_relaxed);
   const bool enabled = MgrTimingMode(configuration & 0xFF) != MgrTimingMode::kOriginal;
   const uint32_t device = ctx.r3.u32;
@@ -219,7 +220,7 @@ extern "C" REX_FUNC(sub_826B3050) {
     }
     refresh = {};
   }
-  __imp__sub_826B3050(ctx, base);
+  MGR_IMP(Game_DevicePresent)(ctx, base);
   // The interval change is scoped to this present, so switching back to 60
   // cannot leave a modified guest setting behind. Retain any guest-side write.
   if (restore_interval && U32(base, device + kDeviceSwapInterval) == 1) {
@@ -227,11 +228,11 @@ extern "C" REX_FUNC(sub_826B3050) {
   }
 }
 
-extern "C" REX_FUNC(sub_826B1C88) {
+extern "C" REX_FUNC(Game_FenceWait) {
   // Poll backoff is useful at the original 60 Hz too; it changes neither the
   // wait predicate nor any game clock, and is independently disableable.
   const uint32_t wait_state = ctx.r3.u32;
-  __imp__sub_826B1C88(ctx, base);
+  MGR_IMP(Game_FenceWait)(ctx, base);
   static const bool backoff = Option("MGR_GPU_WAIT_BACKOFF", true);
   if (!backoff) return;
   ++samples.polls;

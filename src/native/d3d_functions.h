@@ -10,11 +10,20 @@
 
 #include <cstdint>
 
+#include "../mgr_game_addresses.h"
+
 namespace mgr::native {
 
-constexpr uint32_t kEngineDevicePointer = 0x83733A08;  // lwz r3,14856(0x83730000) in 8278DFC8
+// v4: lwz r3,14856(0x83730000) in 8278DFC8.
+constexpr uint32_t kEngineDevicePointer = mgr::game::kEngineDevicePointer;
 
 }  // namespace mgr::native
+
+// The aliases below are the disc v4 (0.0.0.4) symbols; the TU4 set lives in
+// d3d_functions_tu4.h.
+#if MGR_GAME_VERSION == MGR_GAME_TU4
+#include "d3d_functions_tu4.h"
+#else
 
 // --- Draws --------------------------------------------------------------------
 // R 634/frame, S: flushes dirty state blocks, IM_LOAD via 826CB580, DRAW_INDX.
@@ -95,3 +104,5 @@ constexpr uint32_t kEngineDevicePointer = 0x83733A08;  // lwz r3,14856(0x8373000
 #define D3D_FlushFetchConstants sub_826CA690
 // Shader microcode load (IM_LOAD) and SQ_PROGRAM_CNTL.
 #define D3D_FlushShaders sub_826CB580
+
+#endif  // MGR_GAME_VERSION
