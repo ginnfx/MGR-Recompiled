@@ -7,8 +7,9 @@ import struct
 import sys
 from bisect import bisect_right
 
-IMAGE_BASE = 0x82000000
-CODE_START, CODE_END = 0x82270000, 0x831FD75C
+from pe_image import IMAGE_BASE, code_range
+
+CODE_START = CODE_END = 0  # set from the image's PE headers in main()
 BLR = 0x4E800020
 MFLR_R12 = 0x7D8802A6
 
@@ -28,6 +29,8 @@ def looks_like_start(img, addr):
 
 def main():
     img = open(sys.argv[1], "rb").read()
+    global CODE_START, CODE_END
+    CODE_START, CODE_END = code_range(img)
     reg = sorted(int(m, 16) for m in re.findall(r"SetFunction\(0x([0-9A-Fa-f]+)", open(sys.argv[2]).read()))
     known = set(reg)
     found = {}

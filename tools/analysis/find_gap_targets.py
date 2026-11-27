@@ -11,8 +11,9 @@ import struct
 import sys
 from bisect import bisect_right
 
-IMAGE_BASE = 0x82000000
-CODE_START, CODE_END = 0x82270000, 0x831FD75C
+from pe_image import IMAGE_BASE, code_range
+
+CODE_START = CODE_END = 0  # set from the image's PE headers in main()
 LIS_WINDOW = 8  # instructions after lis to look for the low half
 TABLE_WINDOW = 12  # instructions after the low half to look for lwzx ... bctr
 BCTR = 0x4E800420
@@ -60,6 +61,8 @@ def code_built_addresses(img):
 
 def main():
     img = open(sys.argv[1], "rb").read()
+    global CODE_START, CODE_END
+    CODE_START, CODE_END = code_range(img)
     starts, ext = load_extents(sys.argv[2])
     known = set(starts)
     found = {}

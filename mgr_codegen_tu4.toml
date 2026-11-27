@@ -1,0 +1,10 @@
+# Codegen hints for the title update 4 executable (0.0.4.4), found with
+# tools/analysis/find_missing_funcs.py on the patched image. Never copy v4 hints here.
+
+[functions]
+"0x82506B1C" = {}  # rexglue validate: branch target outside any function
+"0x826873F0" = {}  # rexglue validate: branch target outside any function
+"0x82687408" = {}  # rexglue validate: branch target outside any function
+"0x82687420" = {}  # rexglue validate: branch target outside any function
+"0x82687438" = {}  # rexglue validate: branch target outside any function
+"0x82687450" = {}  # rexglue validate: branch target outside any function
