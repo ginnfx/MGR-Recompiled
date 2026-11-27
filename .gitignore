@@ -23,6 +23,7 @@ __pycache__/
 
 # Release packaging output (scripts/package-macos.sh)
 build-release/
+/build-tu4
 dist/
 
 # Private research notes and handoffs.

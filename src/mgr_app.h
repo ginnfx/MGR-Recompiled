@@ -6,6 +6,10 @@
 
 #include <rex/rex_app.h>
 #include "mgr_game_addresses.h"
+#include "mgr_title_update.h"
+
+#include <crt_externs.h>
+#include <unistd.h>
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/system/interfaces/graphics.h>
@@ -96,6 +100,15 @@ class MgrApp : public rex::ReXApp {
     config_path_ = paths.config_path;
     MgrTestScriptSetSaveHandler([path = config_path_] { MgrSaveConfig(path); });
     game_root_ = paths.game_data_root;
+#if MGR_GAME_VERSION == MGR_GAME_V4
+    if (mgr_install::HasStrayPatchFile(game_root_)) {
+      std::fprintf(stderr,
+                   "[mgr] %s/default.xexp is a title update patch next to the disc executable. The disc "
+                   "build cannot run it; remove the file (title update 4 installs to game-tu4).\n",
+                   game_root_.c_str());
+      std::exit(EXIT_FAILURE);
+    }
+#endif
   }
 
   void OnConfigureLogging(rex::LogConfig& config) override {
@@ -201,6 +214,18 @@ class MgrApp : public rex::ReXApp {
       return rex::cvar::GetFlagSource(name) == rex::cvar::Source::kDefault;
     };
     if (is_default("game_data_root")) paths.game_data_root = bundle_layout_->game;
+#if MGR_GAME_VERSION == MGR_GAME_TU4
+    // The TU4 build runs from game-tu4 (disc files + default.xexp), update: = its update/.
+    if (is_default("game_data_root")) paths.game_data_root = mgr_install::TitleUpdateGameRoot(root);
+    if (is_default("update_data_root")) paths.update_data_root = mgr_install::TitleUpdateDataRoot(root);
+#endif
+    // Dev/test: MGR_INSTALL_TITLE_UPDATE=<package> installs title update 4 into
+    // this data root (as the setup's DLC step does) before the build check.
+    if (const char* tu = std::getenv("MGR_INSTALL_TITLE_UPDATE"); tu && *tu) {
+      const auto result = mgr_install::InstallTitleUpdate(tu, root);
+      std::fprintf(stderr, "[mgr] title update install: %s\n", result.ok ? "ok" : result.error.c_str());
+    }
+    SwitchBuildIfNeeded(root);
     if (is_default("user_data_root")) paths.user_data_root = bundle_layout_->user;
     if (is_default("cache_root")) paths.cache_root = bundle_layout_->cache;
     paths.config_path = bundle_layout_->config;
@@ -208,6 +233,26 @@ class MgrApp : public rex::ReXApp {
     std::filesystem::create_directories(root, error);
     if (error)
       std::fprintf(stderr, "[mgr] cannot create %s: %s\n", root.c_str(), error.message().c_str());
+  }
+
+  // The .app ships the disc build (mgr) and the title update 4 build (mgr_tu4).
+  // Each hands over to the other when the installed files call for it: TU4
+  // when game-tu4 is installed, the disc build otherwise.
+  static void SwitchBuildIfNeeded(const std::filesystem::path& data_root) {
+    const bool want_tu4 = mgr_install::IsTitleUpdateInstalled(data_root);
+    const bool is_tu4 = MGR_GAME_VERSION == MGR_GAME_TU4;
+    if (want_tu4 == is_tu4) return;
+    const auto sibling = rex::filesystem::GetExecutableFolder() / (want_tu4 ? "mgr_tu4" : "mgr");
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(sibling, ec)) {
+      std::fprintf(stderr, "[mgr] %s build missing (%s); staying on this build\n",
+                   want_tu4 ? "title update 4" : "disc", sibling.c_str());
+      return;
+    }
+    char** argv = *_NSGetArgv();
+    argv[0] = const_cast<char*>(sibling.c_str());
+    execv(sibling.c_str(), argv);
+    std::fprintf(stderr, "[mgr] could not start %s\n", sibling.c_str());
   }
 
   // drawer is null without SDK overlays (native renderer): no F2 dialog then.

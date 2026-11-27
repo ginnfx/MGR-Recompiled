@@ -1,0 +1,147 @@
+// Title update 4 install: hard-link game tree + files extracted from the package.
+#include "mgr_title_update.h"
+
+#include <rex/filesystem.h>
+#include <rex/filesystem/devices/stfs_container_device.h>
+#include <rex/filesystem/entry.h>
+#include <rex/filesystem/file.h>
+
+#include <fstream>
+#include <system_error>
+#include <vector>
+
+namespace mgr_install {
+namespace {
+
+namespace fs = std::filesystem;
+namespace rfs = rex::filesystem;
+
+constexpr size_t kCopyChunk = 1 << 20;
+constexpr const char* kPartialSuffix = ".partial";
+
+InstallResult Fail(const std::string& message) { return {false, false, message}; }
+
+// Mirrors game/ into dest with hard links, so the TU4 root costs no disk space.
+bool LinkTree(const fs::path& source, const fs::path& dest, std::string& error) {
+  std::error_code ec;
+  fs::create_directories(dest, ec);
+  if (ec) {
+    error = "Could not create " + dest.string() + ": " + ec.message();
+    return false;
+  }
+  for (auto it = fs::recursive_directory_iterator(source, ec);!ec && it != fs::end(it); it.increment(ec)) {
+    const fs::path target = dest / fs::relative(it->path(), source, ec);
+    if (ec) break;
+    if (it->is_directory(ec)) {
+      fs::create_directories(target, ec);
+    } else if (it->is_regular_file(ec)) {
+      fs::create_hard_link(it->path(), target, ec);
+    }
+    if (ec) {
+      error = "Could not link " + it->path().string() + ": " + ec.message();
+      return false;
+    }
+  }
+  if (ec) error = "Could not read the installed game: " + ec.message();
+  return !ec;
+}
+
+bool CopyOut(rfs::Entry* entry, const fs::path& target, std::string& error) {
+  rfs::File* file = nullptr;
+  if (entry->Open(rfs::FileAccess::kGenericRead, &file) != 0 || !file) {
+    error = "Could not open " + entry->path() + " in the title update";
+    return false;
+  }
+  std::ofstream out(target, std::ios::binary);
+  std::vector<uint8_t> buffer(kCopyChunk);
+  bool ok = bool(out);
+  for (size_t offset = 0; ok && offset < entry->size(); offset += buffer.size()) {
+    const size_t want = std::min(buffer.size(), entry->size() - offset);
+    size_t read = 0;
+    ok = file->ReadSync(std::span(buffer.data(), want), offset, &read) == 0 && read == want;
+    if (ok) out.write(reinterpret_cast<const char*>(buffer.data()), std::streamsize(read));
+    ok = ok && bool(out);
+  }
+  file->Destroy();
+  if (!ok) error = "Could not extract " + entry->path() + " from the title update";
+  return ok;
+}
+
+// default.xexp goes beside default.xex; everything else under update/.
+bool Extract(rfs::Entry* dir, const fs::path& game_root, const fs::path& relative, std::string& error) {
+  for (const auto& child : dir->children()) {
+    const fs::path rel = relative / child->name();
+    const bool is_dir = child->attributes() & rfs::kFileAttributeDirectory;
+    const fs::path target = (rel == kTitleUpdatePatchFile) ? game_root / rel
+                                                            : game_root / kTitleUpdateDataDir / rel;
+    std::error_code ec;
+    fs::create_directories(is_dir ? target : target.parent_path(), ec);
+    if (ec) {
+      error = "Could not create " + target.string() + ": " + ec.message();
+      return false;
+    }
+    if (is_dir ? !Extract(child.get(), game_root, rel, error) : !CopyOut(child.get(), target, error))
+      return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+fs::path TitleUpdateGameRoot(const fs::path& data_root) { return data_root / kTitleUpdateGameDir; }
+fs::path TitleUpdateDataRoot(const fs::path& data_root) {
+  return TitleUpdateGameRoot(data_root) / kTitleUpdateDataDir;
+}
+
+bool IsTitleUpdateInstalled(const fs::path& data_root) {
+  std::error_code ec;
+  const fs::path root = TitleUpdateGameRoot(data_root);
+  return fs::is_regular_file(root / "default.xex", ec) && fs::is_regular_file(root / kTitleUpdatePatchFile, ec) &&
+         fs::is_directory(root / kTitleUpdateDataDir, ec);
+}
+
+bool HasStrayPatchFile(const fs::path& game_root) {
+  std::error_code ec;
+  return fs::exists(game_root / kTitleUpdatePatchFile, ec);
+}
+
+InstallResult InstallTitleUpdate(const fs::path& package, const fs::path& data_root) {
+  const TitleUpdatePackage info = CheckTitleUpdate(package);
+  if (info.check != TitleUpdateCheck::kOk) return Fail(Describe(info.check));
+  const fs::path game = data_root / "game";
+  if (!IsInstalled(game)) return Fail("Install the game from the disc first, then add title update 4.");
+
+  const fs::path final_root = TitleUpdateGameRoot(data_root);
+  fs::path partial = final_root;
+  partial += kPartialSuffix;
+  std::error_code ec;
+  fs::remove_all(partial, ec);
+  std::string error;
+  if (!LinkTree(game, partial, error)) {
+    fs::remove_all(partial, ec);
+    return Fail(error);
+  }
+
+  rfs::StfsContainerDevice device("\\TU", package);
+  rfs::Entry* patch = device.Initialize() ? device.ResolvePath(kTitleUpdatePatchFile) : nullptr;
+  if (!patch || !patch->parent() || !Extract(patch->parent(), partial, {}, error)) {
+    fs::remove_all(partial, ec);
+    return Fail(error.empty() ? "The title update package has no default.xexp." : error);
+  }
+  fs::remove_all(final_root, ec);
+  fs::rename(partial, final_root, ec);
+  if (ec) {
+    fs::remove_all(partial, ec);
+    return Fail("Could not finish the title update install: " + ec.message());
+  }
+  return {true, false, {}};
+}
+
+InstallResult RemoveTitleUpdate(const fs::path& data_root) {
+  std::error_code ec;
+  fs::remove_all(TitleUpdateGameRoot(data_root), ec);
+  if (ec) return Fail("Could not remove title update 4: " + ec.message());
+  return {true, false, {}};
+}
+
+}  // namespace mgr_install

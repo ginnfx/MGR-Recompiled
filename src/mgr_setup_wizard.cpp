@@ -12,6 +12,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <exception>
@@ -19,6 +20,7 @@
 
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
+#include "mgr_title_update.h"
 #include "mgr_setup_ui.h"
 
 namespace {
@@ -118,6 +120,8 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
 
   std::mutex dlc_mutex_;
   std::vector<Dlc> dlc_;
+  // Title update 4 picked with the DLC files (installed to game-tu4 after the game).
+  std::optional<Dlc> title_update_;
   std::atomic<int> dlc_checking_{0};
   std::string dlc_notice_;
 
@@ -197,8 +201,16 @@ void SetupWizard::PickDlc() {
       }
       REXLOG_INFO("Setup: DLC {} ({}) -> {}", path.filename().string(), info.name,
                   mgr_install::Describe(info.check));
+      // Not DLC: it may be title update 4, picked in the same step.
+      mgr_install::TitleUpdatePackage tu;
+      if (info.check == DlcCheck::kNotDlc) tu = mgr_install::CheckTitleUpdate(path);
       std::lock_guard lock(dlc_mutex_);
-      if (info.check == DlcCheck::kOk) {
+      if (tu.check == mgr_install::TitleUpdateCheck::kOk) {
+        REXLOG_INFO("Setup: title update 4 {}", path.filename().string());
+        title_update_ = Dlc{path, {DlcCheck::kOk, "Title update 4", tu.size}};
+      } else if (info.check == DlcCheck::kNotDlc && tu.check != mgr_install::TitleUpdateCheck::kNotTitleUpdate) {
+        dlc_notice_ = path.filename().string() + ": " + mgr_install::Describe(tu.check);
+      } else if (info.check == DlcCheck::kOk) {
         const bool known = std::any_of(dlc_.begin(), dlc_.end(),
                                        [&](const Dlc& d) { return d.path == path; });
         if (!known) dlc_.push_back({path, info});
@@ -215,15 +227,18 @@ uint64_t SetupWizard::RequiredBytes() {
   uint64_t total = mgr_install::TotalBytes(mgr_install::Manifest());
   std::lock_guard lock(dlc_mutex_);
   for (const auto& d : dlc_) total += d.info.size;
+  if (title_update_) total += title_update_->info.size;
   return total;
 }
 
 void SetupWizard::StartInstall() {
   if (worker_.joinable()) worker_.join();
   std::vector<Dlc> dlc;
+  std::optional<Dlc> title_update;
   {
     std::lock_guard lock(dlc_mutex_);
     dlc = dlc_;
+    title_update = title_update_;
   }
   total_bytes_ = RequiredBytes();
   cancel_ = false;
@@ -231,13 +246,17 @@ void SetupWizard::StartInstall() {
   done_bytes_ = 0;
   worker_done_ = false;
   Go(Screen::kInstall);
-  worker_ = std::thread([this, dlc = std::move(dlc)] {
+  worker_ = std::thread([this, dlc = std::move(dlc), title_update = std::move(title_update)] {
     auto result = mgr_install::InstallFrom(
         *source_, data_root_, [this](uint64_t done, uint64_t) { done_bytes_ = done; }, cancel_);
     for (const auto& d : dlc) {
       if (!result.ok || cancel_) break;
       result = mgr_install::QueueDlcPackage(d.path, data_root_);
       done_bytes_ += d.info.size;
+    }
+    if (title_update && result.ok && !cancel_) {
+      result = mgr_install::InstallTitleUpdate(title_update->path, data_root_);
+      REXLOG_INFO("Setup: title update 4 install -> {}", result.ok ? "ok" : result.error);
     }
     result_ = result;
     worker_done_ = true;
@@ -303,15 +322,17 @@ void SetupWizard::Content(ui::Panel& p) {
       break;
     }
     case Screen::kDlc: {
-      p.Paragraph("Add the sources for the DLC.");
+      p.Paragraph("Add the sources for the DLC. Add title update 4 here too to play Jetstream Sam, "
+                  "Blade Wolf and the VR missions.");
       std::lock_guard lock(dlc_mutex_);
       std::vector<ui::CheckRow> rows;
+      if (title_update_) rows.push_back({title_update_->info.name, GiB(title_update_->info.size), 1});
       for (const auto& d : dlc_) rows.push_back({Shorten(d.info.name, 40), GiB(d.info.size), 1});
       if (dlc_checking_ > 0) rows.push_back({"Checking…", {}, 0});
       if (!rows.empty()) p.Checks(rows);
       if (!dlc_notice_.empty()) p.Alert(dlc_notice_);
       if (dlc_checking_ > 0) break;
-      if (dlc_.empty()) {
+      if (dlc_.empty() && !title_update_) {
         p.Option("add-dlc", "Add Files");
         p.Option("dlc-next", "Skip", {}, true);
       } else {
