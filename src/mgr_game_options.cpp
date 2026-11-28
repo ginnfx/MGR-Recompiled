@@ -104,7 +104,7 @@ extern "C" REX_FUNC(Game_OptionsMenuUpdate) {
   const bool ours = installed.load(std::memory_order_acquire) &&
                     current_object.load(std::memory_order_acquire) == object;
   if (ours) {
-    const uint8_t phase = REX_LOAD_U8(object + 920);
+    const uint8_t phase = REX_LOAD_U8(object + mgr::game::OptionMenuField(920));
     Publish(object, phase);
     if (MgrNativeOptionsUpdate(ctx, base, object)) return;
     // Keep the original options state parked while a child page has focus.
@@ -113,27 +113,27 @@ extern "C" REX_FUNC(Game_OptionsMenuUpdate) {
     if (phase == 1 && page_owns_input.load(std::memory_order_acquire)) return;
   }
   static const bool trace = std::getenv("MGR_OPTIONS_TRACE") != nullptr;
-  const uint8_t phase_before = REX_LOAD_U8(object + 920);
+  const uint8_t phase_before = REX_LOAD_U8(object + mgr::game::OptionMenuField(920));
   MGR_IMP(Game_OptionsMenuUpdate)(ctx, base);
-  if (trace && REX_LOAD_U8(object + 920) != phase_before)
+  if (trace && REX_LOAD_U8(object + mgr::game::OptionMenuField(920)) != phase_before)
     std::fprintf(stderr,
                  "[mgr-options-trace] phase %u -> %u row=%u flag922=%u flag923=%u b931=%u b945=%u\n",
-                 phase_before, REX_LOAD_U8(object + 920), REX_LOAD_U8(object + 921),
-                 REX_LOAD_U8(object + 922), REX_LOAD_U8(object + 923), REX_LOAD_U8(object + 931),
-                 REX_LOAD_U8(object + 945));
+                 phase_before, REX_LOAD_U8(object + mgr::game::OptionMenuField(920)), REX_LOAD_U8(object + mgr::game::OptionMenuField(921)),
+                 REX_LOAD_U8(object + mgr::game::OptionMenuField(922)), REX_LOAD_U8(object + mgr::game::OptionMenuField(923)), REX_LOAD_U8(object + mgr::game::OptionMenuField(931)),
+                 REX_LOAD_U8(object + mgr::game::OptionMenuField(945)));
   if (trace) {
     static uint32_t last_cursor = 0;
-    const uint32_t cursor = REX_LOAD_U32(object + 956);
+    const uint32_t cursor = REX_LOAD_U32(object + mgr::game::OptionMenuField(956));
     if (cursor != last_cursor) {
       last_cursor = cursor;
       float y;
       std::memcpy(&y, &cursor, sizeof(y));
       std::fprintf(stderr, "[mgr-options-trace] cursor y=%.3f row=%u moving=%u\n", y,
-                   REX_LOAD_U8(object + 921), REX_LOAD_U32(object + 964));
+                   REX_LOAD_U8(object + mgr::game::OptionMenuField(921)), REX_LOAD_U32(object + mgr::game::OptionMenuField(964)));
     }
   }
   if (ours) MgrNativeOptionsAfterUpdate(ctx, base, object);
-  if (ours) Publish(object, REX_LOAD_U8(object + 920));
+  if (ours) Publish(object, REX_LOAD_U8(object + mgr::game::OptionMenuField(920)));
 }
 #endif
 

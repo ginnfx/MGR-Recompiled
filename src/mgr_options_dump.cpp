@@ -13,7 +13,8 @@ namespace {
 // Constants of the cOptionMenu layout (see mgr_native_options.cpp).
 constexpr uint32_t kGroupOffsets[] = {28, 296, 564};
 constexpr uint32_t kTextVtable = mgr::game::kTextVtable;
-constexpr uint32_t kCursorNode = 860, kGroupContainers = 848;
+constexpr uint32_t kCursorNode = mgr::game::OptionMenuField(860),
+                   kGroupContainers = mgr::game::OptionMenuField(848);
 
 uint32_t U32(const uint8_t* base, uint32_t a) {
   uint32_t v; std::memcpy(&v, REX_RAW_ADDR(a), 4); return __builtin_bswap32(v);

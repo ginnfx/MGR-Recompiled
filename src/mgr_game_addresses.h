@@ -14,3 +14,11 @@
 #elif MGR_GAME_VERSION == MGR_GAME_TU4
 #include "mgr_game_addresses_tu4.h"
 #endif
+
+namespace mgr::game {
+// cOptionMenu field at a v4 offset, in this build's layout (UI nodes are unchanged).
+inline constexpr uint32_t kOptionMenuShiftFrom = 840;  // +832 measured unchanged, +840 moved
+constexpr uint32_t OptionMenuField(uint32_t v4_offset) {
+  return v4_offset >= kOptionMenuShiftFrom ? v4_offset + kOptionMenuFieldShift : v4_offset;
+}
+}  // namespace mgr::game

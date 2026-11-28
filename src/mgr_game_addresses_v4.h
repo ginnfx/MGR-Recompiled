@@ -81,6 +81,8 @@ inline constexpr uint32_t kSharedFontBank = 0x83933450;
 
 // Options menu (mgr_native_options.cpp): input state and menu sound names.
 inline constexpr uint32_t kMenuInput = 0x83739CD0;
+// cOptionMenu fields from +840 up sit 4 bytes later in TU4 (see mgr_game_addresses.h).
+inline constexpr uint32_t kOptionMenuFieldShift = 0;
 inline constexpr uint32_t kSoundMove = 0x8218A538;
 inline constexpr uint32_t kSoundBack = 0x8218A524;
 inline constexpr uint32_t kSoundSelect = 0x8218A660;

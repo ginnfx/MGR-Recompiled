@@ -21,10 +21,10 @@
 #define Game_GlareLevel sub_82870E78  // v4 82853E68
 #define Game_GlareComposite sub_82870418  // v4 82853408
 #define Game_LodChooseLevel sub_82C2BC58  // v4 82BF8758, neighbour anchor 24/24
-// #define Game_IsChapterCleared  // v4 82C35600: unmapped, hooks compiled out; candidate 82C69C30? (2/24, not a function start)
+#define Game_IsChapterCleared sub_82C698F0  // v4 82C35600: same table lookup, reordered (between mapped neighbours)
 #define Game_OptionsMenuInit sub_82C96880  // v4 82C5CC00
-// #define Game_OptionsMenuUpdate  // v4 82C71448: unmapped, hooks compiled out; candidate 82CAE518 (7/24, code changed)
-// #define Game_OptionsMenuRelease  // v4 82C40A88: unmapped, hooks compiled out; candidate 82C77DD0 (19/24, code changed)
+#define Game_OptionsMenuUpdate sub_82CAE518  // v4 82C71448: calls all 10 mapped callees; mnemonics 0.93 alike
+#define Game_OptionsMenuRelease sub_82C77DD0  // v4 82C40A88: mnemonics 0.91 alike
 #define Game_UiPlayAnimation sub_8295CC70  // v4 82936CF0
 #define Game_UiSetNodeY sub_82965648  // v4 8293F530, neighbour anchor 24/24
 #define Game_OptionGroupSelectRow sub_82C78118  // v4 82C40DD8
@@ -32,8 +32,8 @@
 #define Game_OptionGroupExit sub_82C77A70  // v4 82C40728
 #define Game_PlayMenuSound sub_828A3B38  // v4 82886A90
 #define Game_OptionsDescriptionUpdate sub_82C7E090  // v4 82C46620
-// #define Game_OptionsRowHelpText  // v4 82C4C6A0: unmapped, hooks compiled out; no candidate (code changed)
-// #define Game_SaveDataRequest  // v4 82C39DD8: unmapped, hooks compiled out; candidate 82C6FE10 (12/24, code changed)
+#define Game_OptionsRowHelpText sub_82C84A10  // v4 82C4C6A0: same 139 instructions
+#define Game_SaveDataRequest sub_82C6FE10  // v4 82C39DD8: called from the mapped callers; mnemonics 0.89 alike
 
 // File lookups (mods). Same logic as v4, rearranged: loose-file registry first (sub_828D2A88), then
 // the mount table at 0x83CE1508, now 24 entries of 20 bytes (v4: 16).
@@ -63,10 +63,14 @@ inline constexpr uint32_t kGlareLevelReturns[] = {0x82873334, 0x828733D0, 0x8287
 inline constexpr uint32_t kGlareCompositeReturns[] = {0x8287360C, 0x82873638, 0x82873664};
 
 inline constexpr uint32_t kTextVtable = 0x821DC184;  // x3
-// Not mapped: no direct reference in v4 code (reached through a base). 0 = unknown;
-// mgr_options_text skips the shared bank when it is 0.
-inline constexpr uint32_t kSharedFontBank = 0;
+// v4 0x83933450 is +8 of the UI resource block 0x83933448 (lis/addi in 18 functions),
+// which maps to 0x83CCE518 (map_data_refs.py, x18).
+inline constexpr uint32_t kSharedFontBank = 0x83CCE520;
 
+// TU4 inserted 4 bytes into cOptionMenu before +840: aligned memory operands of the
+// update (v4 82C71448 / TU4 82CAE518), release and help text functions give 840->844,
+// 860->864, 920->924, 921->925, 956->960, 964->968; +24/+28 and OptionGroup fields stay.
+inline constexpr uint32_t kOptionMenuFieldShift = 4;
 inline constexpr uint32_t kMenuInput = 0x83AD4140;    // x6 (1 vote each for two others)
 inline constexpr uint32_t kSoundMove = 0x8218D640;    // "core_se_sys_cursor"
 inline constexpr uint32_t kSoundBack = 0x8218D62C;    // "core_se_sys_cancel"

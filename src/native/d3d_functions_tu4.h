@@ -27,7 +27,7 @@
 #define D3DDevice_CreateTexture sub_826CBAD0  // v4 826AEC50
 #define D3DDevice_CreateSurface sub_826CBBF0  // v4 826AED70
 #define D3D_SetTextureHeader sub_826CB308  // v4 826AE488
-// #define D3DBaseTexture_GetLevelCount  // v4 826AE9F0: unmapped, hooks compiled out; candidate near 826CB868 (18/24, not a function start)
+#define D3DBaseTexture_GetLevelCount sub_826CB870  // v4 826AE9F0: same 4 instructions, called from the mapped callers
 #define D3DDevice_Swap sub_826D0390  // v4 826B3510
 #define D3D_RestoreDefaultState sub_826CEF60  // v4 826B20E0
 #define D3DDevice_PollGpuIdle sub_826CFE40  // v4 826B2FC0, neighbour anchor 24/24
