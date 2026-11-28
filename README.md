@@ -19,6 +19,18 @@ Title update 4 (0.0.4.4) is needed for Jetstream Sam, Blade Wolf and the VR Miss
 
 Everything the app writes lives in `~/Library/Application Support/MGR-Recompiled/`
 
+## Mods
+
+Put each mod in its own folder in `~/Library/Application Support/MGR-Recompiled/mods/`, laid out like the game's archives (`ui/ui_title_us.dtt`, `pl/pl1010.dat`; a top `GameData/` folder is fine). Mods load in folder-name order and later ones win. **Mods…** in the app menu turns them on or off
+
+PC mods have to be converted first (needs Python 3 with numpy and the game installed):
+
+```bash
+python3 tools/mods/mgr_modconv.py "<PC mod folder>" ~/Library/Application\ Support/MGR-Recompiled/mods/<name>
+```
+
+It converts DAT/DTT archives, textures (DXT1/3/5 and 32-bit), models (WMB), animations (MOT) and SOP files. With the PC version installed through Steam it can tell which files a mod changed, and it uses the Xbox 360 originals for the rest. Physics (HKX), audio, movies, effects and other formats, and `.asi`/`.dll` code mods are not converted yet: they are listed in `modconv-report.json`, and the Mods page shows them
+
 ## Build from source
 
 Built against one exact `default.xex`, SHA-256:

@@ -5,7 +5,7 @@ usage:
   mgr_cpk.py extract-shaders <data000.cpk> <out_dir>   # shader*.dat -> out_dir/<dat>/<name>.<vso|pso>
   mgr_cpk.py list <file.cpk>                           # TOC listing
 
-TODO(tu4-dlc-mods): base for the PC mod converter (DAT/DTT repack, little- to big-endian schemas).
+The PC mod converter (tools/mods/modconv) reads CPK tables through this module.
 """
 import json
 import os
