@@ -62,6 +62,7 @@ const Option kMisc[] = {
   {"mnk_mouse", "MOUSE CAMERA", "Use the mouse for camera movement and free angle Blade Mode.", kBool},
   {"mnk_sensitivity", "MOUSE SENSITIVITY", "Changes mouse camera and Blade Mode sensitivity.", kSensitivity},
   {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Skips any remaining boot logos. Applies to the next launch.", kBool},
+  {"mgr_skip_credits", "SKIP CREDITS", "Press A to skip the credits.", kBool},
 };
 
 // MSAA levels the GPU cannot run are left out.

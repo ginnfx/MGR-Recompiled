@@ -10,10 +10,13 @@
 
 REX_EXTERN(MGR_IMP(Game_LogoSequenceUpdate));
 REX_EXTERN(MGR_IMP(Game_DrawFilterPass));
+REX_EXTERN(MGR_IMP(Game_CreditsUpdate));
 
 REXCVAR_DEFINE_BOOL(mgr_skip_intro_logos, false, "MGR/Game",
                     "Skip the publisher and middleware logos at boot (as PC Fix and "
                     "SilentPatchMGR do). Applies to remaining logos; loading still completes first");
+REXCVAR_DEFINE_BOOL(mgr_skip_credits, true, "MGR/Game",
+                    "Press confirm to skip the credits (as the PC 'Skip credits' mod does)");
 REXCVAR_DEFINE_BOOL(mgr_film_grain, true, "MGR/Graphics",
                     "Film grain (noise) in the final post-process filter. Off as in the PC "
                     "Fix 'disable noise filter'; also saves a little GPU time");
@@ -27,6 +30,21 @@ constexpr uint32_t kLogoFinishedOffset = 380;
 // substitutes Gather for GatherNoise in some scenes with the same arguments.
 constexpr uint32_t kGatherShader = mgr::game::kGatherShader;
 constexpr uint32_t kGatherNoiseShader = mgr::game::kGatherNoiseShader;
+
+// Credits object (state machine sub_829B3060): word +104 is its state. 2 = scrolling, 3 = done;
+// the ending sequence sub_82925548 waits for 3, then fades out and moves on.
+constexpr uint32_t kCreditsStateOffset = 104;
+constexpr uint32_t kCreditsScrolling = 2;
+constexpr uint32_t kCreditsDone = 3;
+// Menu input (kMenuInput): taps at +4, bit 0x10 = confirm (see mgr_native_options.cpp).
+constexpr uint32_t kMenuTapOffset = 4;
+constexpr uint32_t kTapConfirm = 0x10;
+
+uint32_t LoadU32(const uint8_t* base, uint32_t address) {
+  uint32_t value;
+  std::memcpy(&value, base + address, sizeof(value));
+  return __builtin_bswap32(value);
+}
 
 void StoreU32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
@@ -49,4 +67,15 @@ extern "C" REX_FUNC(Game_DrawFilterPass) {
     ctx.r3.u64 = kGatherShader;
   }
   MGR_IMP(Game_DrawFilterPass)(ctx, base);
+}
+
+// Credits update, once per frame with r3 = the credits object.
+extern "C" REX_FUNC(Game_CreditsUpdate) {
+  const uint32_t credits = ctx.r3.u32;
+  if (credits && REXCVAR_GET(mgr_skip_credits) &&
+      LoadU32(base, credits + kCreditsStateOffset) == kCreditsScrolling &&
+      (LoadU32(base, mgr::game::kMenuInput + kMenuTapOffset) & kTapConfirm)) {
+    StoreU32(base, credits + kCreditsStateOffset, kCreditsDone);
+  }
+  MGR_IMP(Game_CreditsUpdate)(ctx, base);
 }

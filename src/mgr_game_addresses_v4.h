@@ -8,6 +8,7 @@
 // --- Functions ----------------------------------------------------------------
 // Boot and screen (mgr_qol.cpp).
 #define Game_LogoSequenceUpdate sub_82BC9920  // r3 = logo sequence object
+#define Game_CreditsUpdate sub_829B3060       // r3 = credits object (loads credit_us.bxm via sub_8295BC60)
 #define Game_DrawFilterPass sub_82852138      // r3 = filter shader object
 
 // Frame timing (mgr_timing.cpp).

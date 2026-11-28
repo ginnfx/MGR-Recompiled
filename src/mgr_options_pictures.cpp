@@ -338,6 +338,16 @@ void SkipLogos(Canvas& c, std::string_view value) {
   Toggle(c, 200, 250, skip);
 }
 
+void SkipCredits(Canvas& c, std::string_view value) {
+  const bool skip = IsOn(value);
+  for (int i = 0; i < 5; ++i) {
+    const float y = 80.0f + 30.0f * float(i);
+    c.Line({120, y}, {280 - 20.0f * float(i % 2), y}, 4, kDim);
+  }
+  if (skip) Arrow(c, {200, 230}, {200, 70}, kWarm);
+  Toggle(c, 200, 270, skip);
+}
+
 struct Scene { std::string_view key; void (*draw)(Canvas&, std::string_view); };
 constexpr Scene kScenes[] = {
     {"fullscreen", Fullscreen},
@@ -360,6 +370,7 @@ constexpr Scene kScenes[] = {
     {"mnk_mouse", MouseCamera},
     {"mnk_sensitivity", MouseSensitivity},
     {"mgr_skip_intro_logos", SkipLogos},
+    {"mgr_skip_credits", SkipCredits},
 };
 
 }  // namespace

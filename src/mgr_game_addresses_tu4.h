@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #define Game_LogoSequenceUpdate sub_82BFCB68  // v4 82BC9920
+#define Game_CreditsUpdate sub_829DD108       // v4 829B3060: calls the credit_us loader sub_8297F3C8
 #define Game_DrawFilterPass sub_8286F148  // v4 82852138
 #define Game_FramePacer sub_828C0658  // v4 828A35B0
 #define Game_DevicePresent sub_826CFED0  // v4 826B3050

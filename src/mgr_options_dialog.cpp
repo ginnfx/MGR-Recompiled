@@ -138,6 +138,8 @@ constexpr Option kGraphics[] = {
 constexpr Option kGame[] = {
     {"mgr_skip_intro_logos", "Skip intro logos",
      "Skips any remaining boot logos. Already-finished logos are unaffected.", kOnOff, false},
+    {"mgr_skip_credits", "Skip credits",
+     "Press A to skip the credits.", kOnOff, true},
 };
 constexpr Option kControls[] = {
     {"mnk_mode", "Keyboard controls", "Enable keyboard and mouse controller emulation. Applies immediately.", kOnOff, false},
