@@ -7,10 +7,17 @@
 
 #include <rex/logging.h>
 
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#include <unistd.h>
+
 #include <atomic>
+#include <climits>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
@@ -24,6 +31,41 @@
 - (void)cancel:(id)sender {
   self.flag->store(true);
   [(NSButton*)sender setEnabled:NO];
+}
+@end
+
+// "Add DLC or Title Update…": restarts this executable into the setup's content
+// page. MgrAddContentRequested() consumes the request on the next start.
+constexpr const char* kAddContentEnv = "MGR_SETUP_ADD_CONTENT";
+
+@interface MgrAddContentTarget : NSObject
+- (void)addContent:(id)sender;
+@end
+
+@implementation MgrAddContentTarget
+- (void)addContent:(id)sender {
+  NSAlert* alert = [[NSAlert alloc] init];
+  alert.messageText = @"Add DLC or a title update?";
+  alert.informativeText = @"The game restarts and opens setup. Progress since your last save is lost.";
+  [alert addButtonWithTitle:@"Restart"];
+  [alert addButtonWithTitle:@"Cancel"];
+  if ([alert runModal] != NSAlertFirstButtonReturn) return;
+  char path[PATH_MAX];
+  uint32_t size = sizeof(path);
+  if (_NSGetExecutablePath(path, &size) != 0) {
+    REXLOG_ERROR("Setup: cannot find this executable to restart");
+    return;
+  }
+  // An explicit environment: setenv() is not safe while game threads read theirs.
+  const std::string request = std::string(kAddContentEnv) + "=1";
+  std::vector<char*> env;
+  for (char** entry = *_NSGetEnviron(); entry && *entry; ++entry) env.push_back(*entry);
+  env.push_back(const_cast<char*>(request.c_str()));
+  env.push_back(nullptr);
+  char** argv = *_NSGetArgv();
+  argv[0] = path;
+  execve(path, argv, env.data());
+  REXLOG_ERROR("Setup: could not restart {}", path);
 }
 @end
 
@@ -217,11 +259,24 @@ std::optional<fs::path> MgrPickGameCopy(bool folder) {
 }
 
 std::vector<fs::path> MgrPickDlcPackages() {
+  // Dev/test: MGR_SETUP_PICK_DLC=<path>[:<path>...] stands in for the picker,
+  // so hidden runs can check the content page (MGR_SETUP_CAPTURE_DIR).
+  if (const char* paths = std::getenv("MGR_SETUP_PICK_DLC"); paths && *paths) {
+    std::vector<fs::path> picked;
+    std::string list = paths;
+    for (size_t start = 0, end; start <= list.size(); start = end + 1) {
+      end = std::min(list.find(':', start), list.size());
+      if (end > start) picked.emplace_back(list.substr(start, end - start));
+    }
+    unsetenv("MGR_SETUP_PICK_DLC");  // once, like a real pick
+    return picked;
+  }
   NSOpenPanel* panel = [NSOpenPanel openPanel];
-  panel.message = @"Pick your DLC packages (files with long hex names, usually in a 00000002 folder)";
+  panel.message = @"Pick DLC or title update files, or whole folders (a DLC folder or a console "
+                  @"dump); packages inside are found for you";
   panel.prompt = @"Add";
   panel.canChooseFiles = YES;
-  panel.canChooseDirectories = NO;
+  panel.canChooseDirectories = YES;
   panel.allowsMultipleSelection = YES;
   std::vector<fs::path> picked;
   if ([panel runModal] != NSModalResponseOK) return picked;
@@ -231,11 +286,34 @@ std::vector<fs::path> MgrPickDlcPackages() {
 
 bool MgrSetupRequested() { return ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0; }
 
+bool MgrAddContentRequested() {
+  const char* value = std::getenv(kAddContentEnv);
+  const bool requested = value && std::string(value) == "1";
+  unsetenv(kAddContentEnv);
+  return requested;
+}
+
+void MgrAddContentMenuItem() {
+  static MgrAddContentTarget* target = [[MgrAddContentTarget alloc] init];  // lives for the process
+  NSMenu* app_menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+  if (!app_menu) {
+    REXLOG_ERROR("Setup: no application menu; \"Add DLC or Title Update\" is unavailable");
+    return;
+  }
+  if ([app_menu itemWithTitle:@"Add DLC or Title Update…"]) return;  // UI set up again
+  NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:@"Add DLC or Title Update…"
+                                                action:@selector(addContent:)
+                                         keyEquivalent:@""];
+  item.target = target;
+  [app_menu insertItem:item atIndex:MIN(NSInteger{1}, app_menu.numberOfItems)];
+}
+
 void MgrRunSetup(const fs::path& data_root, MgrSetupReason reason,
                  std::function<void(bool)> done) {
   auto flow = std::make_shared<SetupFlow>();
   flow->data_root = data_root;
-  flow->reason = reason;
+  // The AppKit fallback has no content-only page; it offers Play or reinstall.
+  flow->reason = reason == MgrSetupReason::kAddContent ? MgrSetupReason::kRequested : reason;
   flow->done = std::move(done);
   flow->Next(&SetupFlow::Welcome);
 }

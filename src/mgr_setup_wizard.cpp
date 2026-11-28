@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -33,9 +34,12 @@ using mgr_install::XexCheck;
 constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
 constexpr uint64_t kSpaceMargin = 256ull << 20;  // logs, cache and the install marker
 
+// Below a tenth of a GiB (costume packs, the VR missions) MiB reads better.
 std::string GiB(uint64_t bytes) {
+  constexpr double kMiB = 1024.0 * 1024.0;
   char text[32];
-  std::snprintf(text, sizeof(text), "%.2f GiB", double(bytes) / kGiB);
+  if (double(bytes) < kGiB / 10) std::snprintf(text, sizeof(text), "%.1f MiB", double(bytes) / kMiB);
+  else std::snprintf(text, sizeof(text), "%.2f GiB", double(bytes) / kGiB);
   return text;
 }
 
@@ -61,9 +65,13 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
               MgrSetupReason reason, std::function<void(bool)> done)
       : ImGuiDialog(drawer), immediate_(immediate), data_root_(std::move(data_root)),
         reason_(reason), done_(std::move(done)),
-        screen_(Screen::kIntro) {
+        screen_(reason == MgrSetupReason::kAddContent ? Screen::kDlc : Screen::kIntro),
+        add_content_(reason == MgrSetupReason::kAddContent),
+        tu_installed_(mgr_install::IsTitleUpdateInstalled(data_root_)) {
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     SDL_AddEventWatch(WatchPad, this);
+    // Dev/test: with MGR_SETUP_PICK_DLC the content page picks at once (hidden runs).
+    if (add_content_ && std::getenv("MGR_SETUP_PICK_DLC")) PickDlc();
   }
 
   ~SetupWizard() override {
@@ -91,11 +99,15 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   void Finish(bool installed);
   void Pick(bool folder);
   void PickDlc();
+  void CheckPicked(const fs::path& path);  // worker thread
+  std::string DlcNotes();                  // problems, with dlc_mutex_ held
+  std::string DlcInfo();                   // informational, with dlc_mutex_ held
   void StartInstall();
   void Content(ui::Panel& panel);
   uint64_t RequiredBytes();
   std::string DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, bool confirm);
   void Act(const std::string& id);
+  std::string AutoConfirm();
   void Back();
 
   rex::ui::ImmediateDrawer* immediate_;
@@ -103,6 +115,10 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   MgrSetupReason reason_;
   std::function<void(bool)> done_;
   Screen screen_;
+  // DLC and title update only: the installed game stays as it is.
+  bool add_content_ = false;
+  // Title update 4 already in data_root/game-tu4 (checked once, not every frame).
+  bool tu_installed_ = false;
   int focus_ = 0;
   bool pad_mode_ = false;
   bool finished_ = false;
@@ -123,7 +139,10 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   // Title update 4 picked with the DLC files (installed to game-tu4 after the game).
   std::optional<Dlc> title_update_;
   std::atomic<int> dlc_checking_{0};
-  std::string dlc_notice_;
+  std::vector<std::string> dlc_notices_;
+  // Damaged packages by file name; a good copy with the same name replaces the notice.
+  std::map<std::string, std::string> damaged_;
+  int avatar_items_ = 0;
 
   // Install worker.
   std::thread worker_;
@@ -188,43 +207,88 @@ void SetupWizard::Pick(bool folder) {
 void SetupWizard::PickDlc() {
   auto picked = MgrPickDlcPackages();
   if (picked.empty()) return;
-  dlc_notice_.clear();
   if (worker_.joinable()) worker_.join();
-  dlc_checking_ = int(picked.size());
+  {
+    // Notes describe the latest pick; packages already accepted stay.
+    std::lock_guard lock(dlc_mutex_);
+    dlc_notices_.clear();
+    damaged_.clear();
+    avatar_items_ = 0;
+  }
+  dlc_checking_ = 1;  // shows "Checking…" while folders are searched
   worker_ = std::thread([this, picked = std::move(picked)] {
-    for (const auto& path : picked) {
-      mgr_install::DlcPackage info;
-      try {
-        info = mgr_install::CheckDlcPackage(path);
-      } catch (const std::exception& error) {  // would otherwise end the app
-        REXLOG_ERROR("Setup: DLC check of {} failed: {}", path.string(), error.what());
-      }
-      REXLOG_INFO("Setup: DLC {} ({}) -> {}", path.filename().string(), info.name,
-                  mgr_install::Describe(info.check));
-      // Not DLC: it may be title update 4, picked in the same step.
-      mgr_install::TitleUpdatePackage tu;
-      if (info.check == DlcCheck::kNotDlc) tu = mgr_install::CheckTitleUpdate(path);
+    const auto packages = mgr_install::FindContentPackages(picked);
+    dlc_checking_ = int(packages.size());
+    {
       std::lock_guard lock(dlc_mutex_);
-      if (tu.check == mgr_install::TitleUpdateCheck::kOk) {
-        REXLOG_INFO("Setup: title update 4 {}", path.filename().string());
-        title_update_ = Dlc{path, {DlcCheck::kOk, "Title update 4", tu.size}};
-      } else if (info.check == DlcCheck::kNotDlc && tu.check != mgr_install::TitleUpdateCheck::kNotTitleUpdate) {
-        dlc_notice_ = path.filename().string() + ": " + mgr_install::Describe(tu.check);
-      } else if (info.check == DlcCheck::kOk) {
-        const bool known = std::any_of(dlc_.begin(), dlc_.end(),
-                                       [&](const Dlc& d) { return d.path == path; });
-        if (!known) dlc_.push_back({path, info});
-      } else {
-        dlc_notice_ = (info.name.empty() ? path.filename().string() : info.name) + ": " +
-                      mgr_install::Describe(info.check);
-      }
+      if (packages.empty())
+        dlc_notices_.push_back("No DLC or title update packages found there. They are files with "
+                               "long hex names, usually in a 00000002 folder.");
+    }
+    for (const auto& path : packages) {
+      CheckPicked(path);
       --dlc_checking_;
     }
   });
 }
 
+void SetupWizard::CheckPicked(const fs::path& path) {
+  mgr_install::DlcPackage info;
+  try {
+    info = mgr_install::CheckDlcPackage(path);
+  } catch (const std::exception& error) {  // would otherwise end the app
+    REXLOG_ERROR("Setup: DLC check of {} failed: {}", path.string(), error.what());
+  }
+  REXLOG_INFO("Setup: DLC {} ({}) -> {}", path.filename().string(), info.name,
+              mgr_install::Describe(info.check));
+  // Not DLC: it may be title update 4, picked in the same step.
+  mgr_install::TitleUpdatePackage tu;
+  if (info.check == DlcCheck::kNotDlc) tu = mgr_install::CheckTitleUpdate(path);
+  const std::string file = path.filename().string();
+  const std::string label = info.name.empty() ? file : info.name;
+  std::lock_guard lock(dlc_mutex_);
+  if (tu.check == mgr_install::TitleUpdateCheck::kOk) {
+    REXLOG_INFO("Setup: title update 4 {}", file);
+    title_update_ = Dlc{path, {DlcCheck::kOk, "Title update 4", tu.size}};
+  } else if (info.check == DlcCheck::kNotDlc && tu.check != mgr_install::TitleUpdateCheck::kNotTitleUpdate) {
+    dlc_notices_.push_back(file + ": " + mgr_install::Describe(tu.check));
+  } else if (info.check == DlcCheck::kOk) {
+    damaged_.erase(file);  // a good copy of a package that was also picked damaged
+    const bool known = std::any_of(dlc_.begin(), dlc_.end(),
+                                   [&](const Dlc& d) { return d.path.filename() == path.filename(); });
+    if (!known) dlc_.push_back({path, info});
+  } else if (info.check == DlcCheck::kAvatarItem) {
+    ++avatar_items_;
+  } else if (info.check == DlcCheck::kDamaged) {
+    const bool have_good = std::any_of(dlc_.begin(), dlc_.end(),
+                                       [&](const Dlc& d) { return d.path.filename() == path.filename(); });
+    if (!have_good) damaged_[file] = label + ": " + mgr_install::Describe(info.check);
+  } else {
+    dlc_notices_.push_back(label + ": " + mgr_install::Describe(info.check));
+  }
+}
+
+std::string SetupWizard::DlcNotes() {
+  std::vector<std::string> notes = dlc_notices_;
+  for (const auto& [file, note] : damaged_) notes.push_back(note);
+  const bool story_dlc = std::any_of(dlc_.begin(), dlc_.end(),
+                                     [](const Dlc& d) { return d.info.needs_title_update; });
+  if (story_dlc && !title_update_ && !tu_installed_)
+    notes.push_back("Jetstream Sam, Blade Wolf and the VR missions only play with title update 4. "
+                    "Add it here too (a file named like tu00000004_00000000).");
+  std::string joined;
+  for (const auto& note : notes) joined += (joined.empty() ? "" : "\n") + note;
+  return joined;
+}
+
+std::string SetupWizard::DlcInfo() {
+  if (avatar_items_ == 0) return {};
+  return "Skipped " + std::to_string(avatar_items_) + (avatar_items_ == 1 ? " avatar item" : " avatar items") +
+         " (dashboard clothing, not game content).";
+}
+
 uint64_t SetupWizard::RequiredBytes() {
-  uint64_t total = mgr_install::TotalBytes(mgr_install::Manifest());
+  uint64_t total = add_content_ ? 0 : mgr_install::TotalBytes(mgr_install::Manifest());
   std::lock_guard lock(dlc_mutex_);
   for (const auto& d : dlc_) total += d.info.size;
   if (title_update_) total += title_update_->info.size;
@@ -247,8 +311,10 @@ void SetupWizard::StartInstall() {
   worker_done_ = false;
   Go(Screen::kInstall);
   worker_ = std::thread([this, dlc = std::move(dlc), title_update = std::move(title_update)] {
-    auto result = mgr_install::InstallFrom(
-        *source_, data_root_, [this](uint64_t done, uint64_t) { done_bytes_ = done; }, cancel_);
+    mgr_install::InstallResult result{true, false, {}};
+    if (!add_content_)
+      result = mgr_install::InstallFrom(
+          *source_, data_root_, [this](uint64_t done, uint64_t) { done_bytes_ = done; }, cancel_);
     for (const auto& d : dlc) {
       if (!result.ok || cancel_) break;
       result = mgr_install::QueueDlcPackage(d.path, data_root_);
@@ -264,14 +330,15 @@ void SetupWizard::StartInstall() {
 }
 
 void SetupWizard::Act(const std::string& id) {
-  if (id == "intro-next") Go(Screen::kGame);
+  if (id == "intro-next") { add_content_ = false; Go(Screen::kGame); }
+  else if (id == "add-content") { add_content_ = true; Go(Screen::kDlc); }
   else if (id == "add-files") Pick(false);
   else if (id == "add-folder") Pick(true);
   else if (id == "game-next") Go(Screen::kDlc);
   else if (id == "add-dlc") PickDlc();
   else if (id == "dlc-next") Go(Screen::kSpace);
   else if (id == "install") StartInstall();
-  else if (id == "retry") Go(Screen::kGame);
+  else if (id == "retry") Go(add_content_ ? Screen::kDlc : Screen::kGame);
   else if (id == "cancel") { confirm_cancel_ = true; focus_ = 0; }
   else if (id == "keep") { confirm_cancel_ = false; focus_ = 0; }
   else if (id == "stop") { cancel_ = true; confirm_cancel_ = false; }
@@ -282,7 +349,7 @@ void SetupWizard::Act(const std::string& id) {
 void SetupWizard::Back() {
   switch (screen_) {
     case Screen::kGame: Go(Screen::kIntro); break;
-    case Screen::kDlc: Go(Screen::kGame); break;
+    case Screen::kDlc: Go(add_content_ ? Screen::kIntro : Screen::kGame); break;
     case Screen::kSpace: Go(Screen::kDlc); break;
     case Screen::kInstall:
       confirm_cancel_ = !confirm_cancel_;
@@ -299,9 +366,10 @@ void SetupWizard::Content(ui::Panel& p) {
       if (reason_ == MgrSetupReason::kDamaged) {
         p.Paragraph("Your game files didn't pass the launch check. Add your copy again to repair "
                     "them.");
-      } else if (reason_ == MgrSetupReason::kRequested) {
+      } else if (reason_ == MgrSetupReason::kRequested || reason_ == MgrSetupReason::kAddContent) {
         p.Paragraph("The game is already installed.");
         p.Option("play", "Play");
+        p.Option("add-content", "Add DLC or Title Update");
         p.Option("intro-next", "Reinstall", {}, true);
         break;
       } else {
@@ -322,22 +390,26 @@ void SetupWizard::Content(ui::Panel& p) {
       break;
     }
     case Screen::kDlc: {
-      p.Paragraph("Add the sources for the DLC. Add title update 4 here too to play Jetstream Sam, "
-                  "Blade Wolf and the VR missions.");
+      p.Paragraph("Add your DLC and title update 4: pick the files or the folders that hold them. "
+                  "Title update 4 is needed for Jetstream Sam, Blade Wolf and the VR missions.");
       std::lock_guard lock(dlc_mutex_);
       std::vector<ui::CheckRow> rows;
       if (title_update_) rows.push_back({title_update_->info.name, GiB(title_update_->info.size), 1});
+      else if (tu_installed_) rows.push_back({"Title update 4 (installed)", {}, 1});
       for (const auto& d : dlc_) rows.push_back({Shorten(d.info.name, 40), GiB(d.info.size), 1});
       if (dlc_checking_ > 0) rows.push_back({"Checking…", {}, 0});
       if (!rows.empty()) p.Checks(rows);
-      if (!dlc_notice_.empty()) p.Alert(dlc_notice_);
+      const std::string notes = DlcNotes();
+      if (!notes.empty()) p.Alert(notes);
+      const std::string info = DlcInfo();
+      if (!info.empty()) p.Paragraph(info, ui::kAsh);
       if (dlc_checking_ > 0) break;
       if (dlc_.empty() && !title_update_) {
-        p.Option("add-dlc", "Add Files");
-        p.Option("dlc-next", "Skip", {}, true);
+        p.Option("add-dlc", "Add Files or Folders");
+        if (!add_content_) p.Option("dlc-next", "Skip", {}, true);
       } else {
         p.Option("dlc-next", "Next");
-        p.Option("add-dlc", "Add Files", {}, true);
+        p.Option("add-dlc", "Add More", {}, true);
       }
       break;
     }
@@ -379,7 +451,7 @@ void SetupWizard::Content(ui::Panel& p) {
       p.Option("quit", "Quit", {}, true);
       break;
     case Screen::kDone:
-      p.Paragraph("Installation complete!");
+      p.Paragraph(add_content_ ? "Content added!" : "Installation complete!");
       p.Option("play", "Play");
       break;
   }
@@ -434,6 +506,24 @@ void SetupWizard::OnDraw(ImGuiIO& io) {
 
   if (back) Back();
   if (!activated.empty()) Act(activated);
+  else if (const std::string automatic = AutoConfirm(); !automatic.empty()) Act(automatic);
+}
+
+// Dev/test: MGR_SETUP_AUTO_CONFIRM=1 takes the default button of the content,
+// space and done pages, so a hidden run covers pick -> install -> play.
+std::string SetupWizard::AutoConfirm() {
+  static const bool enabled = [] {
+    const char* value = std::getenv("MGR_SETUP_AUTO_CONFIRM");
+    return value && value[0] == '1';
+  }();
+  if (!enabled || dlc_checking_ > 0) return {};
+  if (screen_ == Screen::kDlc) {
+    std::lock_guard lock(dlc_mutex_);
+    return dlc_.empty() && !title_update_ ? std::string{} : std::string("dlc-next");
+  }
+  if (screen_ == Screen::kSpace) return "install";
+  if (screen_ == Screen::kDone) return "play";
+  return {};
 }
 
 std::string SetupWizard::DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, bool confirm) {

@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mgr_install {
 
@@ -96,6 +97,7 @@ enum class DlcCheck {
   kNotPackage,   // not an Xbox 360 content package
   kOtherGame,    // a package for another title
   kNotDlc,       // a save, theme or other non-DLC content for this title
+  kAvatarItem,   // an Xbox avatar item (content type 0x9000): dashboard content, not game DLC
   kUnsupported,  // a package layout the checker doesn't handle
   kDamaged,      // blocks fail their hashes (bad copy or download)
 };
@@ -103,8 +105,16 @@ struct DlcPackage {
   DlcCheck check = DlcCheck::kNotPackage;
   std::string name;      // English display name from the package header
   uint64_t size = 0;
+  // Jetstream Sam, Blade Wolf and the VR missions (first archive data106-108)
+  // only run on the title update 4 build.
+  bool needs_title_update = false;
 };
 [[nodiscard]] DlcPackage CheckDlcPackage(const std::filesystem::path& package);
+
+// Content package files (STFS LIVE/PIRS) among the picked paths: files are kept,
+// folders are searched (a DLC folder, a console dump). Disc images are skipped.
+[[nodiscard]] std::vector<std::filesystem::path> FindContentPackages(
+    const std::vector<std::filesystem::path>& picked);
 const char* Describe(DlcCheck check);
 
 // A pending package that fails its block hashes is renamed to <name>.damaged so

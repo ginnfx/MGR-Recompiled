@@ -10,10 +10,17 @@
 // True when Option is held at launch, which reopens setup.
 bool MgrSetupRequested();
 
+// True once after "Add DLC or Title Update…" restarted the app (the request is
+// consumed, so a build switch afterwards starts the game normally).
+bool MgrAddContentRequested();
+// Adds "Add DLC or Title Update…" to the application menu (packaged app).
+void MgrAddContentMenuItem();
+
 enum class MgrSetupReason {
   kFirstRun,   // no game files yet
   kDamaged,    // files missing, damaged or from another manifest
   kRequested,  // Option held over a good install; the player may skip
+  kAddContent, // "Add DLC or Title Update…": DLC and title update only, game kept
 };
 
 // macOS file pickers (modal, UI thread). The game copy is an .iso or, with

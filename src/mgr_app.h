@@ -124,8 +124,10 @@ class MgrApp : public rex::ReXApp {
       const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) override {
     if (!setup_reason_) return defaults;
     const auto data_root = defaults.game_data_root.parent_path();
-    auto finish = [this, defaults, resume = std::move(resume)](bool installed) {
-      if (installed || mgr_install::IsInstalled(defaults.game_data_root))
+    auto finish = [this, defaults, data_root, resume = std::move(resume)](bool installed) {
+      // Title update 4 added just now: continue in the TU4 build (and back).
+      if (installed) SwitchBuildIfNeeded(data_root);
+      if (installed || mgr_install::IsInstalled(bundle_layout_->game))
         resume(defaults);
       else
         app_context().QuitFromUIThread();
@@ -183,6 +185,7 @@ class MgrApp : public rex::ReXApp {
   // it once the game takes over.
   bool StartSetupOverlay() {
     if (!mgrn::NativeRendererActive()) return false;
+    MgrTestHideWindowIfRequested();  // MGR_TEST_HIDDEN setup checks stay off the desktop
     setup_immediate_ = mgrn::MgrNativeCreateOverlayDrawer();
     setup_imgui_ = std::make_unique<rex::ui::ImGuiDrawer>(
         window(), 64, [](ImFontAtlas* atlas) { mgr_setup_ui::LoadFonts(atlas); });
@@ -196,15 +199,22 @@ class MgrApp : public rex::ReXApp {
 
   // Setup shows when the bundle's game folder fails the quick check, or when
   // Option is held. Not for dev runs or an explicit --game_data_root.
+  // The TU4 build reads game-tu4, which links the same disc files: both builds
+  // check the disc install in game/.
   std::optional<MgrSetupReason> SetupReasonFor(const rex::PathConfig& paths) const {
-    if (!bundle_layout_ || paths.game_data_root != bundle_layout_->game) return std::nullopt;
-    const bool installed = mgr_install::IsInstalled(paths.game_data_root);
+    if (!bundle_layout_) return std::nullopt;
+    const auto& game = bundle_layout_->game;
+    const bool bundle_game =
+        paths.game_data_root == game ||
+        paths.game_data_root == mgr_install::TitleUpdateGameRoot(game.parent_path());
+    if (!bundle_game) return std::nullopt;
+    const bool installed = mgr_install::IsInstalled(game);
     if (installed) {
+      if (MgrAddContentRequested()) return MgrSetupReason::kAddContent;
       if (!MgrSetupRequested()) return std::nullopt;
       return MgrSetupReason::kRequested;
     }
-    return std::filesystem::exists(paths.game_data_root) ? MgrSetupReason::kDamaged
-                                                         : MgrSetupReason::kFirstRun;
+    return std::filesystem::exists(game) ? MgrSetupReason::kDamaged : MgrSetupReason::kFirstRun;
   }
 
   // The .app bundle is read-only: defaults move to Application Support, while
@@ -268,6 +278,7 @@ class MgrApp : public rex::ReXApp {
   void InstallGameUi(rex::ui::ImGuiDrawer* drawer) {
     MgrTestScriptAttachWindow();  // the window has just opened
     MgrStartUpdater();
+    if (bundle_layout_) MgrAddContentMenuItem();
     // Cvar callbacks may originate off the UI thread. The weak token prevents
     // queued resize work from accessing this app after shutdown.
     const std::weak_ptr<uint8_t> alive = settings_callbacks_alive_;
