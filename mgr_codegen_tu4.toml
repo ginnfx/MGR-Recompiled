@@ -166,8 +166,9 @@
 
 # TU4-only functions reached through data pointers (find_missing_funcs on the TU4 image, minus
 # counterparts of the candidates v4 runs without). Round addresses skipped as likely data.
+# Candidates right after a bl (return addresses, no prologue) are left out: splitting a
+# function there breaks loops that branch back across the split (Blade Wolf crash at 82A3F134).
 "0x8249EB80" = {}  # data ref 0x83D8C24C
-"0x8250EB24" = {}  # data ref 0x83DB61F4
 "0x82622960" = {}  # data ref 0x8210CA94
 "0x82622968" = {}  # data ref 0x8210CA60
 "0x82622970" = {}  # data ref 0x8210CE0C
@@ -175,17 +176,8 @@
 "0x82636820" = {}  # data ref 0x82111004
 "0x82658250" = {}  # data ref 0x82191AAC
 "0x82668140" = {}  # data ref 0x82192240
-"0x82906D9C" = {}  # data ref 0x83D98A8C
 "0x82931D20" = {}  # data ref 0x821DFE38
 "0x82934210" = {}  # data ref 0x821DFF20
 "0x829415B0" = {}  # data ref 0x821E026C
-"0x82948140" = {}  # data ref 0x82191838
-"0x8294FAD8" = {}  # data ref 0x83DD17B0
-"0x829EE338" = {}  # data ref 0x83DB27AC
-"0x82A3F090" = {}  # data ref 0x8200080C
-"0x82AA2564" = {}  # data ref 0x821EC944
 "0x83001194" = {}  # data ref 0x8210F290
-"0x83008304" = {}  # data ref 0x836408E8
-"0x830B9E98" = {}  # data ref 0x83D7A55C
-"0x830F3EC8" = {}  # data ref 0x821032A0
 "0x831D6298" = {}  # data ref 0x83D9ED40
