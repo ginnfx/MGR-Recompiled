@@ -1,0 +1,19 @@
+diff --git a/src/filesystem/devices/host_path_device.cpp b/src/filesystem/devices/host_path_device.cpp
+index f68b79a..6b806fe 100644
+--- a/src/filesystem/devices/host_path_device.cpp
++++ b/src/filesystem/devices/host_path_device.cpp
+@@ -115,6 +115,14 @@ Entry* HostPathDevice::ResolvePath(const std::string_view path) {
+ 
+ void HostPathDevice::PopulateEntry(HostPathEntry* parent_entry) {
+   auto child_infos = rex::filesystem::ListFiles(parent_entry->host_path());
++  // readdir order is arbitrary (APFS hashes names). Console discs and content
++  // packages list entries in case-insensitive name order, and games rely on it:
++  // MGR identifies a DLC package by the first entry of its root (data108.cpk,
++  // not movie/ or SPA.BIN).
++  std::sort(child_infos.begin(), child_infos.end(), [](const auto& a, const auto& b) {
++    return rex::string::compare_case(rex::path_to_utf8(a.name).c_str(),
++                                     rex::path_to_utf8(b.name).c_str()) < 0;
++  });
+   for (auto& child_info : child_infos) {
+     auto child = HostPathEntry::Create(this, parent_entry,
+                                        parent_entry->host_path() / child_info.name, child_info);
