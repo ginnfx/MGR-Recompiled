@@ -34,22 +34,21 @@
 }
 @end
 
-// "Add DLC or Title Update…": restarts this executable into the setup's content
-// page. MgrAddContentRequested() consumes the request on the next start.
+// "Add DLC or Title Update…" and "Mods…": restart this executable into a setup
+// page. MgrAddContentRequested() / MgrModsRequested() consume the request on the next start.
 constexpr const char* kAddContentEnv = "MGR_SETUP_ADD_CONTENT";
+constexpr const char* kModsEnv = "MGR_SETUP_MODS";
 
-@interface MgrAddContentTarget : NSObject
-- (void)addContent:(id)sender;
-@end
-
-@implementation MgrAddContentTarget
-- (void)addContent:(id)sender {
+static bool ConfirmRestart(NSString* title) {
   NSAlert* alert = [[NSAlert alloc] init];
-  alert.messageText = @"Add DLC or a title update?";
+  alert.messageText = title;
   alert.informativeText = @"The game restarts and opens setup. Progress since your last save is lost.";
   [alert addButtonWithTitle:@"Restart"];
   [alert addButtonWithTitle:@"Cancel"];
-  if ([alert runModal] != NSAlertFirstButtonReturn) return;
+  return [alert runModal] == NSAlertFirstButtonReturn;
+}
+
+static void RestartWithRequest(const char* env_name) {
   char path[PATH_MAX];
   uint32_t size = sizeof(path);
   if (_NSGetExecutablePath(path, &size) != 0) {
@@ -57,7 +56,7 @@ constexpr const char* kAddContentEnv = "MGR_SETUP_ADD_CONTENT";
     return;
   }
   // An explicit environment: setenv() is not safe while game threads read theirs.
-  const std::string request = std::string(kAddContentEnv) + "=1";
+  const std::string request = std::string(env_name) + "=1";
   std::vector<char*> env;
   for (char** entry = *_NSGetEnviron(); entry && *entry; ++entry) env.push_back(*entry);
   env.push_back(const_cast<char*>(request.c_str()));
@@ -66,6 +65,26 @@ constexpr const char* kAddContentEnv = "MGR_SETUP_ADD_CONTENT";
   argv[0] = path;
   execve(path, argv, env.data());
   REXLOG_ERROR("Setup: could not restart {}", path);
+}
+
+static bool ConsumeRequest(const char* env_name) {
+  const char* value = std::getenv(env_name);
+  const bool requested = value && std::string(value) == "1";
+  unsetenv(env_name);
+  return requested;
+}
+
+@interface MgrAddContentTarget : NSObject
+- (void)addContent:(id)sender;
+- (void)manageMods:(id)sender;
+@end
+
+@implementation MgrAddContentTarget
+- (void)addContent:(id)sender {
+  if (ConfirmRestart(@"Add DLC or a title update?")) RestartWithRequest(kAddContentEnv);
+}
+- (void)manageMods:(id)sender {
+  if (ConfirmRestart(@"Manage mods?")) RestartWithRequest(kModsEnv);
 }
 @end
 
@@ -286,26 +305,37 @@ std::vector<fs::path> MgrPickDlcPackages() {
 
 bool MgrSetupRequested() { return ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0; }
 
-bool MgrAddContentRequested() {
-  const char* value = std::getenv(kAddContentEnv);
-  const bool requested = value && std::string(value) == "1";
-  unsetenv(kAddContentEnv);
-  return requested;
+bool MgrAddContentRequested() { return ConsumeRequest(kAddContentEnv); }
+
+bool MgrModsRequested() { return ConsumeRequest(kModsEnv); }
+
+void MgrRevealFolder(const fs::path& folder) {
+  std::error_code ec;
+  fs::create_directories(folder, ec);
+  if (ec) REXLOG_ERROR("Setup: cannot create {}: {}", folder.string(), ec.message());
+  NSString* path = [NSString stringWithUTF8String:folder.string().c_str()];
+  [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path isDirectory:YES]];
 }
 
 void MgrAddContentMenuItem() {
   static MgrAddContentTarget* target = [[MgrAddContentTarget alloc] init];  // lives for the process
   NSMenu* app_menu = NSApp.mainMenu.itemArray.firstObject.submenu;
   if (!app_menu) {
-    REXLOG_ERROR("Setup: no application menu; \"Add DLC or Title Update\" is unavailable");
+    REXLOG_ERROR("Setup: no application menu; \"Add DLC or Title Update\" and \"Mods\" are unavailable");
     return;
   }
   if ([app_menu itemWithTitle:@"Add DLC or Title Update…"]) return;  // UI set up again
-  NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:@"Add DLC or Title Update…"
-                                                action:@selector(addContent:)
+  NSMenuItem* add = [[NSMenuItem alloc] initWithTitle:@"Add DLC or Title Update…"
+                                               action:@selector(addContent:)
+                                        keyEquivalent:@""];
+  add.target = target;
+  NSMenuItem* mods = [[NSMenuItem alloc] initWithTitle:@"Mods…"
+                                                action:@selector(manageMods:)
                                          keyEquivalent:@""];
-  item.target = target;
-  [app_menu insertItem:item atIndex:MIN(NSInteger{1}, app_menu.numberOfItems)];
+  mods.target = target;
+  const NSInteger at = MIN(NSInteger{1}, app_menu.numberOfItems);
+  [app_menu insertItem:add atIndex:at];
+  [app_menu insertItem:mods atIndex:at + 1];
 }
 
 void MgrRunSetup(const fs::path& data_root, MgrSetupReason reason,
@@ -313,7 +343,8 @@ void MgrRunSetup(const fs::path& data_root, MgrSetupReason reason,
   auto flow = std::make_shared<SetupFlow>();
   flow->data_root = data_root;
   // The AppKit fallback has no content-only page; it offers Play or reinstall.
-  flow->reason = reason == MgrSetupReason::kAddContent ? MgrSetupReason::kRequested : reason;
+  const bool page_only = reason == MgrSetupReason::kAddContent || reason == MgrSetupReason::kMods;
+  flow->reason = page_only ? MgrSetupReason::kRequested : reason;
   flow->done = std::move(done);
   flow->Next(&SetupFlow::Welcome);
 }
