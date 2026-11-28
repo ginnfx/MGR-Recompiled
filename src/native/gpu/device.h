@@ -511,6 +511,11 @@ bool BuildCopyPipeline(VideoState &s);
 bool BuildFramebuffers(VideoState &s);
 bool BuildPresentSemaphores(VideoState &s);
 u32 AllocateSlot(VideoState &s);
+// The overlay draw hook runs with s.mutex already held by the present path,
+// and ImGui texture teardown (a dialog closing mid-draw) reaches Video entry
+// points from inside it. Those take the lock through this, which leaves it
+// unlocked when the calling thread is inside the hook instead of deadlocking.
+std::unique_lock<std::mutex> LockUnlessInOverlayHook(VideoState &s);
 u32 BindTextureSRVLocked(VideoState &s, GuestTexture *tex);
 void ReleaseTextureSRVLocked(VideoState &s, GuestTexture *tex);
 void RetireTextureBindingsLocked(VideoState &s, GuestTexture *dead);

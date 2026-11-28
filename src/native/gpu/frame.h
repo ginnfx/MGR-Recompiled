@@ -56,4 +56,10 @@ bool FullscreenChainClassLocked(const VideoState &s, const GuestTexture *t);
 
 extern Video::OverlayDrawHook g_overlay_draw_hook;
 
+// Invokes g_overlay_draw_hook (if set) with s.mutex held by the caller, marking
+// this thread so LockUnlessInOverlayHook does not re-lock it.
+void RunOverlayDrawHookLocked(plume::RenderCommandList *cmd,
+                              plume::RenderFramebuffer *fb, u32 width,
+                              u32 height);
+
 } // namespace mgrn::gpu

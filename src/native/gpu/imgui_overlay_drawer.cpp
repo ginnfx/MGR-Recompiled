@@ -43,8 +43,9 @@ PlumeImmediateTexture::PlumeImmediateTexture(
       view_(std::move(view)) {}
 
 PlumeImmediateTexture::~PlumeImmediateTexture() {
-  // Runs on the UI thread while Present is parked (same contract as the
-  // allocation in UploadRGBA8Texture), and sampler_slot_ is the shared cache's.
+  // Runs on the UI thread, often inside the overlay draw hook with s.mutex
+  // already held (a dialog closing mid-draw), so these calls go through
+  // LockUnlessInOverlayHook. sampler_slot_ is the shared cache's.
   // The slot's null rewrite is fence-deferred, so the image/view must stay
   // alive until the same boundary: park them, don't free.
   Video::FreeBindlessTextureSlot(tex_slot_);

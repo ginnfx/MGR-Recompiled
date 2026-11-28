@@ -61,11 +61,17 @@ void MgrNativeConfigure(rex::RuntimeConfig& config) {
 
 bool MgrNativeStart(rex::ui::Window* window) {
   if (!NativeRendererActive() || g_device_started) return true;
-  if (!platform::PrepareVulkanLoader()) return false;
+  // The setup screen calls this before the runtime exists, so the loader and
+  // device may already be up from that first call.
+  if (!gpu::Video::HostDevice() && !platform::PrepareVulkanLoader()) return false;
   if (!gpu::Video::CreateHostDevice(window)) {
     MGRN_ERROR("Native renderer: device creation failed");
     return false;
   }
+  // Without a runtime CreateHostDevice only builds the device; its guest half
+  // (host heap, back buffer, ready) runs on the call made once the runtime
+  // exists (OnPreLaunchModule), so stay unstarted until then.
+  if (!rex::Runtime::instance()) return true;
   MGRN_INFO("Native renderer ready: {} on {}", gpu::Video::GetBackendInfo(),
             gpu::Video::GetDeviceName());
   g_device_started = true;

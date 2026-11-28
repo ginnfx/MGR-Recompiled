@@ -33,6 +33,28 @@
 namespace mgrn::gpu {
 
 namespace {
+thread_local bool t_in_overlay_hook = false;
+} // namespace
+
+void RunOverlayDrawHookLocked(plume::RenderCommandList *cmd,
+                              plume::RenderFramebuffer *fb, u32 width,
+                              u32 height) {
+  if (!g_overlay_draw_hook)
+    return;
+  struct HookScope {
+    HookScope() { t_in_overlay_hook = true; }
+    ~HookScope() { t_in_overlay_hook = false; }
+  } scope;
+  g_overlay_draw_hook(cmd, fb, width, height);
+}
+
+std::unique_lock<std::mutex> LockUnlessInOverlayHook(VideoState &s) {
+  if (t_in_overlay_hook)
+    return std::unique_lock<std::mutex>(s.mutex, std::defer_lock);
+  return std::unique_lock<std::mutex>(s.mutex);
+}
+
+namespace {
 
 void ApplyVsync(VideoState &s) {
   if (s.swap_chain) {
@@ -181,9 +203,7 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
   s.command_list->setScissors(plume::RenderRect(0, 0, static_cast<i32>(swap_w),
                                                 static_cast<i32>(swap_h)));
 
-  if (g_overlay_draw_hook) {
-    g_overlay_draw_hook(s.command_list, back_fb, swap_w, swap_h);
-  }
+  RunOverlayDrawHookLocked(s.command_list, back_fb, swap_w, swap_h);
 
   s.command_list->setFramebuffer(nullptr);
   s.command_list->barriers(
@@ -457,9 +477,7 @@ void Video::PresentOverlayFrame() {
       0.0f, 0.0f, static_cast<float>(swap_w), static_cast<float>(swap_h)));
   s.command_list->setScissors(plume::RenderRect(0, 0, static_cast<i32>(swap_w),
                                                 static_cast<i32>(swap_h)));
-  if (g_overlay_draw_hook) {
-    g_overlay_draw_hook(s.command_list, back_fb, swap_w, swap_h);
-  }
+  RunOverlayDrawHookLocked(s.command_list, back_fb, swap_w, swap_h);
   s.command_list->setFramebuffer(nullptr);
   // Harness capture of the setup screen (no guest render target exists yet).
   GuestTexture scanout;
