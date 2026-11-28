@@ -181,3 +181,14 @@
 "0x829415B0" = {}  # data ref 0x821E026C
 "0x83001194" = {}  # data ref 0x8210F290
 "0x831D6298" = {}  # data ref 0x83D9ED40
+
+# Leaf functions (no .pdata entry, between .pdata functions) reached only through function tables.
+# Pointers into .pdata functions (exception scope tables at 0x82203F00..0x82204400) are labels, not
+# functions, and stay out. 0x822A9240 crashed Jetstream's first stage as an unregistered call.
+"0x822A78A0" = {}  # data ref 0x8219B1B4
+"0x822A9240" = {}  # data ref 0x821C934C
+"0x825F1D90" = {}  # data ref 0x820F7D2C
+"0x8292BAD0" = {}  # data ref 0x821E01F8
+"0x8292BF30" = {}  # data ref 0x821E00E0
+"0x82A585F0" = {}  # data ref 0x82195EE0
+"0x830C21A8" = {}  # data ref 0x821A1480
