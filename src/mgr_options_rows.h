@@ -27,5 +27,6 @@ extern const std::span<const Choice> kScale;
 // The rows that apply to this run's renderer (fixed at launch), computed once.
 std::span<const Option> VideoRows();
 std::span<const Option> MiscRows();
+std::span<const Option> CheatRows();
 
 }  // namespace mgr_options_rows

@@ -8,6 +8,10 @@
 #include <cstdint>
 
 #define Game_LogoSequenceUpdate sub_82BFCB68  // v4 82BC9920
+#define Game_PlayerAddDamage sub_82A61AC0     // v4 82A326A8: same shape, flag at +14712
+#define Game_BehaviorAddDamage sub_82BBD078   // v4 82B90130: same instructions
+#define Game_PlayerUseFuel sub_82A617F0       // v4 82A323D8: same fuel-cell loop
+#define Game_ItemUse sub_82CD9CC8             // v4 82C99F38: same instructions
 #define Game_CreditsUpdate sub_829DD108       // v4 829B3060: calls the credit_us loader sub_8297F3C8
 #define Game_DrawFilterPass sub_8286F148  // v4 82852138
 #define Game_FramePacer sub_828C0658  // v4 828A35B0

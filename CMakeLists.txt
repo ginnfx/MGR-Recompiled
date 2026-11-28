@@ -40,7 +40,7 @@ set(MGR_SOURCES
     src/mgr_icon_render_mac.cpp
     src/mgr_prompt_device.cpp
     src/mgr_settings.cpp
-    src/mgr_qol.cpp
+    src/mgr_qol.cpp src/mgr_cheats.cpp
     src/mgr_postfx.cpp
     src/mgr_lod.cpp
     src/mgr_d3d_trace.cpp

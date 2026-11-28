@@ -8,6 +8,10 @@
 // --- Functions ----------------------------------------------------------------
 // Boot and screen (mgr_qol.cpp).
 #define Game_LogoSequenceUpdate sub_82BC9920  // r3 = logo sequence object
+#define Game_PlayerAddDamage sub_82A326A8     // (player, damage): health at +0x860
+#define Game_BehaviorAddDamage sub_82B90130   // (object, damage, keep alive): enemies
+#define Game_PlayerUseFuel sub_82A323D8       // (player, f1 = amount): Blade Mode fuel cells
+#define Game_ItemUse sub_82C99F38             // (item): count at +0x54
 #define Game_CreditsUpdate sub_829B3060       // r3 = credits object (loads credit_us.bxm via sub_8295BC60)
 #define Game_DrawFilterPass sub_82852138      // r3 = filter shader object
 
