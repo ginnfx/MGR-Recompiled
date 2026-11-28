@@ -11,8 +11,11 @@ No game files are included. You need your own legally obtained copy of the Xbox 
 1. Download `MGR-Recompiled-<version>-macos-arm64.dmg` from the [releases page](https://github.com/ginnfx/MGR-Recompiled/releases)
 2. Open it and drag to Applications
 3. Choose your copy,
-   
-Only the Xbox 360 USA/Europe disc is supported: title ID `4B4E080A`, media ID `6CC18291`, version 4, no title update (for now). The app tells you if your copy is a different version
+4. Optional: add your DLC and title update 4 on the next page. Pick the package files or just the folders that hold them (a DLC folder or a console dump); the app finds the packages, skips avatar items and tells you about anything it can't use
+
+Only the Xbox 360 USA/Europe disc is supported: title ID `4B4E080A`, media ID `6CC18291`, version 4. The app tells you if your copy is a different version
+
+Title update 4 (0.0.4.4) is needed for Jetstream Sam, Blade Wolf and the VR Mission Expansion. The app ships builds for both versions and starts the right one by itself. To add DLC or the title update later, use **Add DLC or Title Update…** in the app menu
 
 Everything the app writes lives in `~/Library/Application Support/MGR-Recompiled/`
 
@@ -93,6 +96,14 @@ scripts/run.sh
 
 Saves go in `private/user`
 Logs go in `private/logs`
+
+The title update 4 build needs `private/game-tu4/` (the disc's `default.xex` plus `default.xexp` from title update 4) and its own build folder:
+
+```sh
+scripts/codegen-tu4.sh
+cmake -S . -B build-tu4 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH=$PWD/tools/sdk/mac-arm64 -DMGR_GAME_VARIANT=tu4
+ninja -C build-tu4 mgr
+```
 `MGR_DEVELOPER_UI=1` enables the F2 developer settings window
 
 ### Package a release
@@ -101,9 +112,9 @@ Logs go in `private/logs`
 scripts/package-macos.sh
 ```
 
-To try the first-run setup from a dev build, run `build/mgr` (not `scripts/run.sh`, which passes the game folder) with `MGR_SETUP_DATA_ROOT` set to an empty folder: it uses the app's data layout there
+To try the first-run setup from a dev build, run `build/mgr` (not `scripts/run.sh`, which passes the game folder) with `MGR_SETUP_DATA_ROOT` set to an empty folder: it uses the app's data layout there. `MGR_SETUP_ADD_CONTENT=1` opens the DLC page of an existing install, `MGR_SETUP_PICK_DLC=<path>[:<path>]` stands in for the file picker and `MGR_SETUP_AUTO_CONFIRM=1` takes the default buttons, so the whole flow runs without input
 
-This builds `build-release/` for macOS 14 and writes `MGR Recompiled.app`, the `.dmg` and its SHA-256 to `dist/`, with debug symbols in `dist/symbols-<version>/`. Set `MGR_VERSION` for the version number, `SIGN_IDENTITY` to sign with a Developer ID instead of ad-hoc, and `MGR_SETUP_BACKGROUND` for the setup screen art (`private/setup_background.jpg` by default; it isn't in git, and packaging stops without it)
+This builds `build-release/` and `build-release-tu4/` (needs `generated/tu4`, see above) for macOS 14 and writes `MGR Recompiled.app`, the `.dmg` and its SHA-256 to `dist/`, with debug symbols in `dist/symbols-<version>/`. Set `MGR_VERSION` for the version number, `SIGN_IDENTITY` to sign with a Developer ID instead of ad-hoc, and `MGR_SETUP_BACKGROUND` for the setup screen art (`private/setup_background.jpg` by default; it isn't in git, and packaging stops without it)
 
 If the supported disc's files ever change, regenerate the install manifest:
 
