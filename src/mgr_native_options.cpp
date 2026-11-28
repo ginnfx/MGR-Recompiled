@@ -96,11 +96,11 @@ constexpr float kHelpTallShift = 26.0f;
 // OptionGroup node ids for the two System slider bars (built by 82C44810).
 // Audio has three sliders, so up to 30 segments (the group struct ends at +268).
 constexpr uint32_t kSliderSegmentIds = 136, kSliderSegments = 30;
-enum class Page { Categories, Retail, Video, Misc };
+enum class Page { Categories, Retail, Video, Misc, Cheats };
 // The first three categories are the retail System/Display/Audio groups.
-constexpr const char* kCategories[] = {"SYSTEM", "DISPLAY", "AUDIO", "VIDEO", "MISC"};
+constexpr const char* kCategories[] = {"SYSTEM", "DISPLAY", "AUDIO", "VIDEO", "MISC", "CHEATS"};
 constexpr int kFirstCustomCategory = 3;
-constexpr Page kCustomPages[] = {Page::Video, Page::Misc};
+constexpr Page kCustomPages[] = {Page::Video, Page::Misc, Page::Cheats};
 // Row slots per page, stacked in the retail list's three groups. System has 6;
 // Display and Audio each have 5 text slots, of which retail uses 3. Longer pages
 // scroll through them.
@@ -224,6 +224,7 @@ std::span<const Option> Options() {
   switch (menu.page) {
     case Page::Video: return mgr_options_rows::VideoRows();
     case Page::Misc: return mgr_options_rows::MiscRows();
+    case Page::Cheats: return mgr_options_rows::CheatRows();
     default: return {};
   }
 }
@@ -231,6 +232,7 @@ const char* PageTitle() {
   switch (menu.page) {
     case Page::Video: return "VIDEO";
     case Page::Misc: return "MISC";
+    case Page::Cheats: return "CHEATS";
     default: return "OPTIONS";
   }
 }

@@ -141,6 +141,12 @@ constexpr Option kGame[] = {
     {"mgr_skip_credits", "Skip credits",
      "Press A to skip the credits.", kOnOff, true},
 };
+constexpr Option kCheats[] = {
+    {"mgr_cheat_infinite_health", "Infinite health", "Raiden takes no damage.", kOnOff, false},
+    {"mgr_cheat_one_hit_kill", "One hit kill", "Any hit kills an enemy.", kOnOff, false},
+    {"mgr_cheat_infinite_blade_mode", "Infinite Blade Mode", "Blade Mode never drains.", kOnOff, false},
+    {"mgr_cheat_infinite_items", "Infinite items", "Grenades and recovery items are not used up.", kOnOff, false},
+};
 constexpr Option kControls[] = {
     {"mnk_mode", "Keyboard controls", "Enable keyboard and mouse controller emulation. Applies immediately.", kOnOff, false},
     {"mgr_prompt_style", "Button prompts",
@@ -382,6 +388,7 @@ void MgrOptionsDialog::OnDraw(ImGuiIO& io) {
   changed |= DrawOutputResolution();
   changed |= DrawSection("Graphics", kGraphics);
   changed |= DrawSection("Game", kGame);
+  changed |= DrawSection("Cheats", kCheats);
   changed |= DrawSection("Controls", kControls);
   if (changed) { dirty_ = true; saved_ = false; }
   ImGui::TextWrapped("Free Blade Mode uses Blade Mode + right-stick direction. "
@@ -904,6 +911,7 @@ void MgrOptionsDialog::DrawIntegrated(ImGuiIO& io) {
       changed |= DrawOutputResolution();
       changed |= DrawSection("GRAPHICS", kGraphics);
       changed |= DrawSection("GAME", kGame);
+      changed |= DrawSection("CHEATS", kCheats);
     } else changed = DrawKeyboard();
     if (changed) { dirty_ = true; saved_ = false; }
     ImGui::EndChild();

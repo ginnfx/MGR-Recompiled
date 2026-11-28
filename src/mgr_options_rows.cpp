@@ -65,6 +65,13 @@ const Option kMisc[] = {
   {"mgr_skip_credits", "SKIP CREDITS", "Press A to skip the credits.", kBool},
 };
 
+const Option kCheats[] = {
+  {"mgr_cheat_infinite_health", "INFINITE HEALTH", "Raiden takes no damage.", kBool},
+  {"mgr_cheat_one_hit_kill", "ONE HIT KILL", "Any hit kills an enemy.", kBool},
+  {"mgr_cheat_infinite_blade_mode", "INFINITE BLADE MODE", "Blade Mode never drains.", kBool},
+  {"mgr_cheat_infinite_items", "INFINITE ITEMS", "Grenades and recovery items are not used up.", kBool},
+};
+
 // MSAA levels the GPU cannot run are left out.
 std::span<const Choice> SupportedMsaa() {
   static const std::vector<Choice> shown = [] {
@@ -102,5 +109,7 @@ std::span<const Option> MiscRows() {
   static const std::vector<Option> rows = ForRenderer(kMisc);
   return rows;
 }
+
+std::span<const Option> CheatRows() { return kCheats; }
 
 }  // namespace mgr_options_rows
