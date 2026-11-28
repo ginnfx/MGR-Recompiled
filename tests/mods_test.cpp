@@ -1,5 +1,8 @@
 #include "mgr_mods_paths.h"
 
+#include <filesystem>
+#include <fstream>
+
 #include <cassert>
 #include <cstdint>
 #include <iostream>
@@ -49,9 +52,40 @@ void TestCheckModFile() {
   assert(*mgr_mods::Describe(FileProblem::kPcContainer) != '\0');
 }
 
+void TestDisabledList() {
+  assert(mgr_mods::IsDisabled("a, b", "b"));
+  assert(!mgr_mods::IsDisabled("ab", "a"));
+  assert(mgr_mods::ToggleDisabled("", "b") == "b");
+  assert(mgr_mods::ToggleDisabled("c,b", "a") == "a,b,c");
+  assert(mgr_mods::ToggleDisabled("a,b", "a") == "b");
+}
+
+void TestListMods() {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "mgr_mods_list_test";
+  fs::remove_all(root);
+  fs::create_directories(root / "b_mod" / "ui");
+  fs::create_directories(root / "a_mod" / "GameData" / "pl");
+  fs::create_directories(root / ".merged");
+  std::ofstream(root / "b_mod" / "ui" / "ui_title_us.dtt") << "x";
+  std::ofstream(root / "b_mod" / mgr_mods::kModconvProblemsFile) << "pl0010_col.hkx changed: not supported\n";
+  std::ofstream(root / "a_mod" / "GameData" / "pl" / "pl1010.dat") << "x";
+  std::ofstream(root / "a_mod" / "readme.txt") << "x";
+  const auto mods = mgr_mods::ListMods(root, "b_mod");
+  assert(mods.size() == 2);
+  assert(mods[0].name == "a_mod" && mods[0].enabled && mods[0].files == 1 && mods[0].problems.empty());
+  assert(mods[1].name == "b_mod" && !mods[1].enabled && mods[1].files == 1 && mods[1].problems.size() == 1);
+  assert(mgr_mods::ReadDisabledFile(root).empty());
+  assert(mgr_mods::WriteDisabledFile(root, "a_mod,b_mod"));
+  assert(mgr_mods::ReadDisabledFile(root) == "a_mod,b_mod");
+  fs::remove_all(root);
+}
+
 }  // namespace
 
 int main() {
+  TestDisabledList();
+  TestListMods();
   TestArchivePath();
   TestGuestNameKey();
   TestCheckModFile();

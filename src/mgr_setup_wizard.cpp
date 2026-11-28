@@ -1,6 +1,7 @@
 #include "mgr_setup_wizard.h"
 
 #include <SDL3/SDL.h>
+#include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
@@ -21,6 +22,7 @@
 
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
+#include "mgr_mods_paths.h"
 #include "mgr_title_update.h"
 #include "mgr_setup_ui.h"
 
@@ -33,6 +35,9 @@ using mgr_install::XexCheck;
 
 constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
 constexpr uint64_t kSpaceMargin = 256ull << 20;  // logs, cache and the install marker
+constexpr const char* kModTogglePrefix = "mod-toggle:";
+constexpr size_t kModsListed = 8;     // on/off options that fit the panel
+constexpr size_t kProblemsShown = 3;  // converter reasons shown per mod
 
 // Below a tenth of a GiB (costume packs, the VR missions) MiB reads better.
 std::string GiB(uint64_t bytes) {
@@ -61,17 +66,19 @@ enum PadBits : uint32_t { kPadUp = 1, kPadDown = 2, kPadA = 4, kPadB = 8, kPadAn
 
 class SetupWizard final : public rex::ui::ImGuiDialog {
  public:
-  SetupWizard(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate, fs::path data_root,
-              MgrSetupReason reason, std::function<void(bool)> done)
-      : ImGuiDialog(drawer), immediate_(immediate), data_root_(std::move(data_root)),
+  SetupWizard(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate,
+              const MgrSetupPaths& paths, MgrSetupReason reason, std::function<void(bool)> done)
+      : ImGuiDialog(drawer), immediate_(immediate), data_root_(paths.data_root),
+        mods_root_(paths.mods_root),
         reason_(reason), done_(std::move(done)),
-        screen_(reason == MgrSetupReason::kAddContent ? Screen::kDlc : Screen::kIntro),
+        screen_(FirstScreen(reason)),
         add_content_(reason == MgrSetupReason::kAddContent),
         tu_installed_(mgr_install::IsTitleUpdateInstalled(data_root_)) {
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     SDL_AddEventWatch(WatchPad, this);
     // Dev/test: with MGR_SETUP_PICK_DLC the content page picks at once (hidden runs).
     if (add_content_ && std::getenv("MGR_SETUP_PICK_DLC")) PickDlc();
+    if (screen_ == Screen::kMods) Go(Screen::kMods);
   }
 
   ~SetupWizard() override {
@@ -87,7 +94,13 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
 
  private:
   // Same pages as Unleashed Recompiled's installer.
-  enum class Screen { kIntro, kGame, kDlc, kSpace, kInstall, kFailed, kDone };
+  enum class Screen { kIntro, kGame, kDlc, kSpace, kInstall, kFailed, kDone, kMods };
+
+  static Screen FirstScreen(MgrSetupReason reason) {
+    if (reason == MgrSetupReason::kAddContent) return Screen::kDlc;
+    if (reason == MgrSetupReason::kMods) return Screen::kMods;
+    return Screen::kIntro;
+  }
 
   struct Dlc {
     fs::path path;
@@ -109,9 +122,14 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   void Act(const std::string& id);
   std::string AutoConfirm();
   void Back();
+  void ModsContent(ui::Panel& panel);
+  void ToggleMod(size_t index);
+  void LoadMods();
 
   rex::ui::ImmediateDrawer* immediate_;
   fs::path data_root_;
+  fs::path mods_root_;
+  std::vector<mgr_mods::ModSummary> mods_;  // read when the Mods page opens and after each toggle
   MgrSetupReason reason_;
   std::function<void(bool)> done_;
   Screen screen_;
@@ -175,6 +193,7 @@ bool SDLCALL SetupWizard::WatchPad(void* self, SDL_Event* event) {
 void SetupWizard::Go(Screen screen) {
   screen_ = screen;
   focus_ = 0;
+  if (screen == Screen::kMods) LoadMods();
 }
 
 void SetupWizard::Finish(bool installed) {
@@ -342,6 +361,9 @@ void SetupWizard::Act(const std::string& id) {
   else if (id == "cancel") { confirm_cancel_ = true; focus_ = 0; }
   else if (id == "keep") { confirm_cancel_ = false; focus_ = 0; }
   else if (id == "stop") { cancel_ = true; confirm_cancel_ = false; }
+  else if (id == "mods") Go(Screen::kMods);
+  else if (id == "mods-open") MgrRevealFolder(mods_root_);
+  else if (id.starts_with(kModTogglePrefix)) ToggleMod(std::stoul(id.substr(std::strlen(kModTogglePrefix))));
   else if (id == "play") Finish(true);
   else if (id == "quit") Finish(false);
 }
@@ -359,8 +381,61 @@ void SetupWizard::Back() {
   }
 }
 
+void SetupWizard::LoadMods() {
+  // The page's own list; mods switched off in the config (mgr_mods_disabled) stay off too.
+  const std::string config_list(rex::cvar::GetFlagByName("mgr_mods_disabled"));
+  const std::string page_list = mgr_mods::ReadDisabledFile(mods_root_);
+  mods_ = mgr_mods::ListMods(mods_root_, page_list + "," + config_list);
+}
+
+void SetupWizard::ToggleMod(size_t index) {
+  if (index >= mods_.size()) return;
+  const std::string list = mgr_mods::ToggleDisabled(mgr_mods::ReadDisabledFile(mods_root_), mods_[index].name);
+  if (!mgr_mods::WriteDisabledFile(mods_root_, list)) {
+    REXLOG_ERROR("Setup: could not write {}", (mods_root_ / mgr_mods::kDisabledFile).string());
+    return;
+  }
+  LoadMods();
+}
+
+void SetupWizard::ModsContent(ui::Panel& p) {
+  p.Heading("Mods");
+  if (mods_root_.empty()) {
+    p.Alert("No mods folder is set.");
+    p.Option("play", "Play");
+    return;
+  }
+  p.Paragraph("Each folder in the mods folder is one mod. Mods load in name order, later ones win, "
+              "and changes apply when the game starts. Convert PC mods with tools/mods/mgr_modconv.py "
+              "first.");
+  if (mods_.empty()) p.Paragraph("No mods yet.", ui::kAsh);
+  std::vector<ui::CheckRow> rows;
+  std::string problems;
+  for (const auto& mod : mods_) {
+    const std::string files = std::to_string(mod.files) + (mod.files == 1 ? " file" : " files");
+    rows.push_back({Shorten(mod.name, 32), mod.enabled ? files : "Off", mod.problems.empty() ? 1 : 2});
+    for (size_t i = 0; i < mod.problems.size() && i < kProblemsShown; ++i)
+      problems += mod.name + ": " + Shorten(mod.problems[i], 90) + "\n";
+    if (mod.problems.size() > kProblemsShown)
+      problems += mod.name + ": and " + std::to_string(mod.problems.size() - kProblemsShown) + " more (see " +
+                  mgr_mods::kModconvProblemsFile + ")\n";
+  }
+  if (!rows.empty()) p.Checks(rows);
+  if (!problems.empty()) p.Alert(problems);
+  p.Option("play", "Play");
+  for (size_t i = 0; i < mods_.size() && i < kModsListed; ++i) {
+    const auto& mod = mods_[i];
+    p.Option(kModTogglePrefix + std::to_string(i),
+             (mod.enabled ? "Turn Off " : "Turn On ") + Shorten(mod.name, 24));
+  }
+  p.Option("mods-open", "Open Mods Folder", {}, true);
+}
+
 void SetupWizard::Content(ui::Panel& p) {
   switch (screen_) {
+    case Screen::kMods:
+      ModsContent(p);
+      break;
     case Screen::kIntro:
       p.Heading("Kept you waiting, huh?");
       if (reason_ == MgrSetupReason::kDamaged) {
@@ -370,6 +445,7 @@ void SetupWizard::Content(ui::Panel& p) {
         p.Paragraph("The game is already installed.");
         p.Option("play", "Play");
         p.Option("add-content", "Add DLC or Title Update");
+        p.Option("mods", "Mods");
         p.Option("intro-next", "Reinstall", {}, true);
         break;
       } else {
@@ -547,8 +623,8 @@ std::string SetupWizard::DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, b
 }  // namespace
 
 void MgrShowSetupWizard(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate,
-                        const fs::path& data_root, MgrSetupReason reason,
+                        const MgrSetupPaths& paths, MgrSetupReason reason,
                         std::function<void(bool)> done) {
   // ImGuiDialog registers itself with the drawer and deletes itself on Close().
-  new SetupWizard(drawer, immediate, data_root, reason, std::move(done));
+  new SetupWizard(drawer, immediate, paths, reason, std::move(done));
 }

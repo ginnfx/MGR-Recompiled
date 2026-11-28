@@ -1,6 +1,8 @@
 #include "mgr_mods_paths.h"
 
 #include <algorithm>
+#include <fstream>
+#include <set>
 #include <cctype>
 
 namespace mgr_mods {
@@ -69,6 +71,88 @@ const char* Describe(FileProblem problem) {
       return "PC code mod (.asi/.dll): x86 code cannot run here and needs a port";
   }
   return "";
+}
+
+namespace {
+
+std::set<std::string> SplitList(std::string_view list) {
+  std::set<std::string> names;
+  size_t start = 0;
+  while (start <= list.size()) {
+    const size_t comma = std::min(list.find(',', start), list.size());
+    std::string name(list.substr(start, comma - start));
+    name.erase(0, name.find_first_not_of(' '));
+    name.erase(name.find_last_not_of(' ') + 1);
+    if (!name.empty()) names.insert(std::move(name));
+    start = comma + 1;
+  }
+  return names;
+}
+
+std::vector<std::string> ReadProblems(const std::filesystem::path& file) {
+  std::vector<std::string> lines;
+  std::ifstream in(file);
+  for (std::string line; std::getline(in, line);)
+    if (!line.empty()) lines.push_back(line);
+  return lines;
+}
+
+size_t CountGameFiles(const std::filesystem::path& mod_dir) {
+  size_t count = 0;
+  std::error_code ec;
+  for (auto it = std::filesystem::recursive_directory_iterator(mod_dir, ec);
+       !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+    if (it->is_regular_file(ec) && ArchivePath(std::filesystem::relative(it->path(), mod_dir, ec)))
+      ++count;
+  }
+  return count;
+}
+
+}  // namespace
+
+bool IsDisabled(std::string_view disabled_list, std::string_view mod) {
+  return SplitList(disabled_list).contains(std::string(mod));
+}
+
+std::string ToggleDisabled(std::string_view disabled_list, std::string_view mod) {
+  auto names = SplitList(disabled_list);
+  const std::string key(mod);
+  if (!names.erase(key)) names.insert(key);
+  std::string out;
+  for (const auto& name : names) out += (out.empty() ? "" : ",") + name;
+  return out;
+}
+
+std::string ReadDisabledFile(const std::filesystem::path& mods_root) {
+  std::ifstream in(mods_root / kDisabledFile);
+  std::string list;
+  std::getline(in, list);
+  return list;
+}
+
+bool WriteDisabledFile(const std::filesystem::path& mods_root, std::string_view list) {
+  std::error_code ec;
+  std::filesystem::create_directories(mods_root, ec);
+  std::ofstream out(mods_root / kDisabledFile, std::ios::trunc);
+  out << list << '\n';
+  return static_cast<bool>(out);
+}
+
+std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::string_view disabled_list) {
+  std::vector<ModSummary> mods;
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(mods_root, ec)) {
+    const std::string name = entry.path().filename().string();
+    if (name.empty() || name.front() == '.' || !entry.is_directory(ec)) continue;
+    ModSummary mod;
+    mod.name = name;
+    mod.enabled = !IsDisabled(disabled_list, name);
+    mod.files = CountGameFiles(entry.path());
+    mod.problems = ReadProblems(entry.path() / kModconvProblemsFile);
+    mods.push_back(std::move(mod));
+  }
+  std::sort(mods.begin(), mods.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+  return mods;
 }
 
 }  // namespace mgr_mods
