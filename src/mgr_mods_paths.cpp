@@ -1,5 +1,7 @@
 #include "mgr_mods_paths.h"
 
+#include "mgr_mods_report.h"
+
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -89,12 +91,12 @@ std::set<std::string> SplitList(std::string_view list) {
   return names;
 }
 
-std::vector<std::string> ReadProblems(const std::filesystem::path& file) {
-  std::vector<std::string> lines;
-  std::ifstream in(file);
-  for (std::string line; std::getline(in, line);)
-    if (!line.empty()) lines.push_back(line);
-  return lines;
+std::vector<std::string> ReportProblems(const std::filesystem::path& mod_dir) {
+  std::string error;
+  const auto report = ReadModconvReport(mod_dir / kModconvReportFile, &error);
+  if (report) return report->problems;
+  if (!error.empty()) return {std::string(kModconvReportFile) + ": " + error};
+  return {};
 }
 
 size_t CountGameFiles(const std::filesystem::path& mod_dir) {
@@ -148,7 +150,7 @@ std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::st
     mod.name = name;
     mod.enabled = !IsDisabled(disabled_list, name);
     mod.files = CountGameFiles(entry.path());
-    mod.problems = ReadProblems(entry.path() / kModconvProblemsFile);
+    mod.problems = ReportProblems(entry.path());
     mods.push_back(std::move(mod));
   }
   std::sort(mods.begin(), mods.end(), [](const auto& a, const auto& b) { return a.name < b.name; });

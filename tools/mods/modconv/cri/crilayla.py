@@ -44,7 +44,7 @@ def decompress(src):
     """Return the decompressed payload (prefix + body) of a CRILAYLA blob."""
     lib = _load()
     if lib is None:
-        sys.path.insert(0, os.path.join(_HERE, "..", "..", "assets"))
+        sys.path.insert(0, os.path.join(_HERE, "..", "..", "..", "assets"))
         import mgr_cpk  # noqa: E402  (fallback only)
         return mgr_cpk.crilayla(src)
     usize = int.from_bytes(src[8:12], "little")

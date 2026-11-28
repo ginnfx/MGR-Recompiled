@@ -12,6 +12,8 @@ import struct
 import zlib
 from dataclasses import dataclass, field
 
+from ..registry import CONTAINER, Format, VerifyError
+
 MAGIC = b"DAT\0"
 HEADER_SIZE = 32
 HASHMAP_HEADER_SIZE = 16
@@ -260,3 +262,15 @@ def _serialize(children, endian, layout, hashmap_endian):
         if last_end + len(layout.tail) == layout.total_size:
             out[last_end:] = layout.tail
     return bytes(out)
+
+
+def verify_written(children, data):
+    """The written archive must parse back to exactly these children."""
+    parsed = parse(data)
+    got = [(c.name, c.data) for c in parsed.children]
+    if got != [(c.name, c.data) for c in children]:
+        raise VerifyError("the written archive does not read back to the same files")
+
+
+FORMATS = (Format("dat", ("dat", "dtt"), CONTAINER, "nested_archive",
+                  "archives inside archives are not converted yet", detect=is_dat, align=4096),)
