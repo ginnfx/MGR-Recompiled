@@ -1,0 +1,166 @@
+"""WTA/WTB texture tables and WTP texture data: PC (DDS, little-endian) -> 360 (tiled, big-endian).
+
+WTA header (both platforms): u32 magic 'WTB\\0', u32 1, u32 count, then offsets of five u32 tables
+(texture offsets, sizes, flags, ids) and of the 360-only 52-byte texture headers (0 on PC).
+Measured rules (research/progress-modconv-2026-11-28.md): tables start at 0x20 and are 32-byte
+aligned; 360 flag = (PC flag & ~2) | 0x40000000; 360 textures are 4 KiB aligned in the WTP.
+"""
+import struct
+from dataclasses import dataclass
+
+from . import xenos
+
+WTA_MAGIC = 0x00425457  # bytes "WTB\0" read as a little-endian u32
+TABLE_ALIGN = 32
+WTA_END_ALIGN = 16  # measured: 360 WTAs are padded to 16 bytes
+TEXTURE_ALIGN = 4096
+INFO_SIZE = 52
+PC_ONLY_FLAG = 0x2
+XBOX_FLAG = 0x40000000
+# D3DResource + MipFlush part of the 360 texture header (constant on every MGR texture).
+RESOURCE_WORDS = (3, 1, 0, 0, 0, 0xFFFF0000, 0xFFFF0000)
+FETCH_TYPE_TEXTURE = 2
+DIMENSION_2D = 1
+SWIZZLE_WORD = {xenos.A8R8G8B8.xenos_id: 0xC14}
+DEFAULT_SWIZZLE_WORD = 0xD10
+DDS_HEADER_SIZE = 128
+# bit count and R, G, B, A masks of an uncompressed 32-bit BGRA DDS
+DDS_A8R8G8B8_MASKS = (32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)
+DDS_FOURCC = {b"DXT1": xenos.DXT1, b"DXT3": xenos.DXT3, b"DXT5": xenos.DXT5}
+
+
+class TextureError(ValueError):
+    """A texture that cannot be converted; the message says which and why."""
+
+
+@dataclass(frozen=True)
+class WtaTable:
+    offsets: tuple
+    sizes: tuple
+    flags: tuple
+    ids: tuple
+    infos: tuple  # raw 52-byte headers (360) or ()
+
+
+def parse_wta(data, endian):
+    magic, _, count, off_o, off_s, off_f, off_i, off_info = struct.unpack(endian + "8I", data[:32])
+    if magic != WTA_MAGIC:
+        raise TextureError("not a WTA/WTB texture table")
+
+    def table(off):
+        return struct.unpack(endian + f"{count}I", data[off:off + 4 * count]) if off else (0,) * count
+
+    infos = tuple(data[off_info + INFO_SIZE * i:off_info + INFO_SIZE * (i + 1)]
+                  for i in range(count)) if off_info else ()
+    return WtaTable(table(off_o), table(off_s), table(off_f), table(off_i), infos)
+
+
+def build_wta(table, endian, with_infos):
+    count = len(table.ids)
+    offs, cursor = [], 0x20
+    for _ in range(4):
+        offs.append(cursor)
+        cursor = xenos.align(cursor + 4 * count, TABLE_ALIGN)
+    info_off = cursor if with_infos else 0
+    out = bytearray(struct.pack(endian + "8I", WTA_MAGIC, 1, count, *offs, info_off))
+    for off, values in zip(offs, (table.offsets, table.sizes, table.flags, table.ids)):
+        out += b"\0" * (off - len(out))
+        out += struct.pack(endian + f"{count}I", *values)
+    out += b"\0" * (cursor - len(out))
+    if with_infos:
+        out += b"".join(table.infos)
+    out += b"\0" * (xenos.align(len(out), WTA_END_ALIGN) - len(out))
+    return bytes(out)
+
+
+@dataclass(frozen=True)
+class Dds:
+    width: int
+    height: int
+    fmt: xenos.Format
+    max_level: int
+    levels: tuple
+
+
+def parse_dds(data, name):
+    if data[:4] != b"DDS ":
+        raise TextureError(f"{name}: texture data is not a DDS file")
+    height, width = struct.unpack("<II", data[12:20])
+    mip_count = max(struct.unpack("<I", data[28:32])[0], 1)
+    fourcc = data[84:88]
+    fmt = DDS_FOURCC.get(fourcc)
+    if fmt is None and struct.unpack("<5I", data[88:108]) == DDS_A8R8G8B8_MASKS:
+        fmt = xenos.A8R8G8B8
+    if fmt is None:
+        kind = fourcc.decode("ascii", "replace") if any(fourcc) else "uncompressed"
+        raise TextureError(f"{name}: DDS format {kind} is not supported yet (DXT1/DXT3/DXT5 are)")
+    max_level = min(mip_count - 1, (max(width, height)).bit_length() - 1)
+    levels, cursor = [], DDS_HEADER_SIZE
+    for level in range(max_level + 1):
+        size = xenos.linear_level_size(width, height, fmt, level)
+        if cursor + size > len(data):
+            raise TextureError(f"{name}: DDS is shorter than its {mip_count} mip levels")
+        levels.append(data[cursor:cursor + size])
+        cursor += size
+    return Dds(width, height, fmt, max_level, tuple(levels))
+
+
+def xbox_header(dds, layout):
+    fmt = dds.fmt
+    words = (
+        FETCH_TYPE_TEXTURE | (layout.pitch_div32 << 22) | (1 << 31),
+        fmt.xenos_id | (fmt.endian << 6),
+        (dds.width - 1) | ((dds.height - 1) << 13),
+        SWIZZLE_WORD.get(fmt.xenos_id, DEFAULT_SWIZZLE_WORD),
+        dds.max_level << 6,
+        (DIMENSION_2D << 9) | (1 << 11) | layout.mip_address,
+    )
+    return struct.pack(">13I", *RESOURCE_WORDS, *words)
+
+
+def _convert_list(table, source, name, start):
+    """Tile every DDS of a PC table; textures are placed 4 KiB aligned from start."""
+    infos, offsets, sizes, chunks, cursor = [], [], [], [], start
+    for i, (off, size) in enumerate(zip(table.offsets, table.sizes)):
+        dds = parse_dds(source[off:off + size], f"{name} texture {i}")
+        layout = xenos.texture_layout(dds.width, dds.height, dds.fmt, dds.max_level)
+        chunks.append((cursor, xenos.tile_texture(list(dds.levels), layout)))
+        infos.append(xbox_header(dds, layout))
+        offsets.append(cursor)
+        sizes.append(layout.total_size)
+        cursor = xenos.align(cursor + layout.total_size, TEXTURE_ALIGN)
+    flags = tuple((f & ~PC_ONLY_FLAG) | XBOX_FLAG for f in table.flags)
+    xbox_table = WtaTable(tuple(offsets), tuple(sizes), flags, table.ids, tuple(infos))
+    end = offsets[-1] + sizes[-1] if offsets else start
+    return xbox_table, chunks, end
+
+
+def _place_chunks(out, chunks):
+    for start, blob in chunks:
+        out[start:start + len(blob)] = blob
+
+
+def convert_textures(pc_wta, pc_wtp, name):
+    """PC WTA bytes + PC WTP bytes -> (360 WTA bytes, 360 WTP bytes)."""
+    xbox_table, chunks, end = _convert_list(parse_wta(pc_wta, "<"), pc_wtp, name, 0)
+    wtp = bytearray(xenos.align(end, TEXTURE_ALIGN) if chunks else 0)
+    _place_chunks(wtp, chunks)
+    return build_wta(xbox_table, ">", True), bytes(wtp)
+
+
+def convert_wtb(pc_wtb, name):
+    """PC WTB (table + DDS data in one file) -> 360 WTB.
+
+    Measured on ui/*.dtt: the first texture starts at 0x1000, the rest 4 KiB aligned, and the
+    file ends where the last texture ends.
+    """
+    table = parse_wta(pc_wtb, "<")
+    probe = build_wta(WtaTable(table.offsets, table.sizes, table.flags, table.ids,
+                               (b"\0" * INFO_SIZE,) * len(table.ids)), ">", True)
+    start = xenos.align(len(probe), TEXTURE_ALIGN)
+    xbox_table, chunks, end = _convert_list(table, pc_wtb, name, start)
+    out = bytearray(end)
+    header = build_wta(xbox_table, ">", True)
+    out[:len(header)] = header
+    _place_chunks(out, chunks)
+    return bytes(out)

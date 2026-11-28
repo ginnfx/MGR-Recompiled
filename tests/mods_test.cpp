@@ -1,0 +1,94 @@
+#include "mgr_mods_paths.h"
+
+#include <filesystem>
+#include <fstream>
+
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <vector>
+
+using mgr_mods::ArchivePath;
+using mgr_mods::CheckModFile;
+using mgr_mods::FileProblem;
+using mgr_mods::GuestNameKey;
+
+namespace {
+
+std::vector<uint8_t> DatHeader(bool little_endian, uint32_t count) {
+  std::vector<uint8_t> b = {'D', 'A', 'T', 0, 0, 0, 0, 0};
+  for (int i = 0; i < 4; ++i) b[4 + i] = uint8_t(count >> (little_endian ? 8 * i : 24 - 8 * i));
+  return b;
+}
+
+void TestArchivePath() {
+  assert(ArchivePath("pl/pl1014.dat") == "pl/pl1014.dat");
+  assert(ArchivePath("PL/PL1014.DAT") == "pl/pl1014.dat");          // case folded like the game
+  assert(ArchivePath("GameData/ui/ui_title.dtt") == "ui/ui_title.dtt");  // PC layout
+  assert(ArchivePath("gamedata/pl/pl0010.dat") == "pl/pl0010.dat");
+  assert(!ArchivePath("readme.txt"));         // loose file at the mod root
+  assert(!ArchivePath("pl/.DS_Store"));       // hidden files
+  assert(!ArchivePath("pl/../../evil.dat"));  // no escaping the mod folder
+  assert(!ArchivePath(""));
+}
+
+void TestGuestNameKey() {
+  assert(GuestNameKey("ui\\ui_title.dtt") == "ui/ui_title.dtt");
+  assert(GuestNameKey("PL\\pl1014.DAT") == "pl/pl1014.dat");
+  assert(GuestNameKey("Game:\\media\\ui\\ui_title.dtt") == "ui/ui_title.dtt");
+  assert(GuestNameKey("\\core\\coreui.dat") == "core/coreui.dat");
+}
+
+void TestCheckModFile() {
+  const auto be = DatHeader(false, 12);
+  const auto le = DatHeader(true, 12);
+  assert(CheckModFile("pl/pl1014.dat", be) == FileProblem::kNone);
+  assert(CheckModFile("pl/pl1014.dat", le) == FileProblem::kPcContainer);
+  assert(CheckModFile("ui/ui_title.dtt", le) == FileProblem::kPcContainer);
+  assert(CheckModFile("pl/pl1014.wtp", le) == FileProblem::kNone);  // only containers are checked
+  assert(CheckModFile("scripts/fix.asi", be) == FileProblem::kCodeMod);
+  assert(CheckModFile("x/d3d9.dll", {}) == FileProblem::kCodeMod);
+  assert(CheckModFile("pl/short.dat", std::vector<uint8_t>{'D', 'A'}) == FileProblem::kNone);
+  assert(*mgr_mods::Describe(FileProblem::kPcContainer) != '\0');
+}
+
+void TestDisabledList() {
+  assert(mgr_mods::IsDisabled("a, b", "b"));
+  assert(!mgr_mods::IsDisabled("ab", "a"));
+  assert(mgr_mods::ToggleDisabled("", "b") == "b");
+  assert(mgr_mods::ToggleDisabled("c,b", "a") == "a,b,c");
+  assert(mgr_mods::ToggleDisabled("a,b", "a") == "b");
+}
+
+void TestListMods() {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "mgr_mods_list_test";
+  fs::remove_all(root);
+  fs::create_directories(root / "b_mod" / "ui");
+  fs::create_directories(root / "a_mod" / "GameData" / "pl");
+  fs::create_directories(root / ".merged");
+  std::ofstream(root / "b_mod" / "ui" / "ui_title_us.dtt") << "x";
+  std::ofstream(root / "b_mod" / mgr_mods::kModconvProblemsFile) << "pl0010_col.hkx changed: not supported\n";
+  std::ofstream(root / "a_mod" / "GameData" / "pl" / "pl1010.dat") << "x";
+  std::ofstream(root / "a_mod" / "readme.txt") << "x";
+  const auto mods = mgr_mods::ListMods(root, "b_mod");
+  assert(mods.size() == 2);
+  assert(mods[0].name == "a_mod" && mods[0].enabled && mods[0].files == 1 && mods[0].problems.empty());
+  assert(mods[1].name == "b_mod" && !mods[1].enabled && mods[1].files == 1 && mods[1].problems.size() == 1);
+  assert(mgr_mods::ReadDisabledFile(root).empty());
+  assert(mgr_mods::WriteDisabledFile(root, "a_mod,b_mod"));
+  assert(mgr_mods::ReadDisabledFile(root) == "a_mod,b_mod");
+  fs::remove_all(root);
+}
+
+}  // namespace
+
+int main() {
+  TestDisabledList();
+  TestListMods();
+  TestArchivePath();
+  TestGuestNameKey();
+  TestCheckModFile();
+  std::cout << "mods: all checks passed\n";
+  return 0;
+}

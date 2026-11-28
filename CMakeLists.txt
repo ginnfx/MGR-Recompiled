@@ -9,7 +9,24 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(cmake/MgrCompilerOptions.cmake)
-include(generated/rexglue.cmake)
+# Which game executable to build: the disc release (v4) or the disc release
+# patched by title update 4 (tu4, code in generated/tu4, own build directory).
+set(MGR_GAME_VARIANT "v4" CACHE STRING "Game executable: v4 (disc) or tu4 (title update 4)")
+set_property(CACHE MGR_GAME_VARIANT PROPERTY STRINGS v4 tu4)
+if(MGR_GAME_VARIANT STREQUAL "tu4")
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/rexglue-tu4.cmake")
+        message(FATAL_ERROR "Run experiments/lock.sh scripts/codegen-tu4.sh first")
+    endif()
+    include(generated/rexglue-tu4.cmake)
+    set(MGR_GAME_VERSION_VALUE 44)  # MGR_GAME_TU4 (src/mgr_game_version.h)
+elseif(MGR_GAME_VARIANT STREQUAL "v4")
+    include(generated/rexglue.cmake)
+    set(MGR_GAME_VERSION_VALUE 4)  # MGR_GAME_V4
+else()
+    message(FATAL_ERROR "MGR_GAME_VARIANT must be v4 or tu4, not '${MGR_GAME_VARIANT}'")
+endif()
+# Every target (mgr, mgr_native, checks) reads the address table of this version.
+add_compile_definitions(MGR_GAME_VERSION=${MGR_GAME_VERSION_VALUE})
 
 # Sources
 set(MGR_SOURCES
@@ -73,6 +90,7 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/private/mgr_native_shaders.xrnb")
     add_dependencies(mgr mgr_native_shader_asset)
 endif()
 rexglue_setup_target(mgr GPU_PLUGINS xenos)
+
 foreach(_target mgr mgr_recomp rexgpu-xenos)
     mgr_apply_compiler_options(${_target})
 endforeach()
@@ -154,7 +172,8 @@ target_compile_definitions(mgr PRIVATE MGR_BUILD_ID="${MGR_GIT_REV}")
 # First-run install of the player's game files (packaged app only).
 enable_language(OBJCXX)
 target_sources(mgr PRIVATE src/mgr_game_install.cpp src/mgr_disc_source.cpp src/mgr_dlc.cpp
-    src/mgr_dlc_package.cpp src/mgr_setup_ui.cpp src/mgr_setup_wizard.cpp
+    src/mgr_dlc_package.cpp src/mgr_title_update.cpp src/mgr_setup_ui.cpp src/mgr_setup_wizard.cpp
+    src/mgr_mods.cpp src/mgr_mods_paths.cpp
     src/mgr_setup_mac.mm)
 set_source_files_properties(src/mgr_setup_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 target_link_libraries(mgr PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers"
@@ -309,12 +328,15 @@ endif()
 
 # `ninja -C build mgr_tests && ctest --test-dir build` runs every host-only check.
 enable_testing()
+add_executable(mgr_mods_checks EXCLUDE_FROM_ALL tests/mods_test.cpp src/mgr_mods_paths.cpp)
+target_include_directories(mgr_mods_checks PRIVATE src)
+
 # -DMGR_SANITIZE=ON builds the tests of the parsers and codecs with
 # AddressSanitizer and UndefinedBehaviorSanitizer.
 option(MGR_SANITIZE "Sanitize the self-contained test programs" OFF)
 if(MGR_SANITIZE)
     foreach(_target mgr_game_install_checks mgr_dlc_package_checks mgr_picture_codec_checks
-                    mgr_bundle_paths_checks mgr_lod_bias_checks mgr_ot_key_checks)
+                    mgr_bundle_paths_checks mgr_lod_bias_checks mgr_ot_key_checks mgr_mods_checks)
         target_compile_options(${_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all)
         target_link_options(${_target} PRIVATE -fsanitize=address,undefined)
@@ -323,7 +345,7 @@ endif()
 set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_ratio_checks mgr_scaled_viewport_checks
     mgr_scaled_texture_address_checks
     mgr_ot_key_checks mgr_lod_bias_checks mgr_upscale_math_checks mgr_bundle_paths_checks mgr_game_install_checks
-    mgr_dlc_package_checks
+    mgr_dlc_package_checks mgr_mods_checks
     mgr_timing_checks mgr_picture_codec_checks
     mgr_native_math_checks mgr_native_memory_checks)
 if(TARGET mgr_rational_shader_gpu_checks)
@@ -331,6 +353,7 @@ if(TARGET mgr_rational_shader_gpu_checks)
 endif()
 add_custom_target(mgr_tests DEPENDS ${MGR_TEST_TARGETS})
 add_test(NAME resolve_arena COMMAND mgr_resolve_arena_checks)
+add_test(NAME mods COMMAND mgr_mods_checks)
 add_test(NAME scale_ratio COMMAND mgr_scale_ratio_checks)
 add_test(NAME msaa_twin COMMAND mgr_msaa_twin_checks)
 add_test(NAME scaled_viewport COMMAND mgr_scaled_viewport_checks)

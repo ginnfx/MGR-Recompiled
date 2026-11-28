@@ -5,6 +5,12 @@
 #pragma once
 
 #include <rex/rex_app.h>
+#include "mgr_game_addresses.h"
+#include "mgr_title_update.h"
+#include "mgr_mods.h"
+
+#include <crt_externs.h>
+#include <unistd.h>
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/system/interfaces/graphics.h>
@@ -95,6 +101,15 @@ class MgrApp : public rex::ReXApp {
     config_path_ = paths.config_path;
     MgrTestScriptSetSaveHandler([path = config_path_] { MgrSaveConfig(path); });
     game_root_ = paths.game_data_root;
+#if MGR_GAME_VERSION == MGR_GAME_V4
+    if (mgr_install::HasStrayPatchFile(game_root_)) {
+      std::fprintf(stderr,
+                   "[mgr] %s/default.xexp is a title update patch next to the disc executable. The disc "
+                   "build cannot run it; remove the file (title update 4 installs to game-tu4).\n",
+                   game_root_.c_str());
+      std::exit(EXIT_FAILURE);
+    }
+#endif
   }
 
   void OnConfigureLogging(rex::LogConfig& config) override {
@@ -109,15 +124,17 @@ class MgrApp : public rex::ReXApp {
       const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) override {
     if (!setup_reason_) return defaults;
     const auto data_root = defaults.game_data_root.parent_path();
-    auto finish = [this, defaults, resume = std::move(resume)](bool installed) {
-      if (installed || mgr_install::IsInstalled(defaults.game_data_root))
+    auto finish = [this, defaults, data_root, resume = std::move(resume)](bool installed) {
+      // Title update 4 added just now: continue in the TU4 build (and back).
+      if (installed) SwitchBuildIfNeeded(data_root);
+      if (installed || mgr_install::IsInstalled(bundle_layout_->game))
         resume(defaults);
       else
         app_context().QuitFromUIThread();
     };
 #if MGR_NATIVE_RENDERER
     if (StartSetupOverlay()) {
-      MgrShowSetupWizard(setup_imgui_.get(), setup_immediate_.get(), data_root, *setup_reason_,
+      MgrShowSetupWizard(setup_imgui_.get(), setup_immediate_.get(), {data_root, ModsRoot()}, *setup_reason_,
                          [this, finish](bool installed) {
                            // Called mid-draw: leave the overlay path first.
                            app_context().CallInUIThreadDeferred([this, finish, installed] {
@@ -168,6 +185,7 @@ class MgrApp : public rex::ReXApp {
   // it once the game takes over.
   bool StartSetupOverlay() {
     if (!mgrn::NativeRendererActive()) return false;
+    MgrTestHideWindowIfRequested();  // MGR_TEST_HIDDEN setup checks stay off the desktop
     setup_immediate_ = mgrn::MgrNativeCreateOverlayDrawer();
     setup_imgui_ = std::make_unique<rex::ui::ImGuiDrawer>(
         window(), 64, [](ImFontAtlas* atlas) { mgr_setup_ui::LoadFonts(atlas); });
@@ -181,15 +199,23 @@ class MgrApp : public rex::ReXApp {
 
   // Setup shows when the bundle's game folder fails the quick check, or when
   // Option is held. Not for dev runs or an explicit --game_data_root.
+  // The TU4 build reads game-tu4, which links the same disc files: both builds
+  // check the disc install in game/.
   std::optional<MgrSetupReason> SetupReasonFor(const rex::PathConfig& paths) const {
-    if (!bundle_layout_ || paths.game_data_root != bundle_layout_->game) return std::nullopt;
-    const bool installed = mgr_install::IsInstalled(paths.game_data_root);
+    if (!bundle_layout_) return std::nullopt;
+    const auto& game = bundle_layout_->game;
+    const bool bundle_game =
+        paths.game_data_root == game ||
+        paths.game_data_root == mgr_install::TitleUpdateGameRoot(game.parent_path());
+    if (!bundle_game) return std::nullopt;
+    const bool installed = mgr_install::IsInstalled(game);
     if (installed) {
+      if (MgrAddContentRequested()) return MgrSetupReason::kAddContent;
+      if (MgrModsRequested()) return MgrSetupReason::kMods;
       if (!MgrSetupRequested()) return std::nullopt;
       return MgrSetupReason::kRequested;
     }
-    return std::filesystem::exists(paths.game_data_root) ? MgrSetupReason::kDamaged
-                                                         : MgrSetupReason::kFirstRun;
+    return std::filesystem::exists(game) ? MgrSetupReason::kDamaged : MgrSetupReason::kFirstRun;
   }
 
   // The .app bundle is read-only: defaults move to Application Support, while
@@ -200,6 +226,18 @@ class MgrApp : public rex::ReXApp {
       return rex::cvar::GetFlagSource(name) == rex::cvar::Source::kDefault;
     };
     if (is_default("game_data_root")) paths.game_data_root = bundle_layout_->game;
+#if MGR_GAME_VERSION == MGR_GAME_TU4
+    // The TU4 build runs from game-tu4 (disc files + default.xexp), update: = its update/.
+    if (is_default("game_data_root")) paths.game_data_root = mgr_install::TitleUpdateGameRoot(root);
+    if (is_default("update_data_root")) paths.update_data_root = mgr_install::TitleUpdateDataRoot(root);
+#endif
+    // Dev/test: MGR_INSTALL_TITLE_UPDATE=<package> installs title update 4 into
+    // this data root (as the setup's DLC step does) before the build check.
+    if (const char* tu = std::getenv("MGR_INSTALL_TITLE_UPDATE"); tu && *tu) {
+      const auto result = mgr_install::InstallTitleUpdate(tu, root);
+      std::fprintf(stderr, "[mgr] title update install: %s\n", result.ok ? "ok" : result.error.c_str());
+    }
+    SwitchBuildIfNeeded(root);
     if (is_default("user_data_root")) paths.user_data_root = bundle_layout_->user;
     if (is_default("cache_root")) paths.cache_root = bundle_layout_->cache;
     paths.config_path = bundle_layout_->config;
@@ -209,10 +247,39 @@ class MgrApp : public rex::ReXApp {
       std::fprintf(stderr, "[mgr] cannot create %s: %s\n", root.c_str(), error.message().c_str());
   }
 
+  // mgr_mods_root, or mods/ beside the installed game in the packaged app.
+  std::filesystem::path ModsRoot() const {
+    const std::string configured = rex::cvar::GetFlagByName("mgr_mods_root");
+    if (!configured.empty()) return configured;
+    if (bundle_layout_) return bundle_layout_->game.parent_path() / "mods";
+    return {};
+  }
+
+  // The .app ships the disc build (mgr) and the title update 4 build (mgr_tu4).
+  // Each hands over to the other when the installed files call for it: TU4
+  // when game-tu4 is installed, the disc build otherwise.
+  static void SwitchBuildIfNeeded(const std::filesystem::path& data_root) {
+    const bool want_tu4 = mgr_install::IsTitleUpdateInstalled(data_root);
+    const bool is_tu4 = MGR_GAME_VERSION == MGR_GAME_TU4;
+    if (want_tu4 == is_tu4) return;
+    const auto sibling = rex::filesystem::GetExecutableFolder() / (want_tu4 ? "mgr_tu4" : "mgr");
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(sibling, ec)) {
+      std::fprintf(stderr, "[mgr] %s build missing (%s); staying on this build\n",
+                   want_tu4 ? "title update 4" : "disc", sibling.c_str());
+      return;
+    }
+    char** argv = *_NSGetArgv();
+    argv[0] = const_cast<char*>(sibling.c_str());
+    execv(sibling.c_str(), argv);
+    std::fprintf(stderr, "[mgr] could not start %s\n", sibling.c_str());
+  }
+
   // drawer is null without SDK overlays (native renderer): no F2 dialog then.
   void InstallGameUi(rex::ui::ImGuiDrawer* drawer) {
     MgrTestScriptAttachWindow();  // the window has just opened
     MgrStartUpdater();
+    if (bundle_layout_) MgrAddContentMenuItem();
     // Cvar callbacks may originate off the UI thread. The weak token prevents
     // queued resize work from accessing this app after shutdown.
     const std::weak_ptr<uint8_t> alive = settings_callbacks_alive_;
@@ -272,6 +339,7 @@ class MgrApp : public rex::ReXApp {
         rex::cvar::GetFlagByName("vulkan_output_resolution").c_str());
     DumpGuestImageIfRequested();
     MgrInstallPendingDlc(DlcPendingDir());
+    MgrModsSetup(runtime()->file_system(), game_root_, ModsRoot());
     MgrPromptDeviceInstall();
     const char* perf_log = std::getenv("MGR_PERF_LOG");
     if (perf_log && perf_log[0] == '1') MgrStartSessionLog(MGR_BUILD_ID);
@@ -296,8 +364,8 @@ class MgrApp : public rex::ReXApp {
   }
 
  private:
-  static constexpr uint32_t IMAGE_BASE = 0x82000000;
-  static constexpr uint32_t IMAGE_END = 0x83A40000;
+  static constexpr uint32_t IMAGE_BASE = mgr::game::kImageBase;
+  static constexpr uint32_t IMAGE_END = mgr::game::kImageEnd;
 
   // Diagnostic: MGR_DUMP_IMAGE=<file> writes the loaded (decrypted,
   // decompressed) guest image for offline function-boundary analysis.

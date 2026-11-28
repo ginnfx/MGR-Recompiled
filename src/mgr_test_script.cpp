@@ -2,7 +2,7 @@
 // keyed to the guest present count (frame 1 = first VdSwap):
 //
 //   <frame> press <BUTTON[+BUTTON...]> [hold_frames=4]
-//   <frame> stick <lx> <ly> [hold_frames=4]       left stick, -32768..32767
+//   <frame> stick <lx> <ly> [hold_frames=4]       left stick, -32768..32767 (live too)
 //   <frame> key <SDL scancode name> [hold_frames=4] keyboard, e.g. Return, Down
 //   <frame> capture <name>                         <name>-<frame>.ppm in MGR_CAPTURE_DIR
 //                                                  (the image presented before <frame>)
@@ -211,6 +211,8 @@ struct Script {
   std::vector<Event> live_keys;
   std::atomic<uint32_t> live_buttons{0};
   std::atomic<uint64_t> live_buttons_until{0};
+  std::atomic<uint32_t> live_stick{0};  // lx in the low 16 bits, ly in the high 16 bits
+  std::atomic<uint64_t> live_stick_until{0};
   bool focus_sent = false;
 
   Script() {
@@ -255,6 +257,12 @@ struct GamepadOverride {
 GamepadOverride ScriptedGamepad(const Script& s, uint64_t frame) {
   GamepadOverride out;
   if (frame < s.live_buttons_until.load()) out.buttons = s.live_buttons.load();
+  if (frame < s.live_stick_until.load()) {
+    const uint32_t stick = s.live_stick.load();
+    out.has_stick = true;
+    out.lx = int16_t(stick & 0xFFFF);
+    out.ly = int16_t(stick >> 16);
+  }
   for (const Event& e : s.events) {
     if (frame < e.frame || frame >= e.frame + e.hold) continue;
     if (e.action == Action::kPress) out.buttons |= e.buttons;
@@ -364,6 +372,9 @@ void PollCommand(Script& s, uint64_t frame, bool& quit) {
   if (e.action == Action::kPress) {
     s.live_buttons.store(e.buttons);
     s.live_buttons_until.store(frame + e.hold);
+  } else if (e.action == Action::kStick) {
+    s.live_stick.store(uint32_t(uint16_t(e.lx)) | uint32_t(uint16_t(e.ly)) << 16);
+    s.live_stick_until.store(frame + e.hold);
   } else if (e.action == Action::kKey) {
     s.live_keys.push_back(std::move(e));
   } else {

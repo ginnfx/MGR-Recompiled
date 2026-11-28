@@ -19,6 +19,7 @@ APP_NAME="MGR Recompiled"
 VERSION="${MGR_VERSION:-0.1.0}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 BUILD="$ROOT/build-release"
+BUILD_TU4="$ROOT/build-release-tu4"  # title update 4 executable, shipped as MacOS/mgr_tu4
 DIST="$ROOT/dist"
 APP="$DIST/$APP_NAME.app"
 SPARKLE="${MGR_SPARKLE_DIR:-$ROOT/tools/sdk/sparkle/2.10.1}"
@@ -36,6 +37,8 @@ NUMBER='(0|[1-9][0-9]*)'
   die "MGR_VERSION must be MAJOR.MINOR.PATCH, such as 0.1.0 (got '$VERSION')"
 if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then die "MGR_BUILD_JOBS must be a positive integer"; fi
 [[ -d "$ROOT/generated" ]] || die "missing generated/; run: tools/sdk/mac-arm64/bin/rexglue codegen mgr_manifest.toml"
+[[ -f "$ROOT/generated/tu4/mgr_init.cpp" && -f "$ROOT/generated/rexglue-tu4.cmake" ]] ||
+  die "missing generated/tu4; run: experiments/lock.sh scripts/codegen-tu4.sh"
 [[ -f "$ROOT/private/mgr_native_shaders.xrnb" ]] || die "missing private/mgr_native_shaders.xrnb (renderer shader cache)"
 [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]] ||
   echo "package-macos: warning: working tree has uncommitted changes" >&2
@@ -73,6 +76,14 @@ cmake -S "$ROOT" -B "$BUILD" -G Ninja \
   -DMGR_RUNTIME_LIB="$RUNTIME" -DMGR_SPARKLE_DIR="$SPARKLE_CMAKE" "${PATH_FLAGS[@]}" "$@"
 cmake --build "$BUILD" --target mgr --parallel "$JOBS"
 cmake -E copy_if_different "$RUNTIME" "$BUILD/"
+# Same sources and options for the title update 4 executable; the app hands
+# over to it when title update 4 is installed (MgrApp::SwitchBuildIfNeeded).
+cmake -S "$ROOT" -B "$BUILD_TU4" -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH="$ROOT/tools/sdk/mac-arm64" \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" -DMGR_CPU_TUNE= -DMGR_PGO_MODE=OFF \
+  -DMGR_GAME_VARIANT=tu4 \
+  -DMGR_RUNTIME_LIB="$RUNTIME" -DMGR_SPARKLE_DIR="$SPARKLE_CMAKE" "${PATH_FLAGS[@]}" "$@"
+cmake --build "$BUILD_TU4" --target mgr --parallel "$JOBS"
 
 # --- Assemble the bundle -----------------------------------------------------
 rm -rf "$APP"
@@ -84,6 +95,7 @@ for f in mgr librexruntimerd.dylib libTracyClientrd.dylib \
   [[ -f "$BUILD/$f" ]] || die "missing build output $f"
   cp "$BUILD/$f" "$APP/Contents/MacOS/"
 done
+cp "$BUILD_TU4/mgr" "$APP/Contents/MacOS/mgr_tu4"
 cp -R "$BUILD/vulkan" "$APP/Contents/Resources/vulkan"
 find "$APP/Contents/Resources/vulkan" -name .DS_Store -delete
 cp "$BUILD/mgr_native_shaders.xrnb" "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES" \
@@ -115,7 +127,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 MACHO=()
 while IFS= read -r f; do MACHO+=("$f"); done < <(
-  find "$APP/Contents" -type f \( -name mgr -o -name '*.dylib' \) | sort)
+  find "$APP/Contents" -type f \( -name mgr -o -name mgr_tu4 -o -name '*.dylib' \) | sort)
 
 # --- Symbols -----------------------------------------------------------------
 # Keep .dSYMs (for crash reports) out of the shipped app, then drop debug info.

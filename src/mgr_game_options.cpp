@@ -2,9 +2,10 @@
 // cOptionMenu vtable 0x8218C018: init +8, update +16. The title and pause
 // paths both create this object through 0x82C48890.
 #include "mgr_game_options.h"
+#include "mgr_game_addresses.h"
 #include "mgr_native_options.h"
 
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 #include <rex/input/mnk/mnk_input_driver.h>
 
 #include <atomic>
@@ -12,9 +13,13 @@
 #include <cstdlib>
 #include <cstring>
 
-REX_EXTERN(__imp__sub_82C5CC00);
-REX_EXTERN(__imp__sub_82C71448);
-REX_EXTERN(__imp__sub_82C40A88);
+REX_EXTERN(MGR_IMP(Game_OptionsMenuInit));
+#ifdef Game_OptionsMenuUpdate
+REX_EXTERN(MGR_IMP(Game_OptionsMenuUpdate));
+#endif
+#ifdef Game_OptionsMenuRelease
+REX_EXTERN(MGR_IMP(Game_OptionsMenuRelease));
+#endif
 
 namespace {
 std::atomic<bool> installed{false};
@@ -60,9 +65,9 @@ void MgrGameOptionsSetPageInput(bool owned) {
 }
 
 // Resource initialization, before the original fade-in and interactive phase.
-extern "C" REX_FUNC(sub_82C5CC00) {
+extern "C" REX_FUNC(Game_OptionsMenuInit) {
   const uint32_t object = ctx.r3.u32;
-  __imp__sub_82C5CC00(ctx, base);
+  MGR_IMP(Game_OptionsMenuInit)(ctx, base);
   if (!installed.load(std::memory_order_acquire)) return;
   if (!current_object.exchange(object, std::memory_order_acq_rel))
     saved_mouse_look.store(rex::input::mnk::IsMouseLookActive());
@@ -93,12 +98,13 @@ extern "C" REX_FUNC(sub_82C5CC00) {
   std::fprintf(stderr, "[mgr-options] original OPTIONS session %u\n", session.load());
 }
 
-extern "C" REX_FUNC(sub_82C71448) {
+#ifdef Game_OptionsMenuUpdate
+extern "C" REX_FUNC(Game_OptionsMenuUpdate) {
   const uint32_t object = ctx.r3.u32;
   const bool ours = installed.load(std::memory_order_acquire) &&
                     current_object.load(std::memory_order_acquire) == object;
   if (ours) {
-    const uint8_t phase = REX_LOAD_U8(object + 920);
+    const uint8_t phase = REX_LOAD_U8(object + mgr::game::OptionMenuField(920));
     Publish(object, phase);
     if (MgrNativeOptionsUpdate(ctx, base, object)) return;
     // Keep the original options state parked while a child page has focus.
@@ -107,30 +113,32 @@ extern "C" REX_FUNC(sub_82C71448) {
     if (phase == 1 && page_owns_input.load(std::memory_order_acquire)) return;
   }
   static const bool trace = std::getenv("MGR_OPTIONS_TRACE") != nullptr;
-  const uint8_t phase_before = REX_LOAD_U8(object + 920);
-  __imp__sub_82C71448(ctx, base);
-  if (trace && REX_LOAD_U8(object + 920) != phase_before)
+  const uint8_t phase_before = REX_LOAD_U8(object + mgr::game::OptionMenuField(920));
+  MGR_IMP(Game_OptionsMenuUpdate)(ctx, base);
+  if (trace && REX_LOAD_U8(object + mgr::game::OptionMenuField(920)) != phase_before)
     std::fprintf(stderr,
                  "[mgr-options-trace] phase %u -> %u row=%u flag922=%u flag923=%u b931=%u b945=%u\n",
-                 phase_before, REX_LOAD_U8(object + 920), REX_LOAD_U8(object + 921),
-                 REX_LOAD_U8(object + 922), REX_LOAD_U8(object + 923), REX_LOAD_U8(object + 931),
-                 REX_LOAD_U8(object + 945));
+                 phase_before, REX_LOAD_U8(object + mgr::game::OptionMenuField(920)), REX_LOAD_U8(object + mgr::game::OptionMenuField(921)),
+                 REX_LOAD_U8(object + mgr::game::OptionMenuField(922)), REX_LOAD_U8(object + mgr::game::OptionMenuField(923)), REX_LOAD_U8(object + mgr::game::OptionMenuField(931)),
+                 REX_LOAD_U8(object + mgr::game::OptionMenuField(945)));
   if (trace) {
     static uint32_t last_cursor = 0;
-    const uint32_t cursor = REX_LOAD_U32(object + 956);
+    const uint32_t cursor = REX_LOAD_U32(object + mgr::game::OptionMenuField(956));
     if (cursor != last_cursor) {
       last_cursor = cursor;
       float y;
       std::memcpy(&y, &cursor, sizeof(y));
       std::fprintf(stderr, "[mgr-options-trace] cursor y=%.3f row=%u moving=%u\n", y,
-                   REX_LOAD_U8(object + 921), REX_LOAD_U32(object + 964));
+                   REX_LOAD_U8(object + mgr::game::OptionMenuField(921)), REX_LOAD_U32(object + mgr::game::OptionMenuField(964)));
     }
   }
   if (ours) MgrNativeOptionsAfterUpdate(ctx, base, object);
-  if (ours) Publish(object, REX_LOAD_U8(object + 920));
+  if (ours) Publish(object, REX_LOAD_U8(object + mgr::game::OptionMenuField(920)));
 }
+#endif
 
-extern "C" REX_FUNC(sub_82C40A88) {
+#ifdef Game_OptionsMenuRelease
+extern "C" REX_FUNC(Game_OptionsMenuRelease) {
   const uint32_t object = ctx.r3.u32;
   uint32_t expected = object;
   if (current_object.compare_exchange_strong(expected, 0)) {
@@ -140,5 +148,6 @@ extern "C" REX_FUNC(sub_82C40A88) {
     page_owns_input.store(false, std::memory_order_release);
     rex::input::mnk::SetMouseLookActive(saved_mouse_look.load());
   }
-  __imp__sub_82C40A88(ctx, base);
+  MGR_IMP(Game_OptionsMenuRelease)(ctx, base);
 }
+#endif

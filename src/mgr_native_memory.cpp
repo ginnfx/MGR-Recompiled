@@ -1,13 +1,14 @@
 // Recover the high-level CRT memcpy contract rather than reimplementing its
 // PowerPC alignment, cache-line prefetch and endian-shuffle state machine.
 #include "mgr_native_memory.h"
+#include "mgr_game_addresses.h"
 #include "mgr_guest_ranges.h"
 #include <rex/ppc/context.h>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
-REX_EXTERN(__imp__sub_822F67E0);
+REX_EXTERN(MGR_IMP(Game_Memcpy));
 namespace {
 bool Overlaps(uint64_t a, uint64_t asize, uint64_t b, uint64_t bsize) {
   return a < b + bsize && b < a + asize;
@@ -28,10 +29,10 @@ bool MgrRunNativeCopy(PPCContext& ctx, uint8_t* base) {
   std::memcpy(base + dst, base + src, count);
   return true;
 }
-extern "C" REX_FUNC(sub_822F67E0) {
+extern "C" REX_FUNC(Game_Memcpy) {
   static const bool enabled = [] {
     const char* value = std::getenv("MGR_NATIVE_MEMORY");
     return !value || value[0] != '0';
   }();
-  if (!enabled || !MgrRunNativeCopy(ctx, base)) __imp__sub_822F67E0(ctx, base);
+  if (!enabled || !MgrRunNativeCopy(ctx, base)) MGR_IMP(Game_Memcpy)(ctx, base);
 }

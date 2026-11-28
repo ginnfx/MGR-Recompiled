@@ -4,6 +4,8 @@ Adapted from research scripts (scratchpad cpktoc.py/cpkpeek.py, written this ses
 usage:
   mgr_cpk.py extract-shaders <data000.cpk> <out_dir>   # shader*.dat -> out_dir/<dat>/<name>.<vso|pso>
   mgr_cpk.py list <file.cpk>                           # TOC listing
+
+The PC mod converter (tools/mods/modconv) reads CPK tables through this module.
 """
 import json
 import os

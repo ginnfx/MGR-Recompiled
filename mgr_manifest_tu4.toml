@@ -1,0 +1,12 @@
+# Title update 4 build: disc default.xex patched by default.xexp (0.0.0.4 -> 0.0.4.4).
+# The codegen loader applies a default.xexp found next to default.xex.
+
+[project]
+name = "mgr"
+sdk_version = "0.10.0"
+game_root = "private/game-tu4"
+
+[entrypoint]
+file_path = "private/game-tu4/default.xex"
+out_directory_path = "generated/tu4"
+includes = ["mgr_codegen_tu4.toml"]

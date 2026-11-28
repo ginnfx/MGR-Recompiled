@@ -21,6 +21,7 @@
 //   MGR_OT_SKIP=hex,...   do not call these callbacks. Research only: the
 //                         skipped work's consumers are not preserved.
 #include "mgr_ot_key.h"
+#include "mgr_game_addresses.h"
 
 #include <rex/cvar.h>
 #include <rex/ppc/context.h>
@@ -38,9 +39,9 @@
 #include <utility>
 #include <vector>
 
-REX_EXTERN(__imp__sub_82791D88);
-REX_EXTERN(__imp__sub_82853E68);
-REX_EXTERN(__imp__sub_82853408);
+REX_EXTERN(MGR_IMP(Game_OtExecute));
+REX_EXTERN(MGR_IMP(Game_GlareLevel));
+REX_EXTERN(MGR_IMP(Game_GlareComposite));
 
 REXCVAR_DEFINE_BOOL(mgr_bloom, true, "MGR/Graphics",
                     "Glare/bloom glow of the scene filter. Off skips the blur chain and its "
@@ -52,7 +53,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 // OT manager (sub_82794780 registers into it) and the executor's layout.
-constexpr uint32_t kOtManager = 0x8352D6A8;
+constexpr uint32_t kOtManager = mgr::game::kOtManager;
 constexpr uint32_t kOtManagerEnabled = 100;
 constexpr uint32_t kOtManagerFirst = 60;
 constexpr uint32_t kOtEntryKey = 0;
@@ -61,7 +62,7 @@ constexpr uint32_t kOtEntryArgument = 12;
 constexpr uint32_t kOtEntryNext = 20;
 constexpr uint32_t kOtFrameSize = 112;
 constexpr uint32_t kOtKeyOffset = 80;  // callback r3: {u8 layer, u8 priority, u16 stale, u32 user}
-constexpr uint32_t kOtCallReturn = 0x82791E38;
+constexpr uint32_t kOtCallReturn = mgr::game::kOtCallReturn;
 constexpr uint32_t kOtReportExecutions = 300;
 constexpr size_t kOtReportCallbacks = 24;
 
@@ -125,9 +126,9 @@ void ReportOtProfile() {
   ot_total_ns = 0;
 }
 
-// Return addresses (ctx.lr) of the calls inside sub_828559D0.
-constexpr uint32_t kGlareLevelReturns[] = {0x82856324, 0x828563C0, 0x82856454, 0x828564DC};
-constexpr uint32_t kGlareCompositeReturns[] = {0x828565FC, 0x82856628, 0x82856654};
+// Return addresses (ctx.lr) of the calls inside the per-scene filter draw.
+using mgr::game::kGlareCompositeReturns;
+using mgr::game::kGlareLevelReturns;
 
 template <size_t N>
 bool ReturnsTo(const PPCContext& ctx, const uint32_t (&returns)[N]) {
@@ -144,11 +145,11 @@ bool SkipBloomCall(const PPCContext& ctx, const uint32_t (&returns)[N]) {
 // OT executor: walks the manager's sorted entry list and calls each
 // callback(r3 = key, r4 = argument). Mirrors the guest loop exactly when a
 // diagnostic is enabled; otherwise the original runs.
-extern "C" REX_FUNC(sub_82791D88) {
+extern "C" REX_FUNC(Game_OtExecute) {
   const bool profiling = OtProfiling();
   const auto& skipped = OtSkipped();
   if (!profiling && skipped.empty()) {
-    __imp__sub_82791D88(ctx, base);
+    MGR_IMP(Game_OtExecute)(ctx, base);
     return;
   }
   if (!LoadU32(base, kOtManager + kOtManagerEnabled)) return;
@@ -195,14 +196,14 @@ extern "C" REX_FUNC(sub_82791D88) {
 }
 
 // Glare level: downsample, three blur passes and resolves (no return value).
-extern "C" REX_FUNC(sub_82853E68) {
+extern "C" REX_FUNC(Game_GlareLevel) {
   if (SkipBloomCall(ctx, kGlareLevelReturns)) return;
-  __imp__sub_82853E68(ctx, base);
+  MGR_IMP(Game_GlareLevel)(ctx, base);
 }
 
 // Filter08 composite of a glare level onto the scene (no return value).
-extern "C" REX_FUNC(sub_82853408) {
+extern "C" REX_FUNC(Game_GlareComposite) {
   if (SkipBloomCall(ctx, kGlareCompositeReturns)) return;
-  __imp__sub_82853408(ctx, base);
+  MGR_IMP(Game_GlareComposite)(ctx, base);
 }
 

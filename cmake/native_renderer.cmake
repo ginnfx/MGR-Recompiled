@@ -77,7 +77,7 @@ target_include_directories(mgr_native PRIVATE
     ${MGR_XENOSRECOMP_DIR}
     ${MGR_REBLUE_THIRDPARTY}/zstd
     ${MGR_REBLUE_THIRDPARTY}/XenosRecomp/thirdparty/smol-v/source
-    ${CMAKE_SOURCE_DIR}/generated/default)
+    ${REXGLUE_ENTRYPOINT_INCLUDE_DIR})
 target_compile_definitions(mgr_native PRIVATE REBLUE_MVK MGR_NATIVE_RENDERER=1)
 target_compile_options(mgr_native PRIVATE -Wno-deprecated-declarations)
 set_source_files_properties(

@@ -1,4 +1,5 @@
 #include "mgr_options_text.h"
+#include "mgr_game_addresses.h"
 
 #include "mgr_options_guest.h"
 
@@ -12,12 +13,12 @@ namespace mgr_options_text {
 namespace {
 using namespace mgr_options_guest;
 
-constexpr uint32_t kTextVtable = 0x821CBF50;
+constexpr uint32_t kTextVtable = mgr::game::kTextVtable;
 // Widget pointer of a UI node (all node types), traced 2026-11-26.
 constexpr uint32_t kNodeWidget = 1008;
 constexpr uint32_t kLegendNode = 12;
 // Shared core font bank pointer; bit 0x4000 of a glyph selects that bank's textures.
-constexpr uint32_t kSharedFontBank = 0x83933450;
+constexpr uint32_t kSharedFontBank = mgr::game::kSharedFontBank;
 constexpr uint16_t kSharedBankFlag = 0x4000;
 constexpr uint16_t kMaxAscii = 128;
 constexpr size_t kMaxText = 180;
@@ -40,7 +41,7 @@ uint32_t CoreContext(uint8_t* base, uint32_t menu_object) {
 void LoadGlyphs(uint8_t* base, NativeText& t, uint32_t source, uint16_t font) {
   // Retail labels use font 8 from the shared core bank, not the larger font 6
   // used by title text.
-  const uint32_t shared = U32(base, kSharedFontBank);
+  const uint32_t shared = kSharedFontBank ? U32(base, kSharedFontBank) : 0;
   for (uint32_t i = 0; shared && i < U32(base, shared + 12); ++i) {
     const uint32_t symbol = shared + U32(base, shared + 8) + i * 8;
     if (U16(base, symbol) == 8 && U16(base, symbol + 2) < kMaxAscii)

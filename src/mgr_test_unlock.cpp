@@ -3,19 +3,24 @@
 // story. sub_82C35600(stage, category) reads the cleared-chapter table at
 // 0x836D0780 (5 categories per stage); category -1 asks about any category.
 #include <rex/ppc/context.h>
+#include "mgr_game_addresses.h"
 #include <rex/ppc/func.h>
 
 #include <cstdlib>
 #include <string_view>
 
-REX_EXTERN(__imp__sub_82C35600);
+#ifdef Game_IsChapterCleared
+REX_EXTERN(MGR_IMP(Game_IsChapterCleared));
+#endif
 
-extern "C" REX_FUNC(sub_82C35600) {
+#ifdef Game_IsChapterCleared
+extern "C" REX_FUNC(Game_IsChapterCleared) {
   static const bool unlock_all = [] {
     const char* value = std::getenv("MGR_TEST_UNLOCK_CHAPTERS");
     return value && std::string_view(value) == "1";
   }();
-  __imp__sub_82C35600(ctx, base);
+  MGR_IMP(Game_IsChapterCleared)(ctx, base);
   // Callers test the entry for non-zero; keep a stored non-zero entry as it is.
   if (unlock_all && ctx.r3.u32 == 0) ctx.r3.u64 = 1;
 }
+#endif

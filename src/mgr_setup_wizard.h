@@ -17,6 +17,11 @@ class ImmediateDrawer;
 // installed, done(false) when the player quits (or skips, for kRequested).
 // done is called from inside the dialog's draw; defer anything that tears down
 // the drawing path.
+// mods_root serves the Mods page (on/off is kept in <mods_root>/.disabled).
+struct MgrSetupPaths {
+  std::filesystem::path data_root;
+  std::filesystem::path mods_root;
+};
 void MgrShowSetupWizard(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate,
-                        const std::filesystem::path& data_root, MgrSetupReason reason,
+                        const MgrSetupPaths& paths, MgrSetupReason reason,
                         std::function<void(bool installed)> done);

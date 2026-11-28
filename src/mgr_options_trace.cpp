@@ -1,8 +1,12 @@
+// Diagnostics keyed by raw disc v4 addresses; compiled only for the v4 build.
+#include "mgr_game_version.h"
+#if MGR_GAME_VERSION == MGR_GAME_V4
+
 // Diagnostic (MGR_OPTIONS_TRACE=1): calls the retail cOptionMenu makes while it
 // exits and animates its cursor, with arguments, return value and caller. Each
 // wrapper forwards to the original unchanged. Traced on 2026-10-22: the retail
 // exit (B) is 82C40728(group, 0), phase 1 -> 4 (fade) -> 5, with no save call.
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -24,3 +28,5 @@
 MGR_TRACE_FUNC(82C40728, "exit commit (r4=0 on B)")
 MGR_TRACE_FUNC(829319B0, "phase-5 call")
 MGR_TRACE_FUNC(82936CF0, "playAnimation(ui,node,state)")
+
+#endif  // MGR_GAME_VERSION == MGR_GAME_V4

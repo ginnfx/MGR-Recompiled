@@ -1,6 +1,6 @@
 #include "mgr_options_sprite.h"
 
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 
 #include <algorithm>
 #include <cstdio>

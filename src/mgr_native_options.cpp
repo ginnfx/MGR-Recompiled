@@ -2,6 +2,7 @@
 // Reuses the retail UID instances, MCD renderer, row animation states and audio.
 // No host UI rendering or host input polling is used by this menu.
 #include "mgr_native_options.h"
+#include "mgr_game_addresses.h"
 #include "mgr_options_dump.h"
 #include "mgr_options_pictures.h"
 #include "mgr_options_guest.h"
@@ -10,7 +11,7 @@
 #include "mgr_options_text.h"
 #include "mgr_settings.h"
 #include "native/mgr_native.h"
-#include "generated/default/mgr_pch.h"
+#include "mgr_pch.h"
 
 #include <rex/cvar.h>
 #include <rex/system/kernel_state.h>
@@ -29,15 +30,19 @@
 #include <unordered_map>
 #include <vector>
 
-REX_EXTERN(sub_82936CF0);  // Ui::playAnimation(ui, node, state)
-REX_EXTERN(sub_82C40DD8);  // OptionGroup::selectRow(group, absolute row, selected)
-REX_EXTERN(sub_82C40F08);  // OptionGroup::setActive(group, active)
-REX_EXTERN(sub_82886A90);  // native menu sound, shared-string argument
-REX_EXTERN(sub_82C46620);  // existing description animation/update
-REX_EXTERN(sub_82C4C6A0);  // existing help text for a retail row
-REX_EXTERN(sub_82C40728);  // OptionGroup exit: commit working bytes (r4 = 1) or restore the entry copy (r4 = 0)
-REX_EXTERN(sub_82C39DD8);  // save-data request (mode r3, flag r4); the retail YES path uses (6, -1)
-REX_EXTERN(sub_8293F530);  // Ui::setNodeY(owner, node, f1 = y), rounded like the retail cursor
+REX_EXTERN(Game_UiPlayAnimation);  // Ui::playAnimation(ui, node, state)
+REX_EXTERN(Game_OptionGroupSelectRow);  // OptionGroup::selectRow(group, absolute row, selected)
+REX_EXTERN(Game_OptionGroupSetActive);  // OptionGroup::setActive(group, active)
+REX_EXTERN(Game_PlayMenuSound);  // native menu sound, shared-string argument
+REX_EXTERN(Game_OptionsDescriptionUpdate);  // existing description animation/update
+#ifdef Game_OptionsRowHelpText
+REX_EXTERN(Game_OptionsRowHelpText);  // existing help text for a retail row
+#endif
+REX_EXTERN(Game_OptionGroupExit);  // OptionGroup exit: commit working bytes (r4 = 1) or restore the entry copy (r4 = 0)
+#ifdef Game_SaveDataRequest
+REX_EXTERN(Game_SaveDataRequest);  // save-data request (mode r3, flag r4); the retail YES path uses (6, -1)
+#endif
+REX_EXTERN(Game_UiSetNodeY);  // Ui::setNodeY(owner, node, f1 = y), rounded like the retail cursor
 
 namespace {
 using namespace mgr_options_guest;
@@ -45,27 +50,38 @@ using mgr_options_rows::Choice;
 using mgr_options_rows::Option;
 using mgr_options_rows::kInternalResolution;
 using mgr_options_rows::kScale;
-constexpr uint32_t kInput = 0x83739CD0; // verified lis/addi in 82C71590
+constexpr uint32_t kInput = mgr::game::kMenuInput; // verified lis/addi in 82C71590
 constexpr uint32_t kGroupOffsets[] = {28, 296, 564};
 // Selection cursor (traced from the retail update, 82C718B0..82C71968): its node
 // at +860 animates toward the float target at +956 while +964 is set. Targets
 // are row * 44, plus 6 past each group header (rows 6 and 9).
-constexpr uint32_t kCursorNode = 860, kCursorTarget = 956, kCursorMoving = 964;
+constexpr uint32_t kCursorNode = mgr::game::OptionMenuField(860),
+                   kCursorTarget = mgr::game::OptionMenuField(956),
+                   kCursorMoving = mgr::game::OptionMenuField(964);
 // Group containers (one per OptionGroup) and the node Y that 8293F530 writes
 // (node+672+196, a rounded float).
-constexpr uint32_t kGroupContainers = 848, kNodeX = 864, kNodeY = 868;
+constexpr uint32_t kGroupContainers = mgr::game::OptionMenuField(848);
+constexpr uint32_t kNodeX = 864, kNodeY = 868;  // UI node fields (same layout in TU4)
 constexpr float kCursorRowStep = 44.0f, kCursorGroupGap = 6.0f;
 // Node scale Y (+20, mirrored at +100): the selection band is a 44 unit sprite.
 constexpr uint32_t kNodeScaleY = 20, kNodeScaleYMirror = 100;
 constexpr int kDisplayFirstRow = 6, kSoundFirstRow = 9;
 // cOptionMenu keeps the retail rows as 14 bytes: working values at +925, and the copy
 // taken on entry at +939 that Cancel restores (82C40728 with r4 = 0).
-constexpr uint32_t kWorkOptions = 925, kEntryOptions = 939, kOptionBytes = 14;
+constexpr uint32_t kWorkOptions = mgr::game::OptionMenuField(925),
+                   kEntryOptions = mgr::game::OptionMenuField(939), kOptionBytes = 14;
+// cOptionMenu state: phase (1 = rows active, 4 = leaving), selected row and its
+// changed flag, the description widget and its text node.
+constexpr uint32_t kPhase = mgr::game::OptionMenuField(920), kRow = mgr::game::OptionMenuField(921),
+                   kRowChanged = mgr::game::OptionMenuField(922);
+constexpr uint32_t kDescription = mgr::game::OptionMenuField(840),
+                   kDescriptionNode = mgr::game::OptionMenuField(864);
 constexpr uint32_t kSaveSettingsMode = 6, kSaveNoFlag = 0xFFFFFFFFu;
 // Widget pointer of a UI node (all node types), traced 2026-11-26.
 constexpr uint32_t kNodeWidget = 1008;
 // Sounds played through Sound() (guest addresses of the retail cue ids).
-constexpr uint32_t kSoundMove = 0x8218A538, kSoundBack = 0x8218A524, kSoundSelect = 0x8218A660;
+constexpr uint32_t kSoundMove = mgr::game::kSoundMove, kSoundBack = mgr::game::kSoundBack,
+                   kSoundSelect = mgr::game::kSoundSelect;
 // Bits of the retail input words (tap at kInput+4, repeat at kInput+12).
 constexpr uint32_t kTapConfirm = 0x10, kTapCancel = 0x20;
 constexpr uint32_t kRepeatUp = 0x8 | 0x40000, kRepeatDown = 0x4 | 0x80000;
@@ -165,7 +181,7 @@ void Sound(PPCContext& ctx, uint8_t* base, uint32_t name) {
   if (!menu.scratch) menu.scratch = REX_KERNEL_STATE()->memory()->SystemHeapAlloc(64);
   if (!menu.scratch) return;
   W32(base, menu.scratch, name); W32(base, menu.scratch + 4, 0); W32(base, menu.scratch + 8, 0);
-  Call(ctx, base, sub_82886A90, menu.scratch);
+  Call(ctx, base, Game_PlayMenuSound, menu.scratch);
 }
 float CursorY(int absolute_row) {
   return absolute_row * kCursorRowStep + (absolute_row >= kDisplayFirstRow ? kCursorGroupGap : 0) +
@@ -197,12 +213,12 @@ void PlaceCursor(PPCContext& ctx, uint8_t* base) {
   call.r3.u64 = menu.object;
   call.r4.u64 = U32(base, menu.object + kCursorNode);
   call.f1.f64 = std::bit_cast<float>(U32(base, menu.object + kCursorTarget));
-  sub_8293F530(call, base);
+  Game_UiSetNodeY(call, base);
 }
 void Highlight(PPCContext& ctx, uint8_t* base, int slot, bool selected) {
   constexpr int kRetailFirstRow[] = {0, kDisplayFirstRow, kSoundFirstRow};
   const int group = SlotGroup(slot);
-  Call(ctx, base, sub_82C40DD8, menu.object + kGroupOffsets[group], uint32_t(kRetailFirstRow[group] + SlotLocal(slot)), selected);
+  Call(ctx, base, Game_OptionGroupSelectRow, menu.object + kGroupOffsets[group], uint32_t(kRetailFirstRow[group] + SlotLocal(slot)), selected);
 }
 std::span<const Option> Options() {
   switch (menu.page) {
@@ -285,7 +301,7 @@ void OffsetNodeXTo(uint8_t* base, uint32_t node, float target_x) {
   W32(base, node + kNodeX, std::bit_cast<uint32_t>(target_x - NodeFloat(base, node, 0)));
 }
 void PlaceHelp(uint8_t* base, int lines) {
-  const uint32_t node = Node(base, menu.object, U32(base, menu.object + 864));
+  const uint32_t node = Node(base, menu.object, U32(base, menu.object + kDescriptionNode));
   if (!node) return;
   const auto moved = menu.moved.find(node);
   if (lines >= kHelpTallLines) { OffsetNodeTo(base, node, NodeFloat(base, node, 4) + kHelpTallShift); return; }
@@ -363,7 +379,7 @@ void Labels(uint8_t* base) {
     if (at == std::string::npos || at < start) break;
     wrapped[at] = '\n'; start = at + 1;
   }
-  menu.text.Set(base, menu.object, menu.object, U32(base, menu.object + 864), wrapped);
+  menu.text.Set(base, menu.object, menu.object, U32(base, menu.object + kDescriptionNode), wrapped);
   PlaceHelp(base, 1 + int(std::count(wrapped.begin(), wrapped.end(), '\n')));
   UpdatePicture(base);
 }
@@ -417,24 +433,24 @@ void CustomPage(PPCContext& ctx, uint8_t* base, Page page, int row = 0) {
   LayoutSlots(base);
   PlacePicture(base);
   // A retail category leaves groups 1 and 2 active; custom pages use group 0.
-  for (int i = 0; i < 3; ++i) Call(ctx, base, sub_82C40F08, menu.object + kGroupOffsets[i], i == 0);
+  for (int i = 0; i < 3; ++i) Call(ctx, base, Game_OptionGroupSetActive, menu.object + kGroupOffsets[i], i == 0);
   for (int i = 0; i < kVisibleRows; ++i) Highlight(ctx, base, i, false);
   Highlight(ctx, base, Slot(), true);
   Labels(base);
   ScaleCursor(base);
   MoveCursor(base, CustomCursorY(Slot()));
-  base[menu.object + 921] = uint8_t(Slot()); base[menu.object + 922] = 1;
+  base[menu.object + kRow] = uint8_t(Slot()); base[menu.object + kRowChanged] = 1;
   std::fprintf(stderr, "[mgr-native-options] page=%d row=%d\n", int(page), row);
 }
 void RetailPage(PPCContext& ctx, uint8_t* base, int category) {
   Restore(base); menu.page = Page::Retail;
   const int row = category == 0 ? 0 : category == 1 ? 6 : 9;
-  base[menu.object + 921] = uint8_t(row); base[menu.object + 922] = 1;
+  base[menu.object + kRow] = uint8_t(row); base[menu.object + kRowChanged] = 1;
   // Keep the retail view and handlers intact, including its original scrolling.
-  for (int i = 0; i < 3; ++i) Call(ctx, base, sub_82C40F08, menu.object + kGroupOffsets[i], i == category);
+  for (int i = 0; i < 3; ++i) Call(ctx, base, Game_OptionGroupSetActive, menu.object + kGroupOffsets[i], i == category);
   for (int i = 0; i < 12; ++i) {
     const int group = i < 6 ? 0 : i < 9 ? 1 : 2;
-    Call(ctx, base, sub_82C40DD8, menu.object + kGroupOffsets[group], i, i == row);
+    Call(ctx, base, Game_OptionGroupSelectRow, menu.object + kGroupOffsets[group], i, i == row);
   }
   // Show only this category: hide the other groups and lift this one into the
   // first group's slot. Restore() puts both back.
@@ -448,7 +464,9 @@ void RetailPage(PPCContext& ctx, uint8_t* base, int category) {
     W32(base, container + kNodeY,
         std::bit_cast<uint32_t>(std::bit_cast<float>(menu.lifted_y) - menu.cursor_bias));
   }
-  Call(ctx, base, sub_82C4C6A0, menu.object, row);
+#ifdef Game_OptionsRowHelpText
+  Call(ctx, base, Game_OptionsRowHelpText, menu.object, row);
+#endif
   MoveCursor(base, CursorY(row));
   PlaceCursor(ctx, base);
   std::fprintf(stderr, "[mgr-native-options] retail category=%d row=%d lift=%.1f\n", category, row,
@@ -459,18 +477,20 @@ void RetailPage(PPCContext& ctx, uint8_t* base, int category) {
 bool RetailWrap(PPCContext& ctx, uint8_t* base, bool up, bool down) {
   if (!up && !down) return false;
   constexpr int kFirst[] = {0, kDisplayFirstRow, kSoundFirstRow}, kLast[] = {kDisplayFirstRow - 1, kSoundFirstRow - 1, 11};
-  const int row = int8_t(base[menu.object + 921]);
+  const int row = int8_t(base[menu.object + kRow]);
   const int first = kFirst[menu.category], last = kLast[menu.category];
   if (!((down && row == last) || (up && row == first))) return false;
   const int next = down ? first : last;
   const uint32_t group = menu.object + kGroupOffsets[menu.category];
-  Call(ctx, base, sub_82C40DD8, group, uint32_t(row), 0);
-  Call(ctx, base, sub_82C40DD8, group, uint32_t(next), 1);
-  base[menu.object + 921] = uint8_t(next); base[menu.object + 922] = 1;
+  Call(ctx, base, Game_OptionGroupSelectRow, group, uint32_t(row), 0);
+  Call(ctx, base, Game_OptionGroupSelectRow, group, uint32_t(next), 1);
+  base[menu.object + kRow] = uint8_t(next); base[menu.object + kRowChanged] = 1;
   MoveCursor(base, CursorY(next));
   PlaceCursor(ctx, base);
-  Call(ctx, base, sub_82C4C6A0, menu.object, uint32_t(next));
-  Call(ctx, base, sub_82C46620, U32(base, menu.object + 840));
+#ifdef Game_OptionsRowHelpText
+  Call(ctx, base, Game_OptionsRowHelpText, menu.object, uint32_t(next));
+#endif
+  Call(ctx, base, Game_OptionsDescriptionUpdate, U32(base, menu.object + kDescription));
   Sound(ctx, base, kSoundMove);
   std::fprintf(stderr, "[mgr-native-options] retail wrap row=%d\n", next);
   return true;
@@ -485,9 +505,13 @@ bool RetailChangesPending(const uint8_t* base) {
 }
 void CommitRetailOptions(PPCContext& ctx, uint8_t* base) {
   if (!RetailChangesPending(base)) return;
-  Call(ctx, base, sub_82C40728, menu.object, 1);
+  Call(ctx, base, Game_OptionGroupExit, menu.object, 1);
   // 82C39DD8 returns 0 when the write could not be started (82C39E88), else 1.
-  const uint32_t accepted = Call(ctx, base, sub_82C39DD8, kSaveSettingsMode, kSaveNoFlag);
+#ifdef Game_SaveDataRequest
+  const uint32_t accepted = Call(ctx, base, Game_SaveDataRequest, kSaveSettingsMode, kSaveNoFlag);
+#else
+  const uint32_t accepted = 0;  // TU4: save request not mapped yet
+#endif
   std::memcpy(Guest(base, menu.object + kEntryOptions), Guest(base, menu.object + kWorkOptions), kOptionBytes);
   std::fprintf(stderr, "[mgr-native-options] committed retail options; %s\n",
                accepted ? "save requested" : "SAVE REQUEST FAILED");
@@ -524,7 +548,7 @@ void Navigate(PPCContext& ctx, uint8_t* base, bool down) {
   menu.row = (menu.row + (down ? 1 : count - 1)) % count;
   ScrollToRow();
   std::fprintf(stderr, "[mgr-native-options] select page=%d row=%d slot=%d\n", int(menu.page), menu.row, Slot());
-  Highlight(ctx, base, Slot(), true); base[menu.object + 921] = uint8_t(Slot());
+  Highlight(ctx, base, Slot(), true); base[menu.object + kRow] = uint8_t(Slot());
   MoveCursor(base, CustomCursorY(Slot()));
   Sound(ctx, base, kSoundMove);
 }
@@ -574,10 +598,10 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
   if (!Enabled() || object != menu.object) return false;
   // Phase 0 is the retail fade-in. It only ramps alpha (never node+944 or the
   // text contexts), so the custom page is installed before it is first drawn.
-  const uint8_t phase = base[object + 920];
+  const uint8_t phase = base[object + kPhase];
   if (!menu.ready) {
     // The UI resource may still be loading on the first frames.
-    if (phase > 1 || !Node(base, object, U32(base, object + 848))) return false;
+    if (phase > 1 || !Node(base, object, U32(base, object + kGroupContainers))) return false;
     menu.ready = true;
     MgrDumpOptionsLayout(base, menu.object);
     CustomPage(ctx, base, Page::Categories);
@@ -598,17 +622,17 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
     AdjustOption(ctx, base, repeat & kRepeatRight);
   if (menu.page != Page::Retail) Labels(base);
   PlaceCursor(ctx, base);
-  Call(ctx, base, sub_82C46620, U32(base, object + 840));
+  Call(ctx, base, Game_OptionsDescriptionUpdate, U32(base, object + kDescription));
   return true;
 }
 
 void MgrNativeOptionsAfterUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
   if (!Enabled() || menu.object != object || !menu.ready || menu.page != Page::Retail) return;
-  if (base[object + 920] == 4) {
+  if (base[object + kPhase] == 4) {
     // Retail Cancel re-applied the entry copy (82C40728(obj, 0)) but leaves the working
     // copy (+925) alone, so a changed value is still pending and is committed by
     // CommitRetailOptions when the menu is left with B (see its comment).
-    base[object + 920] = 1;
+    base[object + kPhase] = 1;
     CustomPage(ctx, base, Page::Categories, menu.category);
   }
 }
