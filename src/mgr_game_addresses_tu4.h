@@ -35,8 +35,10 @@
 // #define Game_OptionsRowHelpText  // v4 82C4C6A0: unmapped, hooks compiled out; no candidate (code changed)
 // #define Game_SaveDataRequest  // v4 82C39DD8: unmapped, hooks compiled out; candidate 82C6FE10 (12/24, code changed)
 
-// #define Game_FileFindMount  // v4 828B4D70: TU4 candidate 828D33F0 (uses the mount table and the
-// #define Game_FileSize       // v4 828B4C68: default entry) but its code changed (4/40); mods off on TU4.
+// File lookups (mods). Same logic as v4, rearranged: loose-file registry first (sub_828D2A88), then
+// the mount table at 0x83CE1508, now 24 entries of 20 bytes (v4: 16).
+#define Game_FileFindMount sub_828D33F0  // v4 828B4D70: name -> mount entry (kFileDefaultMount if loose)
+#define Game_FileSize sub_828D3378       // v4 828B4C68: name -> size in bytes
 
 namespace mgr::game {
 
