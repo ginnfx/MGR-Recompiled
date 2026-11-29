@@ -3,9 +3,10 @@
 #include "mgr_mods_report.h"
 
 #include <algorithm>
-#include <fstream>
-#include <set>
 #include <cctype>
+#include <fstream>
+#include <map>
+#include <set>
 
 namespace mgr_mods {
 namespace {
@@ -99,15 +100,16 @@ std::vector<std::string> ReportProblems(const std::filesystem::path& mod_dir) {
   return {};
 }
 
-size_t CountGameFiles(const std::filesystem::path& mod_dir) {
-  size_t count = 0;
+std::vector<std::string> GameFiles(const std::filesystem::path& mod_dir) {
+  std::vector<std::string> files;
   std::error_code ec;
   for (auto it = std::filesystem::recursive_directory_iterator(mod_dir, ec);
        !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-    if (it->is_regular_file(ec) && ArchivePath(std::filesystem::relative(it->path(), mod_dir, ec)))
-      ++count;
+    if (!it->is_regular_file(ec)) continue;
+    if (auto path = ArchivePath(std::filesystem::relative(it->path(), mod_dir, ec)))
+      files.push_back(std::move(*path));
   }
-  return count;
+  return files;
 }
 
 }  // namespace
@@ -141,19 +143,50 @@ bool WriteDisabledFile(const std::filesystem::path& mods_root, std::string_view 
 }
 
 std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::string_view disabled_list) {
-  std::vector<ModSummary> mods;
+  // Each mod keeps its file list through the sort: folders are not listed in
+  // name order, so two parallel vectors would pair files with the wrong mod.
+  struct Found {
+    ModSummary mod;
+    std::vector<std::string> files;
+  };
+  std::vector<Found> found;
   std::error_code ec;
   for (const auto& entry : std::filesystem::directory_iterator(mods_root, ec)) {
     const std::string name = entry.path().filename().string();
     if (name.empty() || name.front() == '.' || !entry.is_directory(ec)) continue;
-    ModSummary mod;
-    mod.name = name;
-    mod.enabled = !IsDisabled(disabled_list, name);
-    mod.files = CountGameFiles(entry.path());
-    mod.problems = ReportProblems(entry.path());
-    mods.push_back(std::move(mod));
+    Found item;
+    item.mod.name = name;
+    item.mod.enabled = !IsDisabled(disabled_list, name);
+    item.files = GameFiles(entry.path());
+    item.mod.files = item.files.size();
+    item.mod.problems = ReportProblems(entry.path());
+    found.push_back(std::move(item));
   }
-  std::sort(mods.begin(), mods.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+  std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.mod.name < b.mod.name; });
+  std::vector<ModSummary> mods;
+  std::vector<std::vector<std::string>> files;
+  for (auto& item : found) {
+    mods.push_back(std::move(item.mod));
+    files.push_back(std::move(item.files));
+  }
+  // A path two enabled mods both replace is a conflict; the later mod in name
+  // order wins at load, which is what the help line says.
+  std::map<std::string, std::vector<std::string>> owners;
+  for (size_t i = 0; i < mods.size(); ++i)
+    if (mods[i].enabled)
+      for (const auto& path : files[i]) owners[path].push_back(mods[i].name);
+  for (size_t i = 0; i < mods.size(); ++i) {
+    if (!mods[i].enabled) continue;
+    std::set<std::string> seen;
+    for (const auto& path : files[i]) {
+      const auto& who = owners[path];
+      if (who.size() < 2 || !seen.insert(path).second) continue;
+      std::string others;
+      for (const auto& name : who)
+        if (name != mods[i].name) others += (others.empty() ? "" : ", ") + name;
+      mods[i].conflicts.push_back(path + " with " + others);
+    }
+  }
   return mods;
 }
 

@@ -3,6 +3,8 @@
 // No host UI rendering or host input polling is used by this menu.
 #include "mgr_native_options.h"
 #include "mgr_game_addresses.h"
+#include "mgr_mods.h"
+#include "mgr_mods_paths.h"
 #include "mgr_options_dump.h"
 #include "mgr_options_pictures.h"
 #include "mgr_options_guest.h"
@@ -96,11 +98,12 @@ constexpr float kHelpTallShift = 26.0f;
 // OptionGroup node ids for the two System slider bars (built by 82C44810).
 // Audio has three sliders, so up to 30 segments (the group struct ends at +268).
 constexpr uint32_t kSliderSegmentIds = 136, kSliderSegments = 30;
-enum class Page { Categories, Retail, Video, Misc, Cheats };
+enum class Page { Categories, Retail, Video, Misc, Cheats, Mods };
 // The first three categories are the retail System/Display/Audio groups.
-constexpr const char* kCategories[] = {"SYSTEM", "DISPLAY", "AUDIO", "VIDEO", "MISC", "CHEATS"};
+constexpr const char* kCategories[] = {"SYSTEM", "DISPLAY", "AUDIO", "VIDEO", "MISC", "CHEATS",
+                                       "MODS"};
 constexpr int kFirstCustomCategory = 3;
-constexpr Page kCustomPages[] = {Page::Video, Page::Misc, Page::Cheats};
+constexpr Page kCustomPages[] = {Page::Video, Page::Misc, Page::Cheats, Page::Mods};
 // Row slots per page, stacked in the retail list's three groups. System has 6;
 // Display and Audio each have 5 text slots, of which retail uses 3. Longer pages
 // scroll through them.
@@ -220,11 +223,58 @@ void Highlight(PPCContext& ctx, uint8_t* base, int slot, bool selected) {
   const int group = SlotGroup(slot);
   Call(ctx, base, Game_OptionGroupSelectRow, menu.object + kGroupOffsets[group], uint32_t(kRetailFirstRow[group] + SlotLocal(slot)), selected);
 }
+struct ModsPageState {
+  std::vector<mgr_mods::ModSummary> mods;
+  std::vector<std::string> keys, labels, helps;
+  std::vector<Option> rows;
+  bool loaded = false;
+};
+ModsPageState& ModsPage() {
+  static ModsPageState page;
+  return page;
+}
+std::string ModHelp(const mgr_mods::ModSummary& mod) {
+  std::string help;
+  for (const auto& conflict : mod.conflicts) help += "CONFLICT " + conflict + ". ";
+  for (size_t i = 0; i < mod.problems.size() && i < 3; ++i) help += mod.problems[i] + ". ";
+  if (mod.problems.size() > 3) help += "and " + std::to_string(mod.problems.size() - 3) + " more. ";
+  help += mod.enabled ? "Applies on restart." : "Off.";
+  return help;
+}
+void RefreshMods() {
+  auto& page = ModsPage();
+  page.mods.clear(); page.keys.clear(); page.labels.clear(); page.helps.clear(); page.rows.clear();
+  const auto root = MgrModsRoot();
+  if (!root.empty()) {
+    std::string disabled = mgr_mods::ReadDisabledFile(root);
+    const std::string config = rex::cvar::GetFlagByName("mgr_mods_disabled");
+    if (!config.empty()) disabled += (disabled.empty() ? "" : ",") + config;
+    page.mods = mgr_mods::ListMods(root, disabled);
+  }
+  for (const auto& mod : page.mods) {
+    page.keys.push_back("mod:" + mod.name);
+    page.labels.push_back(mod.name);
+    page.helps.push_back(ModHelp(mod));
+  }
+  if (page.mods.empty()) {
+    page.keys.emplace_back();
+    page.labels.push_back("NO MODS");
+    page.helps.push_back(root.empty() ? "No mods folder is set."
+                                      : "Put mod folders under " + root.string() + ".");
+  }
+  for (size_t i = 0; i < page.labels.size(); ++i)
+    page.rows.push_back(Option{page.keys[i].c_str(), page.labels[i].c_str(),
+                               page.helps[i].c_str(), {}});
+  page.loaded = true;
+}
 std::span<const Option> Options() {
   switch (menu.page) {
     case Page::Video: return mgr_options_rows::VideoRows();
     case Page::Misc: return mgr_options_rows::MiscRows();
     case Page::Cheats: return mgr_options_rows::CheatRows();
+    case Page::Mods:
+      if (!ModsPage().loaded) RefreshMods();
+      return ModsPage().rows;
     default: return {};
   }
 }
@@ -233,6 +283,7 @@ const char* PageTitle() {
     case Page::Video: return "VIDEO";
     case Page::Misc: return "MISC";
     case Page::Cheats: return "CHEATS";
+    case Page::Mods: return "MODS";
     default: return "OPTIONS";
   }
 }
@@ -268,6 +319,15 @@ bool IsChoice(const std::string& value, const char* choice) {
   return value_end != value.c_str() && *value_end == '\0' && choice_end != choice && *choice_end == '\0' && a == b;
 }
 std::string Value(const Option& option) {
+  if (menu.page == Page::Mods) {
+    const std::string_view key(option.key);
+    if (key.starts_with("mod:")) {
+      const std::string_view name = key.substr(4);
+      for (const auto& mod : ModsPage().mods)
+        if (mod.name == name) return mod.enabled ? "ON" : "OFF";
+    }
+    return {};
+  }
   const auto value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
   for (const Choice& c : option.choices) if (IsChoice(value, c.value)) return c.label;
   return value;
@@ -281,6 +341,10 @@ constexpr mgr_pictures::Region kPictureRegion{0, 0, mgr_pictures::kRegionWidth, 
 // text is right aligned to x=1183, so the box moves right to centre in the free area.
 constexpr float kPictureShiftX = 50.0f;
 void UpdatePicture(uint8_t* base) {
+  if (menu.page == Page::Mods) {
+    Visible(base, menu.object, kPictureNode, false);
+    return;
+  }
   const bool wanted = menu.page != Page::Categories && menu.row < int(Options().size());
   if (!wanted) { Visible(base, menu.object, kPictureNode, false); return; }
   if (!menu.picture.Attached()) {
@@ -426,6 +490,7 @@ void PlacePicture(uint8_t* base) {
   W32(base, node + kNodeX, std::bit_cast<uint32_t>(std::bit_cast<float>(retail) + kPictureShiftX));
 }
 void CustomPage(PPCContext& ctx, uint8_t* base, Page page, int row = 0) {
+  if (page == Page::Mods) RefreshMods();
   Restore(base);
   menu.page = page; menu.row = row; menu.scroll = 0; ScrollToRow();
   // Groups 1 and 2 only hold the slots past the first six and nine rows.
@@ -561,6 +626,20 @@ void EnterCategory(PPCContext& ctx, uint8_t* base) {
   Sound(ctx, base, kSoundSelect);
 }
 void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
+  if (menu.page == Page::Mods) {
+    auto& page = ModsPage();
+    if (menu.row >= int(page.mods.size())) return;
+    const std::string name = page.mods[menu.row].name;
+    const auto root = MgrModsRoot();
+    if (root.empty()) return;
+    const std::string next = mgr_mods::ToggleDisabled(mgr_mods::ReadDisabledFile(root), name);
+    if (mgr_mods::WriteDisabledFile(root, next)) {
+      RefreshMods();
+      Sound(ctx, base, kSoundMove);
+      menu.row = std::min(menu.row, std::max(0, int(Options().size()) - 1));
+    }
+    return;
+  }
   if (menu.row >= int(Options().size())) return;
   const auto& option = Options()[menu.row];
   const bool deferred = IsDeferred(option);

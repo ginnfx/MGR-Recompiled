@@ -85,6 +85,47 @@ void TestListMods() {
 }
 
 
+void TestConflicts() {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "mgr_mods_conflict_test";
+  fs::remove_all(root);
+  fs::create_directories(root / "a" / "pl");
+  fs::create_directories(root / "b" / "pl");
+  std::ofstream(root / "a" / "pl" / "same.dat") << "x";
+  std::ofstream(root / "b" / "pl" / "same.dat") << "x";
+  std::ofstream(root / "b" / "pl" / "own.dat") << "x";
+  const auto mods = mgr_mods::ListMods(root, "");
+  assert(mods.size() == 2);
+  assert(mods[0].name == "a" && mods[0].files == 1 && mods[0].conflicts.size() == 1);
+  assert(mods[0].conflicts[0] == "pl/same.dat with b");
+  assert(mods[1].name == "b" && mods[1].files == 2 && mods[1].conflicts.size() == 1);
+  const auto off = mgr_mods::ListMods(root, "b");
+  assert(off[0].conflicts.empty() && off[1].conflicts.empty());
+  fs::remove_all(root);
+}
+
+// Folders are not listed in name order on APFS; conflicts must follow the mod
+// they belong to after ListMods sorts by name.
+void TestConflictsFollowTheirMod() {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "mgr_mods_conflict_order_test";
+  fs::remove_all(root);
+  for (const char* mod : {"zeta", "alpha", "mid", "beta"}) fs::create_directories(root / mod / "pl");
+  std::ofstream(root / "alpha" / "pl" / "same.dat") << "x";
+  std::ofstream(root / "zeta" / "pl" / "same.dat") << "x";
+  std::ofstream(root / "beta" / "pl" / "own1.dat") << "x";
+  std::ofstream(root / "mid" / "pl" / "own2.dat") << "x";
+  const auto mods = mgr_mods::ListMods(root, "");
+  assert(mods.size() == 4);
+  assert(mods[0].name == "alpha" && mods[0].conflicts.size() == 1);
+  assert(mods[0].conflicts[0] == "pl/same.dat with zeta");
+  assert(mods[1].name == "beta" && mods[1].conflicts.empty());
+  assert(mods[2].name == "mid" && mods[2].conflicts.empty());
+  assert(mods[3].name == "zeta" && mods[3].conflicts.size() == 1);
+  assert(mods[3].conflicts[0] == "pl/same.dat with alpha");
+  fs::remove_all(root);
+}
+
 void TestReport() {
   std::string error;
   const auto report = mgr_mods::ParseModconvReport(R"({
@@ -119,6 +160,8 @@ void TestReport() {
 int main() {
   TestDisabledList();
   TestListMods();
+  TestConflicts();
+  TestConflictsFollowTheirMod();
   TestArchivePath();
   TestGuestNameKey();
   TestCheckModFile();

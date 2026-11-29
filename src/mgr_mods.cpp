@@ -157,8 +157,15 @@ const ModFile* FindGuestName(const uint8_t* base, uint32_t guest_name) {
 
 }  // namespace
 
+namespace {
+fs::path g_mods_root;
+}
+
+fs::path MgrModsRoot() { return g_mods_root; }
+
 void MgrModsSetup(rex::filesystem::VirtualFileSystem* vfs, const fs::path& game_root, const fs::path& mods_root) {
   mod_files.clear();
+  g_mods_root = mods_root;
   std::error_code ec;
   if (!REXCVAR_GET(mgr_mods_enabled) || !vfs || mods_root.empty() || !fs::is_directory(mods_root, ec)) return;
   std::vector<fs::path> mods;
