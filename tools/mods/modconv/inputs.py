@@ -35,6 +35,48 @@ class ModInput:
     files: dict   # {archive path: host path}
 
 
+def _is_container(path):
+    """True when the file starts like an archive or pack, whatever its size or name."""
+    head = _read_head(path)
+    if head.startswith(ZIP_MAGIC) or any(head.startswith(magic) for magic in OTHER_ARCHIVES):
+        return True
+    if head.startswith(TPF_MAGIC) and path.lower().endswith(".tpf"):
+        return True
+    return dat.is_dat(head + b"\0" * dat.HEADER_SIZE)
+
+
+def is_save(path):
+    """A PC MGR.sav: named like one or exactly its size, and not an archive that happens to match."""
+    if os.path.isdir(path):
+        return False
+    named = os.path.basename(path).lower() == PC_SAVE_NAME
+    return (named or os.path.getsize(path) == PC_SAVE_SIZE) and not _is_container(path)
+
+
+def _is_save_bundle(names):
+    """A ZIP holds a save bundle when it has one save and only readme documents beside it."""
+    names = [n for n in names if not n.endswith("/") and
+             os.path.basename(n).lower() not in SKIP_NAMES and not os.path.basename(n).startswith(".")]
+    saves = [n for n in names if os.path.basename(n).lower() == PC_SAVE_NAME]
+    documents = {".txt", ".md", ".nfo"}
+    return len(saves) == 1 and all(
+        n == saves[0] or os.path.splitext(n)[1].lower() in documents for n in names)
+
+
+def save_member_in_zip(path):
+    """Path of the save inside a save-only ZIP, or None when the file is not one."""
+    if not path.lower().endswith(".zip") or not os.path.isfile(path):
+        return None
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (zipfile.BadZipFile, OSError):
+        return None
+    if not _is_save_bundle(names):
+        return None
+    return next(n for n in names if os.path.basename(n).lower() == PC_SAVE_NAME)
+
+
 def _read_head(path):
     with open(path, "rb") as f:
         return f.read(HEAD_SIZE)
@@ -93,9 +135,8 @@ def open_input(path, sources):
     """Yield the ModInput for path; temporary files (unpacked ZIPs) live until the block ends."""
     if not os.path.exists(path):
         raise InputError(f"{path} does not exist")
-    top = sources.top_folders()
     if os.path.isdir(path):
-        yield ModInput(MOD_FOLDER, _stem(path), folder_files(path, top))
+        yield ModInput(MOD_FOLDER, _stem(path), folder_files(path, sources.top_folders()))
         return
     head = _read_head(path)
     base = os.path.basename(path)
@@ -103,14 +144,18 @@ def open_input(path, sources):
         if head.startswith(magic):
             raise InputError(f"{base}: {kind} archives are not read here; unpack it and pass the folder")
     if head.startswith(ZIP_MAGIC):
+        member = save_member_in_zip(path)
         with tempfile.TemporaryDirectory(prefix="modconv-") as tmp:
             _unpack_zip(path, tmp)
-            yield ModInput(ZIP, _stem(path), folder_files(tmp, top))
+            if member is not None:
+                yield ModInput(SAVE, _stem(path), {member: os.path.join(tmp, *member.split("/"))})
+                return
+            yield ModInput(ZIP, _stem(path), folder_files(tmp, sources.top_folders()))
         return
     if head.startswith(TPF_MAGIC) and base.lower().endswith(".tpf"):
         yield ModInput(TEXMOD, _stem(path), {base: path})
         return
-    if base.lower() == PC_SAVE_NAME or os.path.getsize(path) == PC_SAVE_SIZE:
+    if is_save(path):
         yield ModInput(SAVE, _stem(path), {base: path})
         return
     if dat.is_dat(head + b"\0" * dat.HEADER_SIZE):

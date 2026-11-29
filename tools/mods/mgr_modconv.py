@@ -4,8 +4,10 @@
 usage: mgr_modconv.py <input> [out_dir] [--game-media DIR] [--pc-game DIR] [--json]
 
 input         a mod folder, a .zip, a single .dat/.dtt, a TexMod .tpf or a PC save
-out_dir       where the converted mod goes (default: the app's mods folder / input name)
---game-media  folder with the 360 data000.cpk/data001.cpk (default: the installed game)
+out_dir       where the converted mod or save import tree goes (default: the app's mods folder /
+              input name for mods, MGR-360 beside a PC save)
+--game-media  folder with the 360 data000.cpk/data001.cpk (default: the installed game; not needed
+              for save conversion)
 --pc-game     PC GameData folder (default: the Steam install, when present). Used to tell which
               files a mod changed; unchanged files reuse the 360 originals
 --json        print the report as JSON instead of text
