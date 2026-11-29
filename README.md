@@ -25,9 +25,11 @@ Turn mods on or off with **Mods…** in the app menu
 Convert PC mods first (needs Python 3 and numpy)
 
 ```sh
-python3 tools/mods/mgr_modconv.py "<PC mod folder>" ~/Library/Application\ Support/MGR-Recompiled/mods/<name>
+python3 tools/mods/mgr_modconv.py "<PC mod folder or .zip>"
 ```
 
+Takes a mod folder, a `.zip` or a single `.dat`/`.dtt`
+Writes the converted mod into the mods folder, with `modconv-report.json`
 Converts archives, textures, models, animations and SOP files
 Not yet: physics (HKX), audio, movies, `.asi`/`.dll` mods
 

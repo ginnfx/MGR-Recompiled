@@ -23,6 +23,7 @@
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
 #include "mgr_mods_paths.h"
+#include "mgr_mods_report.h"
 #include "mgr_title_update.h"
 #include "mgr_setup_ui.h"
 
@@ -418,7 +419,7 @@ void SetupWizard::ModsContent(ui::Panel& p) {
       problems += mod.name + ": " + Shorten(mod.problems[i], 90) + "\n";
     if (mod.problems.size() > kProblemsShown)
       problems += mod.name + ": and " + std::to_string(mod.problems.size() - kProblemsShown) + " more (see " +
-                  mgr_mods::kModconvProblemsFile + ")\n";
+                  mgr_mods::kModconvReportFile + ")\n";
   }
   if (!rows.empty()) p.Checks(rows);
   if (!problems.empty()) p.Alert(problems);

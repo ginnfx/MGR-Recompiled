@@ -173,7 +173,7 @@ target_compile_definitions(mgr PRIVATE MGR_BUILD_ID="${MGR_GIT_REV}")
 enable_language(OBJCXX)
 target_sources(mgr PRIVATE src/mgr_game_install.cpp src/mgr_disc_source.cpp src/mgr_dlc.cpp
     src/mgr_dlc_package.cpp src/mgr_title_update.cpp src/mgr_setup_ui.cpp src/mgr_setup_wizard.cpp
-    src/mgr_mods.cpp src/mgr_mods_paths.cpp
+    src/mgr_mods.cpp src/mgr_mods_paths.cpp src/mgr_mods_report.cpp
     src/mgr_setup_mac.mm)
 set_source_files_properties(src/mgr_setup_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 target_link_libraries(mgr PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers"
@@ -328,8 +328,10 @@ endif()
 
 # `ninja -C build mgr_tests && ctest --test-dir build` runs every host-only check.
 enable_testing()
-add_executable(mgr_mods_checks EXCLUDE_FROM_ALL tests/mods_test.cpp src/mgr_mods_paths.cpp)
+add_executable(mgr_mods_checks EXCLUDE_FROM_ALL tests/mods_test.cpp src/mgr_mods_paths.cpp
+               src/mgr_mods_report.cpp)
 target_include_directories(mgr_mods_checks PRIVATE src)
+target_compile_options(mgr_mods_checks PRIVATE -UNDEBUG)
 
 # -DMGR_SANITIZE=ON builds the tests of the parsers and codecs with
 # AddressSanitizer and UndefinedBehaviorSanitizer.

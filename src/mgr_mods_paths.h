@@ -47,9 +47,8 @@ struct ModSummary {
   std::string name;
   bool enabled = true;
   size_t files = 0;                   // game files the mod replaces
-  std::vector<std::string> problems;  // from tools/mods/mgr_modconv.py (modconv-problems.txt)
+  std::vector<std::string> problems;  // from the converter report (mgr_mods_report.h)
 };
-inline constexpr const char* kModconvProblemsFile = "modconv-problems.txt";
 // Mod folders in name order (the load order); hidden folders such as .merged are skipped.
 [[nodiscard]] std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root,
                                                std::string_view disabled_list);

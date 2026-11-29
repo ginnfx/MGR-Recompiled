@@ -9,6 +9,7 @@ import struct
 from dataclasses import dataclass
 
 from . import xenos
+from ..registry import CONVERT, ConvertError, Format, PairFormat, VerifyError
 
 WTA_MAGIC = 0x00425457  # bytes "WTB\0" read as a little-endian u32
 TABLE_ALIGN = 32
@@ -29,7 +30,7 @@ DDS_A8R8G8B8_MASKS = (32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)
 DDS_FOURCC = {b"DXT1": xenos.DXT1, b"DXT3": xenos.DXT3, b"DXT5": xenos.DXT5}
 
 
-class TextureError(ValueError):
+class TextureError(ConvertError):
     """A texture that cannot be converted; the message says which and why."""
 
 
@@ -164,3 +165,37 @@ def convert_wtb(pc_wtb, name):
     out[:len(header)] = header
     _place_chunks(out, chunks)
     return bytes(out)
+
+
+def _check_textures(pc_table, pc_source, x_table, x_source, name):
+    """Every 360 texture must de-tile to the blocks of its PC DDS."""
+    for i, (off, size) in enumerate(zip(pc_table.offsets, pc_table.sizes)):
+        dds = parse_dds(pc_source[off:off + size], f"{name} texture {i}")
+        layout = xenos.texture_layout(dds.width, dds.height, dds.fmt, dds.max_level)
+        x_off = x_table.offsets[i]
+        levels = xenos.detile_texture(x_source[x_off:x_off + layout.total_size], layout)
+        if tuple(levels) != dds.levels:
+            raise VerifyError(f"{name} texture {i}: the 360 texture does not de-tile to the PC texture")
+
+
+def _convert_wtb(piece):
+    return convert_wtb(piece.data, piece.name)
+
+
+def _verify_wtb(piece, out):
+    _check_textures(parse_wta(piece.data, "<"), piece.data, parse_wta(out, ">"), out, piece.name)
+
+
+def _convert_pair(wta, wtp):
+    return convert_textures(wta.data, wtp.data, wta.name.rsplit(".", 1)[0])
+
+
+def _verify_pair(wta, wtp, wta_out, wtp_out):
+    _check_textures(parse_wta(wta.data, "<"), wtp.data, parse_wta(wta_out, ">"), wtp_out, wta.name)
+
+
+FORMATS = (
+    Format("wtb", ("wtb",), CONVERT, "texture_format", convert=_convert_wtb, verify=_verify_wtb),
+    PairFormat("textures", ("wta", "wtp"), ((".dat", ".dtt"), (".dtt",)), "texture_format",
+               _convert_pair, _verify_pair, align=4096),
+)

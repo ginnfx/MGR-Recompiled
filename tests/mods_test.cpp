@@ -1,4 +1,5 @@
 #include "mgr_mods_paths.h"
+#include "mgr_mods_report.h"
 
 #include <filesystem>
 #include <fstream>
@@ -68,7 +69,9 @@ void TestListMods() {
   fs::create_directories(root / "a_mod" / "GameData" / "pl");
   fs::create_directories(root / ".merged");
   std::ofstream(root / "b_mod" / "ui" / "ui_title_us.dtt") << "x";
-  std::ofstream(root / "b_mod" / mgr_mods::kModconvProblemsFile) << "pl0010_col.hkx changed: not supported\n";
+  std::ofstream(root / "b_mod" / mgr_mods::kModconvReportFile)
+      << R"({"version": 2, "items": [{"path": "pl/pl0010.dat", "status": "partial", "children": [)"
+         R"({"path": "pl0010_col.hkx", "status": "failed", "reason": "pl0010_col.hkx changed: not supported"}]}]})";
   std::ofstream(root / "a_mod" / "GameData" / "pl" / "pl1010.dat") << "x";
   std::ofstream(root / "a_mod" / "readme.txt") << "x";
   const auto mods = mgr_mods::ListMods(root, "b_mod");
@@ -81,6 +84,36 @@ void TestListMods() {
   fs::remove_all(root);
 }
 
+
+void TestReport() {
+  std::string error;
+  const auto report = mgr_mods::ParseModconvReport(R"({
+    "version": 2, "input": {"path": "mod", "kind": "zip"}, "pc_vanilla": true,
+    "counts": {"converted": 2, "reused": 1, "skipped": 0, "failed": 1, "partial": 1},
+    "items": [
+      {"path": "pl/a.dat", "status": "partial", "format": "dat", "children": [
+        {"path": "a.hkx", "status": "failed", "kind": "havok_physics", "reason": "a.hkx changed: no \"Havok\" é"},
+        {"path": "a.wmb", "status": "converted"}]},
+      {"path": "x.zzz", "status": "failed", "reason": "x.zzz: unknown"},
+      {"path": "y.dat", "status": "failed"},
+      {"path": "ui/b.dtt", "status": "converted"}]})",
+                                                   &error);
+  assert(report && error.empty());
+  assert(report->input_kind == "zip");
+  assert(report->converted == 2 && report->reused == 1 && report->failed == 1 && report->partial == 1);
+  assert(report->problems.size() == 3);
+  assert(report->problems[0] == "a.hkx changed: no \"Havok\" \xc3\xa9");
+  assert(report->problems[1] == "x.zzz: unknown");
+  assert(report->problems[2] == "y.dat: failed");
+
+  assert(!mgr_mods::ParseModconvReport(R"({"version": 1, "items": []})", &error));
+  assert(error.find("version") != std::string::npos);
+  assert(!mgr_mods::ParseModconvReport(R"({"version": 2, "items": [)", &error));
+  assert(!mgr_mods::ParseModconvReport("[1] x", &error));
+  assert(!mgr_mods::ParseModconvReport(std::string(100, '['), &error));  // nesting limit
+  assert(!mgr_mods::ReadModconvReport("/nonexistent/modconv-report.json"));
+}
+
 }  // namespace
 
 int main() {
@@ -89,6 +122,7 @@ int main() {
   TestArchivePath();
   TestGuestNameKey();
   TestCheckModFile();
+  TestReport();
   std::cout << "mods: all checks passed\n";
   return 0;
 }

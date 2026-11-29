@@ -13,7 +13,8 @@ import struct
 
 import numpy as np
 
-from .schemas import SchemaError, Swapper
+from ..registry import CONVERT, Format, VerifyError
+from .swapper import SchemaError, Swapper
 
 MAGIC = b"WMB4"
 HEADER_TABLE = 0x28
@@ -344,3 +345,43 @@ def _assemble(swapped, parse, new_index, new_ranges):
         struct.pack_into(">I", out, batch_table + BATCH_SIZE * i + 16, count)  # index count
     struct.pack_into(">I", out, 4, XBOX_WORD_04)
     return out, moved
+
+
+def _batch_triangles(data, parse, endian, strip):
+    """Triangles of every batch, each rotated to start at its smallest index, sorted per batch."""
+    h = parse.h
+    out = []
+    for i in range(h[H_BATCH_COUNT]):
+        vh, _, start, _, count = struct.unpack_from(endian + "5I", data, h[H_BATCHES] + BATCH_SIZE * i)
+        at = parse.vertex_headers[vh]["index_offset"] + 2 * start
+        indices = struct.unpack_from(f"{endian}{count}H", data, at)
+        if strip:
+            tris = strip_to_triangles(indices)
+        else:
+            tris = [t for t in (tuple(indices[j:j + 3]) for j in range(0, count - 2, 3)) if len(set(t)) == 3]
+        out.append(sorted(min(t[k:] + t[:k] for k in range(3)) for t in tris))
+    return out
+
+
+def verify_pc_to_360(pc, out):
+    """The 360 strips must draw exactly the PC triangles, batch by batch."""
+    source, result = _Parse(pc, "<").run(), _Parse(out, ">").run()
+    if len(source.vertex_headers) != len(result.vertex_headers):
+        raise VerifyError("the converted model has a different number of vertex buffers")
+    if _batch_triangles(pc, source, "<", False) != _batch_triangles(out, result, ">", True):
+        raise VerifyError("the converted model's strips do not draw the PC triangles")
+
+
+def _convert(piece):
+    vanilla = (piece.pc_original, piece.x360_original) if piece.pc_original and piece.x360_original else None
+    return pc_to_360(piece.data, vanilla)
+
+
+def _verify(piece, out):
+    try:
+        verify_pc_to_360(piece.data, out)
+    except VerifyError as err:
+        raise VerifyError(f"{piece.name}: {err}") from err
+
+
+FORMATS = (Format("wmb", ("wmb",), CONVERT, "model_layout", convert=_convert, verify=_verify, align=4096),)
