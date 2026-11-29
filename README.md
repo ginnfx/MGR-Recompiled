@@ -1,7 +1,7 @@
 Metal Gear Rising: Revengeance recompiled from the Xbox 360 version using [ReXGlue](https://github.com/rexglue/rexglue-sdk)
 WIP, don't expect good performance. No Win11 build planned since that one works fine on steam
 
-No game files included. You need your own copy of the Xbox 360 game
+No game files included, You need your own copy of the Xbox 360 game
 
 ## Play
 
@@ -18,7 +18,7 @@ App data: `~/Library/Application Support/MGR-Recompiled/`
 
 ## Mods
 
-One folder per mod in `~/Library/Application Support/MGR-Recompiled/mods/`
+1 folder per mod in `~/Library/Application Support/MGR-Recompiled/mods/`
 Same paths as inside the game archives (`pl/pl1010.dat`, `ui/ui_title_us.dtt`)
 Turn mods on or off with **Mods…** in the app menu
 
@@ -28,10 +28,11 @@ Convert PC mods first (needs Python 3 and numpy)
 python3 tools/mods/mgr_modconv.py "<PC mod folder or .zip>"
 ```
 
-Takes a mod folder, a `.zip` or a single `.dat`/`.dtt`
-Writes the converted mod into the mods folder, with `modconv-report.json`
+uses a mod folder, a `.zip` or a single `.dat`/`.dtt`
+writes the converted mod into the mods folder, with `modconv-report.json`
 Converts archives, textures, models, animations and SOP files
 Not yet: physics (HKX), audio, movies, `.asi`/`.dll` mods
+Highly beta, do NOT expect this to work all the time
 
 ## Build from source
 
