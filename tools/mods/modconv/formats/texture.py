@@ -27,6 +27,8 @@ DEFAULT_SWIZZLE_WORD = 0xD10
 DDS_HEADER_SIZE = 128
 # bit count and R, G, B, A masks of an uncompressed 32-bit BGRA DDS
 DDS_A8R8G8B8_MASKS = (32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)
+# TexMod packs often store the same layout with no alpha channel declared.
+DDS_BGRA_NO_ALPHA_MASKS = (32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0x00000000)
 DDS_FOURCC = {b"DXT1": xenos.DXT1, b"DXT3": xenos.DXT3, b"DXT5": xenos.DXT5}
 
 
@@ -90,7 +92,8 @@ def parse_dds(data, name):
     mip_count = max(struct.unpack("<I", data[28:32])[0], 1)
     fourcc = data[84:88]
     fmt = DDS_FOURCC.get(fourcc)
-    if fmt is None and struct.unpack("<5I", data[88:108]) == DDS_A8R8G8B8_MASKS:
+    if fmt is None and struct.unpack("<5I", data[88:108]) in (
+            DDS_A8R8G8B8_MASKS, DDS_BGRA_NO_ALPHA_MASKS):
         fmt = xenos.A8R8G8B8
     if fmt is None:
         kind = fourcc.decode("ascii", "replace") if any(fourcc) else "uncompressed"

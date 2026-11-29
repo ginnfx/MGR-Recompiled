@@ -10,7 +10,8 @@ DEFAULT_MODS = os.path.join(DATA_ROOT, "mods")
 DEFAULT_PC = os.path.expanduser("~/Library/Application Support/Steam/steamapps/common/"
                                 "METAL GEAR RISING REVENGEANCE/GameData")
 CPK_NAMES = ("data000.cpk", "data001.cpk")
-PC_CPK_NAMES = CPK_NAMES + ("data002.cpk", "data003.cpk", "data004.cpk", "data005.cpk", "data006.cpk")
+PC_CPK_NAMES = CPK_NAMES + ("data002.cpk", "data003.cpk", "data004.cpk", "data005.cpk", "data006.cpk",
+                             "data104.cpk", "data105.cpk", "data106.cpk", "data107.cpk", "data108.cpk")
 
 
 class SourceError(RuntimeError):
