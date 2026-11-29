@@ -13,9 +13,7 @@ bool MgrSetupRequested();
 // True once after "Add DLC or Title Update…" restarted the app (the request is
 // consumed, so a build switch afterwards starts the game normally).
 bool MgrAddContentRequested();
-// True once after "Mods…" restarted the app into the Mods page (consumed like the above).
-bool MgrModsRequested();
-// Adds "Add DLC or Title Update…" and "Mods…" to the application menu (packaged app).
+// Adds "Add DLC or Title Update…" and "Reveal Mods Folder" to the application menu (packaged app).
 void MgrAddContentMenuItem();
 // Shows a folder in Finder, creating it first when missing.
 void MgrRevealFolder(const std::filesystem::path& folder);
@@ -25,7 +23,6 @@ enum class MgrSetupReason {
   kDamaged,    // files missing, damaged or from another manifest
   kRequested,  // Option held over a good install; the player may skip
   kAddContent, // "Add DLC or Title Update…": DLC and title update only, game kept
-  kMods,       // "Mods…": turn mods on or off and see what could not be converted
 };
 
 // macOS file pickers (modal, UI thread). The game copy is an .iso or, with

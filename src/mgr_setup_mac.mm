@@ -5,6 +5,7 @@
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include <rex/cvar.h>
 #include <rex/logging.h>
 
 #include <crt_externs.h>
@@ -19,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "mgr_bundle_paths.h"
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
 
@@ -34,10 +36,9 @@
 }
 @end
 
-// "Add DLC or Title Update…" and "Mods…": restart this executable into a setup
-// page. MgrAddContentRequested() / MgrModsRequested() consume the request on the next start.
+// "Add DLC or Title Update…": restart this executable into the content page.
+// MgrAddContentRequested() consumes the request on the next start.
 constexpr const char* kAddContentEnv = "MGR_SETUP_ADD_CONTENT";
-constexpr const char* kModsEnv = "MGR_SETUP_MODS";
 
 static bool ConfirmRestart(NSString* title) {
   NSAlert* alert = [[NSAlert alloc] init];
@@ -76,15 +77,25 @@ static bool ConsumeRequest(const char* env_name) {
 
 @interface MgrAddContentTarget : NSObject
 - (void)addContent:(id)sender;
-- (void)manageMods:(id)sender;
+- (void)revealMods:(id)sender;
 @end
 
 @implementation MgrAddContentTarget
 - (void)addContent:(id)sender {
   if (ConfirmRestart(@"Add DLC or a title update?")) RestartWithRequest(kAddContentEnv);
 }
-- (void)manageMods:(id)sender {
-  if (ConfirmRestart(@"Manage mods?")) RestartWithRequest(kModsEnv);
+- (void)revealMods:(id)sender {
+  std::string configured = rex::cvar::GetFlagByName("mgr_mods_root");
+  std::filesystem::path folder;
+  if (!configured.empty()) {
+    folder = configured;
+  } else {
+    const char* root = std::getenv("MGR_SETUP_DATA_ROOT");
+    const std::filesystem::path data =
+        root && *root ? std::filesystem::path(root) : mgr_bundle::DataRoot(mgr_bundle::HomeDir());
+    folder = data / "mods";
+  }
+  MgrRevealFolder(folder);
 }
 @end
 
@@ -307,8 +318,6 @@ bool MgrSetupRequested() { return ([NSEvent modifierFlags] & NSEventModifierFlag
 
 bool MgrAddContentRequested() { return ConsumeRequest(kAddContentEnv); }
 
-bool MgrModsRequested() { return ConsumeRequest(kModsEnv); }
-
 void MgrRevealFolder(const fs::path& folder) {
   std::error_code ec;
   fs::create_directories(folder, ec);
@@ -321,7 +330,7 @@ void MgrAddContentMenuItem() {
   static MgrAddContentTarget* target = [[MgrAddContentTarget alloc] init];  // lives for the process
   NSMenu* app_menu = NSApp.mainMenu.itemArray.firstObject.submenu;
   if (!app_menu) {
-    REXLOG_ERROR("Setup: no application menu; \"Add DLC or Title Update\" and \"Mods\" are unavailable");
+    REXLOG_ERROR("Setup: no application menu; the content and mods items are unavailable");
     return;
   }
   if ([app_menu itemWithTitle:@"Add DLC or Title Update…"]) return;  // UI set up again
@@ -329,8 +338,8 @@ void MgrAddContentMenuItem() {
                                                action:@selector(addContent:)
                                         keyEquivalent:@""];
   add.target = target;
-  NSMenuItem* mods = [[NSMenuItem alloc] initWithTitle:@"Mods…"
-                                                action:@selector(manageMods:)
+  NSMenuItem* mods = [[NSMenuItem alloc] initWithTitle:@"Reveal Mods Folder"
+                                                action:@selector(revealMods:)
                                          keyEquivalent:@""];
   mods.target = target;
   const NSInteger at = MIN(NSInteger{1}, app_menu.numberOfItems);
@@ -343,7 +352,7 @@ void MgrRunSetup(const fs::path& data_root, MgrSetupReason reason,
   auto flow = std::make_shared<SetupFlow>();
   flow->data_root = data_root;
   // The AppKit fallback has no content-only page; it offers Play or reinstall.
-  const bool page_only = reason == MgrSetupReason::kAddContent || reason == MgrSetupReason::kMods;
+  const bool page_only = reason == MgrSetupReason::kAddContent;
   flow->reason = page_only ? MgrSetupReason::kRequested : reason;
   flow->done = std::move(done);
   flow->Next(&SetupFlow::Welcome);

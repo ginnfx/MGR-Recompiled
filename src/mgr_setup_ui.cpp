@@ -39,6 +39,11 @@ ImFont* AddFont(ImFontAtlas* atlas, const char* file, float size,
   if (!fs::exists(path)) return nullptr;
   ImFontConfig cfg;
   cfg.RasterizerDensity = 2.0f;  // sharp on Retina; layout stays in points
+  // One atlas sample per glyph pixel: oversampling plus the design-unit scale
+  // is what made the old screens look thin and soft.
+  cfg.OversampleH = 1;
+  cfg.OversampleV = 1;
+  cfg.PixelSnapH = true;
   cfg.GlyphRanges = glyphs;
   return atlas->AddFontFromFileTTF(path.c_str(), size, &cfg);
 }
@@ -126,11 +131,13 @@ fs::path AssetDir() {
 }
 
 void LoadFonts(ImFontAtlas* atlas) {
-  g_fonts.big = AddFont(atlas, "JosefinSans.ttf", 84.0f, kPercentGlyphs);
-  g_fonts.heading = AddFont(atlas, "JosefinSans.ttf", 40.0f);
-  g_fonts.mark = AddFont(atlas, "JosefinSans.ttf", 22.0f);
-  g_fonts.body = AddFont(atlas, "IBMPlexSansCondensed-Regular.ttf", 17.0f);
-  g_fonts.option = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 17.0f);
+  // One family (a medium weight for labels and headings) reads better at this
+  // size than the thin display face the prototype used.
+  g_fonts.big = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 76.0f, kPercentGlyphs);
+  g_fonts.heading = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 34.0f);
+  g_fonts.mark = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 18.0f);
+  g_fonts.body = AddFont(atlas, "IBMPlexSansCondensed-Regular.ttf", 16.0f);
+  g_fonts.option = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 16.0f);
   g_fonts.small = AddFont(atlas, "IBMPlexSansCondensed-Regular.ttf", 13.0f);
   g_fonts.mono = AddFont(atlas, "IBMPlexMono-Regular.ttf", 13.0f);
   g_fonts.mono_small = AddFont(atlas, "IBMPlexMono-Regular.ttf", 11.0f);
@@ -234,8 +241,12 @@ std::string Panel::Draw(ImDrawList* dl, ImVec2 screen, std::string_view header_t
   Begin(dl, x + kPad, 0, inner, true);
   content(*this);
   const float body_height = y_;
-  const float height = std::min(screen.y - 32.0f, header + 20 + body_height + 12 + kFooterHeight);
-  const float top = std::max(16.0f, (screen.y - height) / 2);
+  // Fixed top and a minimum height: every screen starts at the same place, and
+  // short screens get the same card size as long ones.
+  const float top = std::max(24.0f, screen.y * 0.16f);
+  const float height = std::max(340.0f,
+                                std::min(screen.y - top - 24.0f,
+                                         header + 20 + body_height + 12 + kFooterHeight));
   if (option_count_ > 0) focus = std::clamp(focus, 0, option_count_ - 1);
 
   // Panel body with two chamfered corners, frame and the red accent.
@@ -244,11 +255,11 @@ std::string Panel::Draw(ImDrawList* dl, ImVec2 screen, std::string_view header_t
                          {b.x, b.y}, {a.x + kCut, b.y}, {a.x, b.y - kCut}};
   dl->AddConvexPolyFilled(poly, 6, kPanel);
   dl->AddPolyline(poly, 6, kLine, ImDrawFlags_Closed, 1.0f);
-  dl->AddRectFilled(a, {a.x + 64, a.y + 2}, kRed);
+  dl->AddRectFilled(a, {a.x + 64, a.y + 2}, kIce);
 
   // Wordmark and page header.
   float y = top + 18;
-  SpacedText(dl, f.mark, {x + kPad, y}, kRedHot, "MGR.R.", 6.0f);
+  SpacedText(dl, f.mark, {x + kPad, y}, kIce, "MGR.R.", 6.0f);
   SpacedText(dl, f.mono_small, {x + kPad + SpacedWidth(f.mark, "MGR.R.", 6.0f) + 12, y + 8}, kAsh,
              header_text, 2.8f);
   y += 22 + 16 + 20;
@@ -268,7 +279,7 @@ std::string Panel::Draw(ImDrawList* dl, ImVec2 screen, std::string_view header_t
 }
 
 void Panel::Eyebrow(std::string_view text) {
-  if (!measure_) SpacedText(dl_, GetFonts().mono_small, {x_, y_}, kRedHot, text, 2.6f);
+  if (!measure_) SpacedText(dl_, GetFonts().mono_small, {x_, y_}, kIce, text, 2.6f);
   y_ += 22;
 }
 
@@ -357,9 +368,7 @@ void Panel::Progress(float fraction, std::string_view big, std::string_view capt
     dl_->AddRectFilled({x_, by}, {x_ + width_, by + 10}, IM_COL32(235, 232, 227, 20));
     dl_->AddRect({x_, by}, {x_ + width_, by + 10}, kLine);
     const float fill = width_ * std::clamp(fraction, 0.0f, 1.0f);
-    dl_->AddRectFilled({x_, by}, {x_ + fill, by + 10}, kRed);
-    for (float sx = x_ + 10; sx < x_ + fill; sx += 12)
-      dl_->AddRectFilled({sx, by}, {std::min(sx + 2, x_ + fill), by + 10}, kRedHot);
+    dl_->AddRectFilled({x_, by}, {x_ + fill, by + 10}, kIce);
   }
   y_ += f.big->LegacySize + 8 + 10 + 14;
 }
@@ -404,15 +413,15 @@ void Panel::Option(std::string id, std::string_view label, std::string_view hint
       *focus_ = index;
     const bool focused = *focus_ == index;
     if (focused) {
-      dl_->AddRectFilledMultiColor(a, b, WithAlpha(kRed, .32f), WithAlpha(kRed, 0),
-                                   WithAlpha(kRed, 0), WithAlpha(kRed, .32f));
-      dl_->AddRectFilled(a, {a.x + 2, b.y}, kRed);
+      dl_->AddRectFilledMultiColor(a, b, WithAlpha(kIce, .20f), WithAlpha(kIce, 0),
+                                   WithAlpha(kIce, 0), WithAlpha(kIce, .20f));
+      dl_->AddRectFilled(a, {a.x + 2, b.y}, kIce);
     }
     const float shift = focused ? 20.0f : 14.0f;
     const ImVec2 c{a.x + shift + 4, y_ + kOptionHeight / 2};
     const ImVec2 diamond[] = {{c.x, c.y - 4}, {c.x + 4, c.y}, {c.x, c.y + 4}, {c.x - 4, c.y}};
     if (focused)
-      dl_->AddConvexPolyFilled(diamond, 4, kRed);
+      dl_->AddConvexPolyFilled(diamond, 4, kIce);
     else
       dl_->AddPolyline(diamond, 4, kAsh, ImDrawFlags_Closed, 1.0f);
     std::string upper(label);
@@ -435,7 +444,7 @@ void Prompts(ImDrawList* dl, ImVec2 right_baseline, bool pad, bool with_back) {
   struct Item { std::string_view key; std::string_view label; ImU32 color; bool round; };
   std::vector<Item> items = {{pad ? "+" : "↑↓", "MOVE", kBone, false},
                              {pad ? "A" : "ENTER", "SELECT", IM_COL32(89, 194, 106, 255), pad}};
-  if (with_back) items.push_back({pad ? "B" : "ESC", "BACK", kRedHot, pad});
+  if (with_back) items.push_back({pad ? "B" : "ESC", "BACK", kAsh, pad});
   float total = 0;
   for (const auto& item : items) {
     const float kw = item.round ? 22.0f
