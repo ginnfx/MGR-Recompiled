@@ -229,6 +229,9 @@ struct ModsPageState {
   std::vector<Option> rows;
   bool loaded = false;
 };
+// The row label font draws capitals, digits and spaces only; longer names would
+// run under the value arrows ("MOUSE SENSITIVITY" is 17 characters).
+constexpr size_t kModLabelChars = 28;
 ModsPageState& ModsPage() {
   static ModsPageState page;
   return page;
@@ -253,7 +256,7 @@ void RefreshMods() {
   }
   for (const auto& mod : page.mods) {
     page.keys.push_back("mod:" + mod.name);
-    page.labels.push_back(mod.name);
+    page.labels.push_back(mgr_mods::DisplayName(mod.name, kModLabelChars));
     page.helps.push_back(ModHelp(mod));
   }
   if (page.mods.empty()) {
