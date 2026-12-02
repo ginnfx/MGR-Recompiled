@@ -17,8 +17,10 @@ VERSION="${MGR_VERSION:?set MGR_VERSION, such as 0.1.0}"
 SPARKLE="${MGR_SPARKLE_DIR:-$ROOT/tools/sdk/sparkle/2.10.1}"
 REPO_URL="https://github.com/ginnfx/MGR-Recompiled"
 NAME="MGR-Recompiled-$VERSION-macos-arm64.dmg"
+MODTOOLS="MGR-Recompiled-$VERSION-modtools.zip"  # kept out of $FEED: appcast would list it
 FEED="$ROOT/dist/feed-$VERSION"
 
+MGR_VERSION="$VERSION" "$ROOT/scripts/package-modtools.sh"
 MGR_REQUIRE_UPDATER=1 "$ROOT/scripts/package-macos.sh"
 cmake --build "$ROOT/build-release" --target mgr_tests --parallel "${MGR_BUILD_JOBS:-4}"
 ctest --test-dir "$ROOT/build-release" --output-on-failure
@@ -35,4 +37,4 @@ grep -q 'sparkle:edSignature' "$FEED/appcast.xml" ||
 echo
 echo "Ready in $FEED. After testing, create a draft release (this uploads the files):"
 echo "  gh release create v$VERSION --draft --target \"$(git -C "$ROOT" rev-parse HEAD)\" \\"
-echo "    \"$FEED/$NAME\" \"$FEED/appcast.xml\""
+echo "    \"$FEED/$NAME\" \"$FEED/appcast.xml\" \"$ROOT/dist/$MODTOOLS\""

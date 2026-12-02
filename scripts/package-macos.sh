@@ -23,6 +23,7 @@ BUILD_TU4="$ROOT/build-release-tu4"  # title update 4 executable, shipped as Mac
 DIST="$ROOT/dist"
 APP="$DIST/$APP_NAME.app"
 SPARKLE="${MGR_SPARKLE_DIR:-$ROOT/tools/sdk/sparkle/2.10.1}"
+RELEASE_URL="${MGR_RELEASE_URL:-https://github.com/ginnfx/MGR-Recompiled/releases/download}"
 FEED_URL="${MGR_FEED_URL:-https://github.com/ginnfx/MGR-Recompiled/releases/latest/download/appcast.xml}"
 KEY_FILE="$ROOT/cmake/macos/sparkle-public-key.txt"
 UPDATE_KEY="${MGR_UPDATE_PUBLIC_KEY:-}"
@@ -121,6 +122,15 @@ if [[ -n "$UPDATE_KEY" ]]; then
   plutil -insert SUFeedURL -string "$FEED_URL" "$APP/Contents/Info.plist"
   plutil -insert SUPublicEDKey -string "$UPDATE_KEY" "$APP/Contents/Info.plist"
   plutil -insert SUEnableAutomaticChecks -bool true "$APP/Contents/Info.plist"
+fi
+# The optional mod tools download (scripts/package-modtools.sh, run first by
+# release.sh). The app fetches it from the same release when a player converts a mod.
+MODTOOLS_ZIP="MGR-Recompiled-$VERSION-modtools.zip"
+if [[ -f "$DIST/$MODTOOLS_ZIP.sha256" ]]; then
+  plutil -insert MGRModToolsURL -string "$RELEASE_URL/v$VERSION/$MODTOOLS_ZIP" "$APP/Contents/Info.plist"
+  plutil -insert MGRModToolsSHA256 -string "$(cat "$DIST/$MODTOOLS_ZIP.sha256")" "$APP/Contents/Info.plist"
+else
+  echo "package-macos: warning: no $MODTOOLS_ZIP; the app ships without the mod tools download" >&2
 fi
 plutil -lint -s "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"

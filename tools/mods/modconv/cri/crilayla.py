@@ -1,4 +1,5 @@
-"""CRILAYLA decompression: C helper (built on first use) with the Python fallback from mgr_cpk."""
+"""CRILAYLA decompression: C helper (prebuilt in the mod tools download, else built on first use)
+with the Python fallback from mgr_cpk."""
 import ctypes
 import hashlib
 import os
@@ -12,7 +13,19 @@ _PREFIX_SIZE = 0x100
 _lib = None
 
 
+_BUNDLED_NAME = "crilayla.so"  # prebuilt by scripts/package-modtools.sh
+
+
+def bundled_library_path():
+    """The prebuilt helper inside the mod tools download (a frozen build), else None."""
+    bundle = getattr(sys, "_MEIPASS", None) if getattr(sys, "frozen", False) else None
+    return os.path.join(bundle, _BUNDLED_NAME) if bundle else None
+
+
 def _library_path():
+    bundled = bundled_library_path()
+    if bundled and os.path.exists(bundled):
+        return bundled
     with open(_SOURCE, "rb") as f:
         digest = hashlib.sha1(f.read()).hexdigest()[:12]
     return os.path.join(_CACHE, f"crilayla-{digest}.so")

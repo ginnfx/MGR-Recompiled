@@ -5,7 +5,8 @@ import zipfile
 
 from . import inputs
 from . import report as rp
-from .formats import REGISTRY, save
+from . import formats
+from .formats import save
 from .pipeline import Pipeline
 from .sources import DEFAULT_MODS, open_sources
 
@@ -68,14 +69,18 @@ def _run_texmod(input_path, out_dir, sources, registry, name):
     return _finish(report, out_dir, outputs)
 
 
-def run(input_path, out_dir=None, media_dir=None, pc_dir=None, registry=REGISTRY):
-    """Convert input_path into out_dir (default <mods>/<input name>). Returns (Report, out_dir)."""
+def run(input_path, out_dir=None, media_dir=None, pc_dir=None, registry=None):
+    """Convert input_path into out_dir (default <mods>/<input name>). Returns (Report, out_dir).
+
+    Saves convert before the format registry loads, so they work without numpy.
+    """
     if os.path.exists(input_path):
         if inputs.is_save(input_path):
             return _run_save(input_path, out_dir, _read(input_path))
         member = inputs.save_member_in_zip(input_path)
         if member is not None:
             return _run_save(input_path, out_dir, _read_zip_member(input_path, member))
+    registry = registry or formats.registry()
     sources = open_sources(media_dir, pc_dir)
     with inputs.open_input(input_path, sources) as mod:
         if mod.kind == inputs.SAVE:

@@ -9,6 +9,7 @@ generated/
 # Local documentation
 *.[mM][dD]
 build-tools/
+build-modtools/
 
 # downloaded/third-party tool trees (tools/analysis, tools/assets are ours)
 tools/sdk/
