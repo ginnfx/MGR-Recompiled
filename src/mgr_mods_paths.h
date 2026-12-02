@@ -51,6 +51,10 @@ struct ModSummary {
   // Game files another enabled mod also provides: "pl/pl1010.dat with b_mod".
   std::vector<std::string> conflicts;
 };
+// A folder name as the in-game Options label font can draw it: capitals, digits and single
+// spaces, at most max_chars long ("hd_shadow" -> "HD SHADOW"). "MOD" when nothing is left.
+[[nodiscard]] std::string DisplayName(std::string_view name, size_t max_chars);
+
 // Mod folders in name order (the load order); hidden folders such as .merged are skipped.
 [[nodiscard]] std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root,
                                                std::string_view disabled_list);

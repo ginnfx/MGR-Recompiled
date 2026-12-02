@@ -155,9 +155,23 @@ void TestReport() {
   assert(!mgr_mods::ReadModconvReport("/nonexistent/modconv-report.json"));
 }
 
+// The Options label font only draws capitals, digits and spaces.
+void TestDisplayName() {
+  using mgr_mods::DisplayName;
+  assert(DisplayName("zeta", 28) == "ZETA");
+  assert(DisplayName("hd_shadow", 28) == "HD SHADOW");
+  assert(DisplayName("MGRR HD-Shadow (v2)", 28) == "MGRR HD SHADOW V2");
+  assert(DisplayName("  __a__b  ", 28) == "A B");
+  assert(DisplayName("abcdefghij", 4) == "ABCD");
+  assert(DisplayName("long name here", 9) == "LONG NAME");
+  assert(DisplayName("___", 28) == "MOD");
+  assert(DisplayName("caf\xc3\xa9", 28) == "CAF");
+}
+
 }  // namespace
 
 int main() {
+  TestDisplayName();
   TestDisabledList();
   TestListMods();
   TestConflicts();

@@ -142,6 +142,25 @@ bool WriteDisabledFile(const std::filesystem::path& mods_root, std::string_view 
   return static_cast<bool>(out);
 }
 
+std::string DisplayName(std::string_view name, size_t max_chars) {
+  constexpr const char* kFallback = "MOD";
+  std::string shown;
+  bool gap = false;
+  for (const char c : name) {
+    const auto u = static_cast<unsigned char>(c);
+    const bool keep = std::isalnum(u) && u < 0x80;  // UTF-8 bytes have no glyph either
+    if (!keep) {
+      gap = !shown.empty();
+      continue;
+    }
+    if (gap && shown.size() + 1 < max_chars) shown += ' ';
+    gap = false;
+    if (shown.size() >= max_chars) break;
+    shown += static_cast<char>(std::toupper(u));
+  }
+  return shown.empty() ? kFallback : shown;
+}
+
 std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::string_view disabled_list) {
   // Each mod keeps its file list through the sort: folders are not listed in
   // name order, so two parallel vectors would pair files with the wrong mod.
