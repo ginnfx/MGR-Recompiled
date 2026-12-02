@@ -236,14 +236,10 @@ ModsPageState& ModsPage() {
   static ModsPageState page;
   return page;
 }
-std::string ModHelp(const mgr_mods::ModSummary& mod) {
-  std::string help;
-  for (const auto& conflict : mod.conflicts) help += "CONFLICT " + conflict + ". ";
-  for (size_t i = 0; i < mod.problems.size() && i < 3; ++i) help += mod.problems[i] + ". ";
-  if (mod.problems.size() > 3) help += "and " + std::to_string(mod.problems.size() - 3) + " more. ";
-  help += mod.enabled ? "Applies on restart." : "Off.";
-  return help;
-}
+// The help draws 4 lines of up to kHelpWidth characters (mgr_options_text.cpp); word wrap
+// loses a few per line.
+constexpr size_t kModHelpChars = 150;
+std::string ModHelp(const mgr_mods::ModSummary& mod) { return mgr_mods::ModHelpText(mod, kModHelpChars); }
 void RefreshMods() {
   auto& page = ModsPage();
   page.mods.clear(); page.keys.clear(); page.labels.clear(); page.helps.clear(); page.rows.clear();
@@ -635,8 +631,11 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
     const std::string name = page.mods[menu.row].name;
     const auto root = MgrModsRoot();
     if (root.empty()) return;
-    const std::string next = mgr_mods::ToggleDisabled(mgr_mods::ReadDisabledFile(root), name);
-    if (mgr_mods::WriteDisabledFile(root, next)) {
+    const mgr_mods::DisabledLists lists{mgr_mods::ReadDisabledFile(root), rex::cvar::GetFlagByName("mgr_mods_disabled")};
+    const auto next = mgr_mods::ToggleMod(lists, name);
+    // A mod turned off in the config comes back on through the cvar, saved like every other row.
+    if (next.config != lists.config && rex::cvar::SetFlagByName("mgr_mods_disabled", next.config)) menu.dirty = true;
+    if (next.file == lists.file || mgr_mods::WriteDisabledFile(root, next.file)) {
       RefreshMods();
       Sound(ctx, base, kSoundMove);
       menu.row = std::min(menu.row, std::max(0, int(Options().size()) - 1));
