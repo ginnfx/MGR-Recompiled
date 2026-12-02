@@ -26,7 +26,8 @@ inline constexpr ImU32 kBody = IM_COL32(207, 203, 197, 255);
 inline constexpr ImU32 kAsh = IM_COL32(138, 151, 159, 255);
 inline constexpr ImU32 kRed = IM_COL32(196, 20, 29, 255);
 inline constexpr ImU32 kRedHot = IM_COL32(255, 42, 53, 255);
-inline constexpr ImU32 kIce = IM_COL32(134, 230, 242, 255);
+// The in-game Options highlight (strip and value arrows, sampled from a 1080p capture).
+inline constexpr ImU32 kIce = IM_COL32(133, 255, 255, 255);
 inline constexpr ImU32 kPanel = IM_COL32(8, 13, 17, 205);
 inline constexpr ImU32 kLine = IM_COL32(235, 232, 227, 41);
 
