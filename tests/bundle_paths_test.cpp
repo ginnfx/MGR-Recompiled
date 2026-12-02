@@ -27,6 +27,12 @@ int main() {
   assert(layout.logs == root / "logs");
   assert(layout.config == root / "mgr.toml");
   assert(layout.dlc == root / "dlc");
+  assert(layout.mods == root / "mods");
+  assert(layout.modtools == root / "modtools");
+
+  // mgr_mods_root wins over the data root's mods folder.
+  assert(mgr_bundle::ModsRoot("", layout) == root / "mods");
+  assert(mgr_bundle::ModsRoot("/Volumes/x/mods", layout) == fs::path("/Volumes/x/mods"));
 
   std::cout << "bundle_paths: all checks passed\n";
   return 0;
