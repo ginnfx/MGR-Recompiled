@@ -87,12 +87,12 @@ class MgrApp : public rex::ReXApp {
   }
 
   void OnConfigurePaths(rex::PathConfig& paths) override {
-    // MGR_SETUP_DATA_ROOT=<dir> gives a dev build the packaged app's data
-    // layout (and setup) under <dir>, for testing the first-run flow.
-    if (const char* root = std::getenv("MGR_SETUP_DATA_ROOT"); root && *root)
+    // mgr_bundle::kDataRootEnv gives a dev build the packaged app's data
+    // layout (and setup), for testing the first-run flow.
+    if (const char* root = std::getenv(mgr_bundle::kDataRootEnv); root && *root)
       ApplyBundlePaths(paths, root);
     else if (mgr_bundle::IsAppBundle(rex::filesystem::GetExecutableFolder()))
-      ApplyBundlePaths(paths, mgr_bundle::DataRoot(mgr_bundle::HomeDir()));
+      ApplyBundlePaths(paths, mgr_bundle::ActiveDataRoot());
     setup_reason_ = SetupReasonFor(paths);
     // Diagnostic: MGR_CONFIG_PATH=<file> replaces <exe dir>/mgr.toml, so test
     // runs never read or save the user's configuration.
@@ -249,9 +249,8 @@ class MgrApp : public rex::ReXApp {
   // mgr_mods_root, or mods/ beside the installed game in the packaged app.
   std::filesystem::path ModsRoot() const {
     const std::string configured = rex::cvar::GetFlagByName("mgr_mods_root");
-    if (!configured.empty()) return configured;
-    if (bundle_layout_) return bundle_layout_->game.parent_path() / "mods";
-    return {};
+    if (bundle_layout_) return mgr_bundle::ModsRoot(configured, *bundle_layout_);
+    return configured;
   }
 
   // The .app ships the disc build (mgr) and the title update 4 build (mgr_tu4).

@@ -23,6 +23,7 @@
 #include "mgr_bundle_paths.h"
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
+#include "mgr_modtools_mac.h"
 
 @interface MgrSetupCancelTarget : NSObject
 @property(nonatomic) std::atomic<bool>* flag;
@@ -78,6 +79,7 @@ static bool ConsumeRequest(const char* env_name) {
 @interface MgrAddContentTarget : NSObject
 - (void)addContent:(id)sender;
 - (void)revealMods:(id)sender;
+- (void)convertPcMod:(id)sender;
 @end
 
 @implementation MgrAddContentTarget
@@ -85,17 +87,10 @@ static bool ConsumeRequest(const char* env_name) {
   if (ConfirmRestart(@"Add DLC or a title update?")) RestartWithRequest(kAddContentEnv);
 }
 - (void)revealMods:(id)sender {
-  std::string configured = rex::cvar::GetFlagByName("mgr_mods_root");
-  std::filesystem::path folder;
-  if (!configured.empty()) {
-    folder = configured;
-  } else {
-    const char* root = std::getenv("MGR_SETUP_DATA_ROOT");
-    const std::filesystem::path data =
-        root && *root ? std::filesystem::path(root) : mgr_bundle::DataRoot(mgr_bundle::HomeDir());
-    folder = data / "mods";
-  }
-  MgrRevealFolder(folder);
+  MgrRevealModsFolder();
+}
+- (void)convertPcMod:(id)sender {
+  MgrConvertPcMod();
 }
 @end
 
@@ -342,9 +337,14 @@ void MgrAddContentMenuItem() {
                                                 action:@selector(revealMods:)
                                          keyEquivalent:@""];
   mods.target = target;
+  NSMenuItem* convert = [[NSMenuItem alloc] initWithTitle:@"Convert PC Mod…"
+                                                   action:@selector(convertPcMod:)
+                                            keyEquivalent:@""];
+  convert.target = target;
   const NSInteger at = MIN(NSInteger{1}, app_menu.numberOfItems);
   [app_menu insertItem:add atIndex:at];
   [app_menu insertItem:mods atIndex:at + 1];
+  [app_menu insertItem:convert atIndex:at + 2];
 }
 
 void MgrRunSetup(const fs::path& data_root, MgrSetupReason reason,

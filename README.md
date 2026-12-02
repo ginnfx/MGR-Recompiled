@@ -20,9 +20,13 @@ App data: `~/Library/Application Support/MGR-Recompiled/`
 
 1 folder per mod in `~/Library/Application Support/MGR-Recompiled/mods/`
 Same paths as inside the game archives (`pl/pl1010.dat`, `ui/ui_title_us.dtt`)
-Turn mods on or off with **Mods…** in the app menu
+Turn mods on or off in Options > MODS
+Open the folder with **Reveal Mods Folder** in the app menu
 
-Convert PC mods first (needs Python 3 and numpy)
+Convert PC mods first with **Convert PC Mod…** in the app menu
+The first time it downloads the mod tools (about 12 MB), your game, saves and settings stay as they are
+
+From a source checkout (needs Python 3, numpy only for mods, not saves)
 
 ```sh
 python3 tools/mods/mgr_modconv.py "<PC mod folder or .zip>"

@@ -8,6 +8,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <string_view>
 
 namespace mgr_bundle {
 
@@ -46,11 +47,28 @@ struct DataLayout {
   std::filesystem::path cache;
   std::filesystem::path logs;
   std::filesystem::path config;
-  std::filesystem::path dlc;  // DLC packages waiting to be unpacked
+  std::filesystem::path dlc;       // DLC packages waiting to be unpacked
+  std::filesystem::path mods;      // one folder per mod (src/mgr_mods_paths.h)
+  std::filesystem::path modtools;  // the optional mod tools download (src/mgr_modtools.h)
 };
 
 inline DataLayout Layout(const std::filesystem::path& root) {
-  return {root / "game", root / "user", root / "cache", root / "logs", root / "mgr.toml", root / "dlc"};
+  return {root / "game", root / "user", root / "cache", root / "logs", root / "mgr.toml", root / "dlc",
+          root / "mods", root / "modtools"};
+}
+
+// MGR_SETUP_DATA_ROOT=<dir> gives a dev build the packaged app's data layout under <dir>.
+inline constexpr const char* kDataRootEnv = "MGR_SETUP_DATA_ROOT";
+
+// The data root the packaged app (or a dev build with kDataRootEnv) uses.
+inline std::filesystem::path ActiveDataRoot() {
+  if (const char* root = std::getenv(kDataRootEnv); root && *root) return root;
+  return DataRoot(HomeDir());
+}
+
+// The mgr_mods_root cvar when set, else the layout's mods folder.
+inline std::filesystem::path ModsRoot(std::string_view configured, const DataLayout& layout) {
+  return configured.empty() ? layout.mods : std::filesystem::path(configured);
 }
 
 }  // namespace mgr_bundle
