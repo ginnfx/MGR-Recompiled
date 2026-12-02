@@ -108,3 +108,34 @@ def test_a_failed_table_archive_drops_its_data_archive(monkeypatch):
     assert sorted(outputs) == ["d.dat"]
     status = {result.name: result.status for result in results}
     assert status == {"one.dds": "skipped", "two.dds": "applied"}
+
+
+def test_entry_data_starts_after_the_local_extra_field():
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as bundle:
+        info = zipfile.ZipInfo("a.dds")
+        info.extra = b"\x01\x02\x04\x00abcd"  # local extra, 8 bytes
+        bundle.writestr(info, b"PAYLOAD")
+    raw = bytearray(buf.getvalue())
+    # Drop the central-directory extra so it differs from the local one.
+    with zipfile.ZipFile(io.BytesIO(bytes(raw))) as bundle:
+        entry = bundle.infolist()[0]
+        entry.extra = b""
+        assert tpf._entry_bytes("t", bytes(raw), entry) == b"PAYLOAD"
+
+
+def test_entry_with_bad_local_signature_is_rejected():
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as bundle:
+        bundle.writestr("a.dds", b"PAYLOAD")
+    raw = bytearray(buf.getvalue())
+    raw[0:4] = b"XXXX"
+    entry = zipfile.ZipInfo("a.dds")
+    entry.header_offset = 0
+    entry.compress_size = 7
+    with pytest.raises(tpf.PackError, match="local header"):
+        tpf._entry_bytes("t", bytes(raw), entry)
