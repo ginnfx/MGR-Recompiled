@@ -48,6 +48,8 @@ struct ModSummary {
   bool enabled = true;
   size_t files = 0;                   // game files the mod replaces
   std::vector<std::string> problems;  // from the converter report (mgr_mods_report.h)
+  // Game files another enabled mod also provides: "pl/pl1010.dat with b_mod".
+  std::vector<std::string> conflicts;
 };
 // Mod folders in name order (the load order); hidden folders such as .merged are skipped.
 [[nodiscard]] std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root,

@@ -18,3 +18,6 @@ class VirtualFileSystem;
 // refuses, with the reason.
 void MgrModsSetup(rex::filesystem::VirtualFileSystem* vfs, const std::filesystem::path& game_root,
                   const std::filesystem::path& mods_root);
+
+// The mods folder the loader was set up with (empty when mods are off or absent).
+[[nodiscard]] std::filesystem::path MgrModsRoot();
