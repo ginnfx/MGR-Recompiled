@@ -92,8 +92,17 @@ def _hash_from_name(name):
         return None
 
 
+LOCAL_HEADER_SIGNATURE = b"PK\x03\x04"
+LOCAL_HEADER_SIZE = 30
+LOCAL_NAME_LEN_OFFSET = 26
+
+
 def _entry_bytes(archive, raw, info):
-    start = info.header_offset + 30 + len(info.filename.encode("utf-8")) + len(info.extra)
+    head = info.header_offset
+    if raw[head:head + 4] != LOCAL_HEADER_SIGNATURE:
+        raise PackError(f"{archive}: {info.filename} has a bad local header")
+    name_len, extra_len = struct.unpack_from("<HH", raw, head + LOCAL_NAME_LEN_OFFSET)
+    start = head + LOCAL_HEADER_SIZE + name_len + extra_len
     if start + info.compress_size > len(raw):
         raise PackError(f"{archive}: {info.filename} runs past the end of the pack")
     return raw[start:start + info.compress_size]

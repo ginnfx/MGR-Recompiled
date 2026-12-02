@@ -190,3 +190,52 @@ def test_save_sized_zip_goes_to_the_mod_path(tmp_path):
         run(str(path), str(tmp_path / "out"), media_dir=str(tmp_path / "missing"))
     assert not isinstance(caught.value, save.SaveError)
     assert not (tmp_path / "out" / save.SAVE_DIR).exists()
+
+
+def _good_slot():
+    pc = bytearray(save.PC_SLOT_SIZE)
+    pc[pc_offset(0x55F4):pc_offset(0x55F4) + 7] = b"btl_01\0"
+    pc[pc_offset(0x55F0):pc_offset(0x55F0) + 4] = struct.pack("<I", 0x100)
+    pc[0x47D0:0x47D4] = struct.pack("<f", 60.0)
+    return pc
+
+
+def test_verify_accepts_a_good_save():
+    save.convert_slot(bytes(_good_slot()))
+
+
+def test_verify_rejects_unknown_chapter_id():
+    pc = _good_slot()
+    pc[pc_offset(0x55F0):pc_offset(0x55F0) + 4] = struct.pack("<I", 0x900)
+    with pytest.raises(save.SaveError, match="chapter"):
+        save.convert_slot(bytes(pc))
+
+
+def test_verify_rejects_unterminated_location():
+    pc = _good_slot()
+    start, end = pc_offset(0x55F4), pc_offset(0x5628)
+    pc[start:end] = b"A" * (end - start)
+    with pytest.raises(save.SaveError, match="NUL"):
+        save.convert_slot(bytes(pc))
+
+
+@pytest.mark.parametrize("seconds", [float("nan"), float("inf"), -1.0])
+def test_verify_rejects_bad_playtime(seconds):
+    pc = _good_slot()
+    struct.pack_into("<f", pc, 0x47D0, seconds)
+    with pytest.raises(save.SaveError, match="playtime"):
+        save.convert_slot(bytes(pc))
+
+
+SNAPSHOT_BYTES = {0x29B7, 0x29D1, 0x29D2, 0x29D3, 0x5361, 0x5362, 0x5363, 0x537B,
+                  0x537F, 0x5393, 0x53AF, *range(0x5420, 0x5428), 0x543B}
+
+
+@pytest.mark.skipif(not os.path.exists(os.path.join(PAIR, "MGR.sav")), reason="matched save pair not found")
+def test_matched_pair_differs_only_in_the_snapshot_bytes():
+    pc = open(os.path.join(PAIR, "MGR.sav"), "rb").read()[:save.PC_SLOT_SIZE]
+    real = open(os.path.join(PAIR, "GameData_01"), "rb").read()
+    out = save.convert_slot(pc)
+    diff = {offset - 16 for offset in range(16, len(real)) if out[offset] != real[offset]}
+    assert len(SNAPSHOT_BYTES) == 20
+    assert diff <= SNAPSHOT_BYTES

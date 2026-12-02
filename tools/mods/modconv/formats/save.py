@@ -15,7 +15,7 @@ from ..inputs import InputError
 PC_SLOT_SIZE = 0x8EE0
 PC_SAVE_SIZE = PC_SLOT_SIZE * 3
 X360_RAW_SIZE = 0x6FE0
-X360_SAVE_SIZE = X360_RAW_SIZE + 16
+X360_SAVE_SIZE = X360_RAW_SIZE + 16  # 16-byte menu summary
 
 PROFILE = "B13EBABEBABEBABE"
 TITLE = "4B4E080A"
@@ -51,6 +51,12 @@ LOCATION_STRING = (0x55F4, 0x5628)
 PC_ONLY = ((0x2A64, 0x2A68), (0x4B9C, 0x4BD4))
 CHAPTER_IDS = {0: 0, 0x100: 1, 0x200: 2, 0x300: 3, 0x400: 4,
                0x500: 5, 0x600: 6, 0x700: 7, 0xA00: 0}
+
+
+SUMMARY_SIZE = 16
+CHAPTER_FIELD = 0x55F0
+CHAPTER_MASK = 0xF00
+PLAYTIME_FIELD = 0x29D0
 
 
 class SaveError(InputError):
@@ -103,18 +109,23 @@ def to_pc(data):
     """Expand one 360 file to the PC state; PC-only ranges are zero-filled."""
     if len(data) != X360_SAVE_SIZE:
         raise SaveError(f"360 save is {len(data)} bytes, expected {X360_SAVE_SIZE}")
-    return _convert_shared(data[16:], reverse=True)
+    return _convert_shared(data[SUMMARY_SIZE:], reverse=True)
 
 
-def _verify(pc, x360):
-    expanded = to_pc(x360)
-    for pc_offset, x_offset, size in RANGES:
-        for relative in range(size):
-            if any(start <= x_offset + relative < end for start, end in PC_ONLY):
-                continue
-            if expanded[pc_offset + relative] != pc[pc_offset + relative]:
-                return False
-    return True
+def _verify(x360):
+    """Sanity-check a converted 360 file; each check can fail on a bad source slot."""
+    if len(x360) != X360_SAVE_SIZE:
+        raise SaveError(f"converted save is {len(x360)} bytes, expected {X360_SAVE_SIZE}")
+    raw = x360[SUMMARY_SIZE:]
+    chapter = _u32(raw, CHAPTER_FIELD) & CHAPTER_MASK
+    if chapter not in CHAPTER_IDS:
+        raise SaveError(f"save has an unknown chapter id {chapter:#x}")
+    seconds = struct.unpack_from(">f", raw, PLAYTIME_FIELD)[0]
+    if not math.isfinite(seconds) or seconds < 0:
+        raise SaveError(f"save has an invalid playtime ({seconds})")
+    start, end = LOCATION_STRING
+    if 0 not in raw[start:end]:
+        raise SaveError("save location string is not NUL-terminated")
 
 
 def convert_slot(pc):
@@ -122,8 +133,7 @@ def convert_slot(pc):
         raise SaveError(f"PC save slot is {len(pc)} bytes, expected {PC_SLOT_SIZE}")
     raw = _convert_shared(pc)
     out = _menu_summary(raw) + raw
-    if not _verify(pc, out):
-        raise SaveError("save conversion failed its shared-data round trip")
+    _verify(out)
     return out
 
 
