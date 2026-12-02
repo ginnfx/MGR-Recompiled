@@ -134,7 +134,7 @@ class MgrApp : public rex::ReXApp {
     };
 #if MGR_NATIVE_RENDERER
     if (StartSetupOverlay()) {
-      MgrShowSetupWizard(setup_imgui_.get(), setup_immediate_.get(), {data_root, ModsRoot()}, *setup_reason_,
+      MgrShowSetupWizard(setup_imgui_.get(), setup_immediate_.get(), {data_root}, *setup_reason_,
                          [this, finish](bool installed) {
                            // Called mid-draw: leave the overlay path first.
                            app_context().CallInUIThreadDeferred([this, finish, installed] {
@@ -211,7 +211,6 @@ class MgrApp : public rex::ReXApp {
     const bool installed = mgr_install::IsInstalled(game);
     if (installed) {
       if (MgrAddContentRequested()) return MgrSetupReason::kAddContent;
-      if (MgrModsRequested()) return MgrSetupReason::kMods;
       if (!MgrSetupRequested()) return std::nullopt;
       return MgrSetupReason::kRequested;
     }
