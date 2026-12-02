@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstdint>
 #include <iostream>
+#include <set>
 #include <vector>
 
 using mgr_mods::ArchivePath;
@@ -54,11 +55,22 @@ void TestCheckModFile() {
 }
 
 void TestDisabledList() {
+  assert((mgr_mods::DisabledSet(" a, b ,,c") == std::set<std::string>{"a", "b", "c"}));
   assert(mgr_mods::IsDisabled("a, b", "b"));
   assert(!mgr_mods::IsDisabled("ab", "a"));
   assert(mgr_mods::ToggleDisabled("", "b") == "b");
   assert(mgr_mods::ToggleDisabled("c,b", "a") == "a,b,c");
   assert(mgr_mods::ToggleDisabled("a,b", "a") == "b");
+
+  using mgr_mods::ToggleMod;
+  const auto off = ToggleMod({"", "x, y"}, "a");  // off: the page's own file only
+  assert(off.file == "a" && off.config == "x, y");
+  const auto on = ToggleMod({"a", "x"}, "a");
+  assert(on.file.empty() && on.config == "x");
+  const auto from_config = ToggleMod({"", "x, a"}, "a");  // off in the config: back on in game
+  assert(from_config.file.empty() && from_config.config == "x");
+  const auto both = ToggleMod({"a,b", "a"}, "a");
+  assert(both.file == "b" && both.config.empty());
 }
 
 void TestListMods() {
@@ -74,10 +86,15 @@ void TestListMods() {
          R"({"path": "pl0010_col.hkx", "status": "failed", "reason": "pl0010_col.hkx changed: not supported"}]}]})";
   std::ofstream(root / "a_mod" / "GameData" / "pl" / "pl1010.dat") << "x";
   std::ofstream(root / "a_mod" / "readme.txt") << "x";
+  {
+    const auto pc = DatHeader(true, 12);
+    std::ofstream(root / "b_mod" / "ui" / "ui_pc.dat", std::ios::binary).write(reinterpret_cast<const char*>(pc.data()), pc.size());
+  }
   const auto mods = mgr_mods::ListMods(root, "b_mod");
   assert(mods.size() == 2);
   assert(mods[0].name == "a_mod" && mods[0].enabled && mods[0].files == 1 && mods[0].problems.empty());
-  assert(mods[1].name == "b_mod" && !mods[1].enabled && mods[1].files == 1 && mods[1].problems.size() == 1);
+  assert(mods[1].name == "b_mod" && !mods[1].enabled && mods[1].files == 2 && mods[1].problems.size() == 1);
+  assert(mods[0].pc_files == 0 && mods[1].pc_files == 1);
   assert(mgr_mods::ReadDisabledFile(root).empty());
   assert(mgr_mods::WriteDisabledFile(root, "a_mod,b_mod"));
   assert(mgr_mods::ReadDisabledFile(root) == "a_mod,b_mod");
@@ -97,8 +114,9 @@ void TestConflicts() {
   const auto mods = mgr_mods::ListMods(root, "");
   assert(mods.size() == 2);
   assert(mods[0].name == "a" && mods[0].files == 1 && mods[0].conflicts.size() == 1);
-  assert(mods[0].conflicts[0] == "pl/same.dat with b");
+  assert(mods[0].conflicts[0] == "pl/same.dat: b wins");
   assert(mods[1].name == "b" && mods[1].files == 2 && mods[1].conflicts.size() == 1);
+  assert(mods[1].conflicts[0] == "pl/same.dat: wins over a");
   const auto off = mgr_mods::ListMods(root, "b");
   assert(off[0].conflicts.empty() && off[1].conflicts.empty());
   fs::remove_all(root);
@@ -118,11 +136,11 @@ void TestConflictsFollowTheirMod() {
   const auto mods = mgr_mods::ListMods(root, "");
   assert(mods.size() == 4);
   assert(mods[0].name == "alpha" && mods[0].conflicts.size() == 1);
-  assert(mods[0].conflicts[0] == "pl/same.dat with zeta");
+  assert(mods[0].conflicts[0] == "pl/same.dat: zeta wins");
   assert(mods[1].name == "beta" && mods[1].conflicts.empty());
   assert(mods[2].name == "mid" && mods[2].conflicts.empty());
   assert(mods[3].name == "zeta" && mods[3].conflicts.size() == 1);
-  assert(mods[3].conflicts[0] == "pl/same.dat with alpha");
+  assert(mods[3].conflicts[0] == "pl/same.dat: wins over alpha");
   fs::remove_all(root);
 }
 
@@ -168,9 +186,33 @@ void TestDisplayName() {
   assert(DisplayName("caf\xc3\xa9", 28) == "CAF");
 }
 
+void TestModHelpText() {
+  using mgr_mods::ModHelpText;
+  mgr_mods::ModSummary mod;
+  mod.files = 1;
+  assert(ModHelpText(mod, 150) == "1 file. Applies on restart.");
+  mod.enabled = false;
+  mod.files = 3;
+  assert(ModHelpText(mod, 150) == "3 files. Off.");
+  mod.enabled = true;
+  mod.conflicts = {"pl/a.dat: b wins", "pl/c.dat: b wins"};
+  mod.problems = {"a.hkx changed: not supported"};
+  assert(ModHelpText(mod, 150) ==
+         "pl/a.dat: b wins. +1 more conflicts. a.hkx changed: not supported. 3 files. Applies on restart.");
+  mod.pc_files = 2;
+  const auto full = ModHelpText(mod, 150);
+  assert(full.starts_with("PC files: convert it with Convert PC Mod in the app menu. pl/a.dat: b wins."));
+  assert(full.size() <= 150 && full.ends_with("3 files. Applies on restart."));
+  mod.problems = {std::string(400, 'x')};
+  const auto cut = ModHelpText(mod, 150);
+  assert(cut.size() <= 150 && cut.ends_with("Applies on restart.") && cut.find("...") != std::string::npos);
+  assert(ModHelpText(mod, 10).size() <= 10);
+}
+
 }  // namespace
 
 int main() {
+  TestModHelpText();
   TestDisplayName();
   TestDisabledList();
   TestListMods();

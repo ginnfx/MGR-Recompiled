@@ -16,7 +16,6 @@
 #include <map>
 #include <mutex>
 #include <set>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -46,15 +45,7 @@ struct ModFile {
 // Archive path (lower case, '/') -> winning file. Written once before the guest starts.
 std::map<std::string, ModFile> mod_files;
 
-std::set<std::string> SplitNames(const std::string& text) {
-  std::set<std::string> names;
-  std::stringstream list(text);
-  for (std::string name; std::getline(list, name, ',');)
-    if (!name.empty()) names.insert(name);
-  return names;
-}
-
-std::set<std::string> DisabledMods() { return SplitNames(REXCVAR_GET(mgr_mods_disabled)); }
+std::set<std::string> DisabledMods() { return mgr_mods::DisabledSet(REXCVAR_GET(mgr_mods_disabled)); }
 
 std::vector<uint8_t> ReadHead(const fs::path& path) {
   std::vector<uint8_t> head(kHeadBytes);
@@ -170,7 +161,7 @@ void MgrModsSetup(rex::filesystem::VirtualFileSystem* vfs, const fs::path& game_
   if (!REXCVAR_GET(mgr_mods_enabled) || !vfs || mods_root.empty() || !fs::is_directory(mods_root, ec)) return;
   std::vector<fs::path> mods;
   auto disabled = DisabledMods();
-  for (const auto& name : SplitNames(mgr_mods::ReadDisabledFile(mods_root))) disabled.insert(name);
+  for (const auto& name : mgr_mods::DisabledSet(mgr_mods::ReadDisabledFile(mods_root))) disabled.insert(name);
   for (const auto& entry : fs::directory_iterator(mods_root, ec)) {
     const std::string name = entry.path().filename().string();
     if (!entry.is_directory() || name.starts_with('.')) continue;

@@ -69,7 +69,7 @@ const char* Describe(FileProblem problem) {
     case FileProblem::kNone:
       return "ok";
     case FileProblem::kPcContainer:
-      return "PC (little-endian) file: convert the mod with tools/mods/mgr_modconv.py first";
+      return "PC (little-endian) file: convert the mod with Convert PC Mod... in the app menu first";
     case FileProblem::kCodeMod:
       return "PC code mod (.asi/.dll): x86 code cannot run here and needs a port";
   }
@@ -78,7 +78,52 @@ const char* Describe(FileProblem problem) {
 
 namespace {
 
-std::set<std::string> SplitList(std::string_view list) {
+std::string JoinList(const std::set<std::string>& names) {
+  std::string out;
+  for (const auto& name : names) out += (out.empty() ? "" : ",") + name;
+  return out;
+}
+
+std::vector<std::string> ReportProblems(const std::filesystem::path& mod_dir) {
+  std::string error;
+  const auto report = ReadModconvReport(mod_dir / kModconvReportFile, &error);
+  if (report) return report->problems;
+  if (!error.empty()) return {std::string(kModconvReportFile) + ": " + error};
+  return {};
+}
+
+constexpr size_t kHeadBytes = 8;  // enough for CheckModFile's DAT header test
+
+FileProblem CheckHostFile(const std::filesystem::path& host, std::string_view archive_path) {
+  std::vector<uint8_t> head(kHeadBytes);
+  std::ifstream in(host, std::ios::binary);
+  in.read(reinterpret_cast<char*>(head.data()), std::streamsize(head.size()));
+  head.resize(size_t(std::max<std::streamsize>(in.gcount(), 0)));
+  return CheckModFile(archive_path, head);
+}
+
+struct GameFileList {
+  std::vector<std::string> files;
+  size_t pc_files = 0;
+};
+
+GameFileList GameFiles(const std::filesystem::path& mod_dir) {
+  GameFileList list;
+  std::error_code ec;
+  for (auto it = std::filesystem::recursive_directory_iterator(mod_dir, ec);
+       !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+    if (!it->is_regular_file(ec)) continue;
+    auto path = ArchivePath(std::filesystem::relative(it->path(), mod_dir, ec));
+    if (!path) continue;
+    if (CheckHostFile(it->path(), *path) == FileProblem::kPcContainer) ++list.pc_files;
+    list.files.push_back(std::move(*path));
+  }
+  return list;
+}
+
+}  // namespace
+
+std::set<std::string> DisabledSet(std::string_view list) {
   std::set<std::string> names;
   size_t start = 0;
   while (start <= list.size()) {
@@ -92,39 +137,25 @@ std::set<std::string> SplitList(std::string_view list) {
   return names;
 }
 
-std::vector<std::string> ReportProblems(const std::filesystem::path& mod_dir) {
-  std::string error;
-  const auto report = ReadModconvReport(mod_dir / kModconvReportFile, &error);
-  if (report) return report->problems;
-  if (!error.empty()) return {std::string(kModconvReportFile) + ": " + error};
-  return {};
-}
-
-std::vector<std::string> GameFiles(const std::filesystem::path& mod_dir) {
-  std::vector<std::string> files;
-  std::error_code ec;
-  for (auto it = std::filesystem::recursive_directory_iterator(mod_dir, ec);
-       !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-    if (!it->is_regular_file(ec)) continue;
-    if (auto path = ArchivePath(std::filesystem::relative(it->path(), mod_dir, ec)))
-      files.push_back(std::move(*path));
-  }
-  return files;
-}
-
-}  // namespace
-
 bool IsDisabled(std::string_view disabled_list, std::string_view mod) {
-  return SplitList(disabled_list).contains(std::string(mod));
+  return DisabledSet(disabled_list).contains(std::string(mod));
 }
 
 std::string ToggleDisabled(std::string_view disabled_list, std::string_view mod) {
-  auto names = SplitList(disabled_list);
+  auto names = DisabledSet(disabled_list);
   const std::string key(mod);
   if (!names.erase(key)) names.insert(key);
-  std::string out;
-  for (const auto& name : names) out += (out.empty() ? "" : ",") + name;
-  return out;
+  return JoinList(names);
+}
+
+DisabledLists ToggleMod(const DisabledLists& lists, std::string_view mod) {
+  const bool off = IsDisabled(lists.file, mod) || IsDisabled(lists.config, mod);
+  if (!off) return {ToggleDisabled(lists.file, mod), lists.config};
+  auto file = DisabledSet(lists.file);
+  auto config = DisabledSet(lists.config);
+  file.erase(std::string(mod));
+  // The config keeps its own spelling unless this mod was in it.
+  return {JoinList(file), config.erase(std::string(mod)) ? JoinList(config) : lists.config};
 }
 
 std::string ReadDisabledFile(const std::filesystem::path& mods_root) {
@@ -161,6 +192,42 @@ std::string DisplayName(std::string_view name, size_t max_chars) {
   return shown.empty() ? kFallback : shown;
 }
 
+namespace {
+
+constexpr std::string_view kCut = "...";
+constexpr size_t kMinPart = 12;  // a shorter cut of a help part says nothing useful
+
+// "first item. +N more <what>." or "" for an empty list.
+std::string FirstOf(const std::vector<std::string>& items, const char* what) {
+  if (items.empty()) return {};
+  std::string text = items.front() + ".";
+  if (items.size() > 1) text += " +" + std::to_string(items.size() - 1) + " more " + what + ".";
+  return text;
+}
+
+std::string Shortened(const std::string& text, size_t max_chars) {
+  if (text.size() <= max_chars) return text;
+  if (max_chars <= kCut.size()) return text.substr(0, max_chars);
+  return text.substr(0, max_chars - kCut.size()) + std::string(kCut);
+}
+
+}  // namespace
+
+std::string ModHelpText(const ModSummary& mod, size_t max_chars) {
+  const std::string tail = std::to_string(mod.files) + (mod.files == 1 ? " file. " : " files. ") +
+                           (mod.enabled ? "Applies on restart." : "Off.");
+  const std::string pc = mod.pc_files ? "PC files: convert it with Convert PC Mod in the app menu." : "";
+  const size_t room = max_chars > tail.size() ? max_chars - tail.size() : 0;
+  std::string help;
+  for (const auto& part : {pc, FirstOf(mod.conflicts, "conflicts"), FirstOf(mod.problems, "problems")}) {
+    if (part.empty()) continue;
+    const size_t left = room - help.size();
+    if (left <= kMinPart) break;
+    help += Shortened(part, left - 1) + " ";
+  }
+  return Shortened(help + tail, max_chars);
+}
+
 std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::string_view disabled_list) {
   // Each mod keeps its file list through the sort: folders are not listed in
   // name order, so two parallel vectors would pair files with the wrong mod.
@@ -176,8 +243,10 @@ std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::st
     Found item;
     item.mod.name = name;
     item.mod.enabled = !IsDisabled(disabled_list, name);
-    item.files = GameFiles(entry.path());
+    auto game_files = GameFiles(entry.path());
+    item.files = std::move(game_files.files);
     item.mod.files = item.files.size();
+    item.mod.pc_files = game_files.pc_files;
     item.mod.problems = ReportProblems(entry.path());
     found.push_back(std::move(item));
   }
@@ -189,7 +258,7 @@ std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::st
     files.push_back(std::move(item.files));
   }
   // A path two enabled mods both replace is a conflict; the later mod in name
-  // order wins at load, which is what the help line says.
+  // order wins at load (owners are pushed in name order, so the winner is last).
   std::map<std::string, std::vector<std::string>> owners;
   for (size_t i = 0; i < mods.size(); ++i)
     if (mods[i].enabled)
@@ -200,10 +269,14 @@ std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::st
     for (const auto& path : files[i]) {
       const auto& who = owners[path];
       if (who.size() < 2 || !seen.insert(path).second) continue;
-      std::string others;
+      if (who.back() != mods[i].name) {
+        mods[i].conflicts.push_back(path + ": " + who.back() + " wins");
+        continue;
+      }
+      std::string losers;
       for (const auto& name : who)
-        if (name != mods[i].name) others += (others.empty() ? "" : ", ") + name;
-      mods[i].conflicts.push_back(path + " with " + others);
+        if (name != mods[i].name) losers += (losers.empty() ? "" : ", ") + name;
+      mods[i].conflicts.push_back(path + ": wins over " + losers);
     }
   }
   return mods;
