@@ -173,6 +173,8 @@ target_compile_definitions(mgr PRIVATE MGR_BUILD_ID="${MGR_GIT_REV}")
 enable_language(OBJCXX)
 target_sources(mgr PRIVATE src/mgr_game_install.cpp src/mgr_disc_source.cpp src/mgr_dlc.cpp
     src/mgr_dlc_package.cpp src/mgr_title_update.cpp src/mgr_setup_ui.cpp src/mgr_setup_wizard.cpp
+    src/mgr_setup_wizard_intro.cpp src/mgr_setup_wizard_game.cpp src/mgr_setup_wizard_dlc.cpp src/mgr_setup_wizard_space.cpp
+    src/mgr_setup_wizard_install.cpp src/mgr_setup_wizard_result.cpp
     src/mgr_mods.cpp src/mgr_mods_paths.cpp src/mgr_mods_report.cpp
     src/mgr_setup_mac.mm)
 set_source_files_properties(src/mgr_setup_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)

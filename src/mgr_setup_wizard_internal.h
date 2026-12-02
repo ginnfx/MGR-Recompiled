@@ -1,0 +1,158 @@
+// Private to the setup wizard sources (mgr_setup_wizard*.cpp): the dialog class
+// and the helpers its screens share.
+#pragma once
+
+#include "mgr_setup_wizard.h"
+
+#include <SDL3/SDL.h>
+#include <rex/cvar.h>
+#include <rex/logging.h>
+#include <rex/ui/imgui_dialog.h>
+#include <rex/ui/imgui_drawer.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <exception>
+#include <vector>
+
+#include "mgr_disc_source.h"
+#include "mgr_game_install.h"
+#include "mgr_title_update.h"
+#include "mgr_setup_ui.h"
+
+namespace mgr_setup_wizard_detail {
+
+namespace fs = std::filesystem;
+namespace ui = mgr_setup_ui;
+using mgr_install::DlcCheck;
+using mgr_install::XexCheck;
+
+constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
+constexpr uint64_t kSpaceMargin = 256ull << 20;  // logs, cache and the install marker
+
+std::string GiB(uint64_t bytes);
+std::string Tilde(const fs::path& path);
+std::string Shorten(const std::string& text, size_t max);
+
+// Controller buttons, latched by an SDL event watch and consumed per frame.
+enum PadBits : uint32_t { kPadUp = 1, kPadDown = 2, kPadA = 4, kPadB = 8, kPadAny = 16 };
+
+class SetupWizard final : public rex::ui::ImGuiDialog {
+ public:
+  SetupWizard(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate,
+              const MgrSetupPaths& paths, MgrSetupReason reason, std::function<void(bool)> done)
+      : ImGuiDialog(drawer), immediate_(immediate), data_root_(paths.data_root),
+        reason_(reason), done_(std::move(done)),
+        screen_(FirstScreen(reason)),
+        add_content_(reason == MgrSetupReason::kAddContent),
+        tu_installed_(mgr_install::IsTitleUpdateInstalled(data_root_)) {
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    SDL_AddEventWatch(WatchPad, this);
+    // Dev/test: with MGR_SETUP_PICK_DLC the content page picks at once (hidden runs).
+    if (add_content_ && std::getenv("MGR_SETUP_PICK_DLC")) PickDlc();
+  }
+
+  ~SetupWizard() override {
+    SDL_RemoveEventWatch(WatchPad, this);
+    cancel_ = true;
+    if (worker_.joinable()) worker_.join();
+    for (auto* pad : pads_) SDL_CloseGamepad(pad);
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+  }
+
+ protected:
+  void OnDraw(ImGuiIO& io) override;
+
+ private:
+  // Same pages as Unleashed Recompiled's installer.
+  enum class Screen { kIntro, kGame, kDlc, kSpace, kInstall, kFailed, kDone };
+
+  static Screen FirstScreen(MgrSetupReason reason) {
+    if (reason == MgrSetupReason::kAddContent) return Screen::kDlc;
+    return Screen::kIntro;
+  }
+
+  struct Dlc {
+    fs::path path;
+    mgr_install::DlcPackage info;
+  };
+
+  static bool SDLCALL WatchPad(void* self, SDL_Event* event);
+  void Go(Screen screen);
+  void Finish(bool installed);
+  void Pick(bool folder);
+  void PickDlc();
+  void CheckPicked(const fs::path& path);  // worker thread
+  std::string DlcNotes();                  // problems, with dlc_mutex_ held
+  std::string DlcInfo();                   // informational, with dlc_mutex_ held
+  void StartInstall();
+  void Content(ui::Panel& panel);
+  // One per screen, each defined in its own mgr_setup_wizard_<screen>.cpp.
+  void ContentIntro(ui::Panel& p);
+  void ContentGame(ui::Panel& p);
+  void ContentDlc(ui::Panel& p);
+  void ContentSpace(ui::Panel& p);
+  void ContentInstall(ui::Panel& p);
+  void ContentFailed(ui::Panel& p);
+  void ContentDone(ui::Panel& p);
+  void AdvanceWhenInstallFinished();  // install worker done: pick the next screen
+  uint64_t RequiredBytes();
+  std::string DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, bool confirm);
+  void Act(const std::string& id);
+  std::string AutoConfirm();
+  void Back();
+
+  rex::ui::ImmediateDrawer* immediate_;
+  fs::path data_root_;
+  MgrSetupReason reason_;
+  std::function<void(bool)> done_;
+  Screen screen_;
+  // DLC and title update only: the installed game stays as it is.
+  bool add_content_ = false;
+  // Title update 4 already in data_root/game-tu4 (checked once, not every frame).
+  bool tu_installed_ = false;
+  int focus_ = 0;
+  bool pad_mode_ = false;
+  bool finished_ = false;
+  ui::Backdrop backdrop_;
+  ui::Panel panel_;
+
+  std::atomic<uint32_t> pad_edges_{0};
+  std::vector<SDL_Gamepad*> pads_;
+
+  // The chosen copy and its check.
+  std::unique_ptr<mgr_install::GameSource> source_;
+  std::string copy_name_;
+  XexCheck xex_ = XexCheck::kNotXex;
+  bool picked_ = false;
+
+  std::mutex dlc_mutex_;
+  std::vector<Dlc> dlc_;
+  // Title update 4 picked with the DLC files (installed to game-tu4 after the game).
+  std::optional<Dlc> title_update_;
+  std::atomic<int> dlc_checking_{0};
+  std::vector<std::string> dlc_notices_;
+  // Damaged packages by file name; a good copy with the same name replaces the notice.
+  std::map<std::string, std::string> damaged_;
+  int avatar_items_ = 0;
+
+  // Install worker.
+  std::thread worker_;
+  std::atomic<bool> cancel_{false};
+  std::atomic<bool> confirm_cancel_{false};
+  std::atomic<uint64_t> done_bytes_{0};
+  std::atomic<bool> worker_done_{false};
+  mgr_install::InstallResult result_;
+  uint64_t total_bytes_ = 0;
+};
+
+}  // namespace mgr_setup_wizard_detail
