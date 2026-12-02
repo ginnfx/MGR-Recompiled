@@ -28,11 +28,21 @@ Convert PC mods first (needs Python 3 and numpy)
 python3 tools/mods/mgr_modconv.py "<PC mod folder or .zip>"
 ```
 
-uses a mod folder, a `.zip` or a single `.dat`/`.dtt`
+uses a mod folder, a `.zip`, a single `.dat`/`.dtt` or a PC `MGR.sav`
 writes the converted mod into the mods folder, with `modconv-report.json`
 Converts archives, textures, models, animations and SOP files
 Not yet: physics (HKX), audio, movies, `.asi`/`.dll` mods
 Highly beta, do NOT expect this to work all the time
+
+Convert a PC save (the game files are not needed)
+
+```sh
+python3 tools/mods/mgr_modconv.py "/path/to/MGR.sav" "/path/to/MGR-360"
+```
+
+Writes `GameData_00`–`GameData_02` for non-empty slots and `SaveData.header`
+Copy `B13EBABEBABEBABE` from `MGR-360` into `~/Library/Application Support/MGR-Recompiled/user/`
+Keep a backup of the existing saves before replacing them
 
 ## Build from source
 
