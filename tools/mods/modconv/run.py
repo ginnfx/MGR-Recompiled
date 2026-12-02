@@ -1,5 +1,6 @@
 """Entry point: take any PC input, work out what it is, convert it and write the report."""
 import os
+import tempfile
 import zipfile
 
 from . import inputs
@@ -7,11 +8,6 @@ from . import report as rp
 from .formats import REGISTRY, save
 from .pipeline import Pipeline
 from .sources import DEFAULT_MODS, open_sources
-
-# Input kinds with their own converter, added by later formats.
-NOT_YET = {
-    inputs.TEXMOD: ("texmod_pack", "TexMod packs are not converted yet"),
-}
 
 
 def _read(path):
@@ -27,6 +23,12 @@ def _write_outputs(out_dir, outputs):
             f.write(data)
 
 
+def _finish(report, out_dir, outputs):
+    _write_outputs(out_dir, outputs)
+    report.write(out_dir)
+    return report, out_dir
+
+
 def _read_zip_member(path, member):
     with zipfile.ZipFile(path) as archive:
         return archive.read(member)
@@ -36,9 +38,34 @@ def _run_save(input_path, out_dir, data):
     out_dir = out_dir or save.default_out_dir(input_path)
     outputs, items = save.convert_file(data)
     report = rp.Report(os.path.basename(os.path.normpath(input_path)), inputs.SAVE, False, tuple(items))
-    _write_outputs(out_dir, outputs)
-    report.write(out_dir)
-    return report, out_dir
+    return _finish(report, out_dir, outputs)
+
+
+def _run_texmod(input_path, out_dir, sources, registry, name):
+    from .texmod.apply import apply
+    from .texmod.index import build_index
+    from .texmod.tpf import read_pack
+
+    if not sources.has_pc:
+        raise inputs.InputError("TexMod packs need the PC game installed (pass --pc-game)")
+    entries = read_pack(input_path)
+    files, applied = apply(entries, build_index(sources.pc), sources.pc)
+    status = {"applied": rp.CONVERTED, "partial": rp.PARTIAL, "skipped": rp.FAILED}
+    items = [rp.Item(item.name, status.get(item.status, rp.FAILED), "texmod", reason=item.reason)
+             for item in applied]
+    with tempfile.TemporaryDirectory(prefix="modconv-texmod-") as tmp:
+        paths = {}
+        for rel, data in files.items():
+            host = os.path.join(tmp, *rel.split("/"))
+            os.makedirs(os.path.dirname(host), exist_ok=True)
+            with open(host, "wb") as handle:
+                handle.write(data)
+            paths[rel] = host
+        outputs, converted = Pipeline(sources, registry).convert(paths, _read)
+    items += converted
+    out_dir = out_dir or os.path.join(DEFAULT_MODS, name)
+    report = rp.Report(name, inputs.TEXMOD, sources.has_pc, tuple(sorted(items, key=lambda item: item.path)))
+    return _finish(report, out_dir, outputs)
 
 
 def run(input_path, out_dir=None, media_dir=None, pc_dir=None, registry=REGISTRY):
@@ -53,14 +80,9 @@ def run(input_path, out_dir=None, media_dir=None, pc_dir=None, registry=REGISTRY
     with inputs.open_input(input_path, sources) as mod:
         if mod.kind == inputs.SAVE:
             return _run_save(input_path, out_dir, _read(next(iter(mod.files.values()))))
+        if mod.kind == inputs.TEXMOD:
+            return _run_texmod(next(iter(mod.files.values())), out_dir, sources, registry, mod.name)
         out_dir = out_dir or os.path.join(DEFAULT_MODS, mod.name)
-        if mod.kind in NOT_YET:
-            kind, reason = NOT_YET[mod.kind]
-            items = [rp.Item(rel, rp.FAILED, kind=kind, reason=f"{rel}: {reason}") for rel in mod.files]
-            outputs = {}
-        else:
-            outputs, items = Pipeline(sources, registry).convert(mod.files, _read)
+        outputs, items = Pipeline(sources, registry).convert(mod.files, _read)
     report = rp.Report(os.path.basename(os.path.normpath(input_path)), mod.kind, sources.has_pc, tuple(items))
-    _write_outputs(out_dir, outputs)
-    report.write(out_dir)
-    return report, out_dir
+    return _finish(report, out_dir, outputs)
