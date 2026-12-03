@@ -24,6 +24,7 @@
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
 #include "mgr_modtools_mac.h"
+#include "mgr_uninstall_mac.h"
 
 @interface MgrSetupCancelTarget : NSObject
 @property(nonatomic) std::atomic<bool>* flag;
@@ -80,6 +81,7 @@ static bool ConsumeRequest(const char* env_name) {
 - (void)addContent:(id)sender;
 - (void)revealMods:(id)sender;
 - (void)convertPcMod:(id)sender;
+- (void)uninstall:(id)sender;
 @end
 
 @implementation MgrAddContentTarget
@@ -91,6 +93,9 @@ static bool ConsumeRequest(const char* env_name) {
 }
 - (void)convertPcMod:(id)sender {
   MgrConvertPcMod();
+}
+- (void)uninstall:(id)sender {
+  MgrUninstall();
 }
 @end
 
@@ -341,10 +346,15 @@ void MgrAddContentMenuItem() {
                                                    action:@selector(convertPcMod:)
                                             keyEquivalent:@""];
   convert.target = target;
+  NSMenuItem* uninstall = [[NSMenuItem alloc] initWithTitle:@"Uninstall…"
+                                                     action:@selector(uninstall:)
+                                              keyEquivalent:@""];
+  uninstall.target = target;
   const NSInteger at = MIN(NSInteger{1}, app_menu.numberOfItems);
   [app_menu insertItem:add atIndex:at];
   [app_menu insertItem:mods atIndex:at + 1];
   [app_menu insertItem:convert atIndex:at + 2];
+  [app_menu insertItem:uninstall atIndex:at + 3];
 }
 
 void MgrRunSetup(const fs::path& data_root, MgrSetupReason reason,
