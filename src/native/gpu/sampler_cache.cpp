@@ -107,6 +107,15 @@ bool IsNearest(xe::TextureFilter filter) {
   return filter == xe::TextureFilter::kPoint;
 }
 
+// Max anisotropy the fetch constant asks for: kMax_1_1..kMax_16_1 = 1..16x;
+// disabled and kUseFetchConst (no separate register here) give 0.
+i32 GameAnisotropy(xe::AnisoFilter filter) {
+  const u32 level = static_cast<u32>(filter);
+  constexpr u32 kFirst = static_cast<u32>(xe::AnisoFilter::kMax_1_1),
+                kLast = static_cast<u32>(xe::AnisoFilter::kMax_16_1);
+  return level >= kFirst && level <= kLast ? i32(1u << (level - kFirst)) : 0;
+}
+
 } // namespace
 
 plume::RenderSamplerDesc DecodeFromFetch(const u32 fc[6]) {
@@ -125,11 +134,13 @@ plume::RenderSamplerDesc DecodeFromFetch(const u32 fc[6]) {
   d.mipmapMode = IsNearest(fetch.mip_filter) ? plume::RenderMipmapMode::NEAREST
                                              : plume::RenderMipmapMode::LINEAR;
 
-  // Anisotropy is off by default, as BD's fetch constant sets aniso_filter to
-  // 0. bd_anisotropy opts in, and only when every filter is already LINEAR:
-  // D3D12_FILTER_ANISOTROPIC hardcodes LINEAR min/mag, so enabling aniso on a
-  // POINT sampler silently upgrades it to bilinear on D3D12 but not on Vulkan.
-  const i32 aniso = Settings::Get().Anisotropy();
+  // "Game default" (0) keeps the fetch constant's own aniso_filter (most MGR
+  // samplers set 0 = disabled); a forced level only applies when every filter
+  // is already LINEAR: D3D12_FILTER_ANISOTROPIC hardcodes LINEAR min/mag, so
+  // enabling aniso on a POINT sampler silently upgrades it to bilinear on
+  // D3D12 but not on Vulkan.
+  const i32 forced = Settings::Get().Anisotropy();
+  const i32 aniso = forced > 0 ? forced : GameAnisotropy(fetch.aniso_filter);
   const bool aniso_on = aniso > 0 &&
                         d.mipmapMode == plume::RenderMipmapMode::LINEAR &&
                         d.minFilter == plume::RenderFilter::LINEAR &&

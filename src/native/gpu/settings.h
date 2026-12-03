@@ -73,6 +73,9 @@ f32 SceneInputScale();
 // True while the scene renders at SceneInputScale() and is upscaled to
 // SceneRenderScale() before the composite.
 bool UpscalerActive();
+// UpscalerActive() for other threads (the Options menu): set at the end of
+// RefreshRenderTargetSettings, so it may lag one frame.
+bool UpscalerActiveForUi();
 // The largest output/input ratio the upscaler supports; 1 (the default)
 // leaves it off.
 void SetMaxUpscaleRatio(f32 ratio);

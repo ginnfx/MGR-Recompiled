@@ -26,6 +26,8 @@
 #include <rex/cvar.h>
 #include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
 #include <SDL3/SDL.h>
 
 #include <dlfcn.h>
@@ -47,7 +49,7 @@
 
 namespace {
 
-enum class Action { kPress, kStick, kKey, kCapture, kMark, kSet, kSave, kQuit };
+enum class Action { kPress, kStick, kKey, kCapture, kMark, kSet, kSave, kQuit, kMem };
 
 struct Event {
   uint64_t frame;
@@ -140,6 +142,10 @@ bool ParseAction(std::istringstream& in, Event& e) {
   }
   if (verb == "quit") {
     e.action = Action::kQuit;
+    return true;
+  }
+  if (verb == "mem") {
+    e.action = Action::kMem;
     return true;
   }
   return false;
@@ -326,7 +332,28 @@ void PushKeyEdges(Script& s, const Event& e, uint64_t frame) {
   SDL_PushEvent(&key);
 }
 
-// Mark, capture, set, save and quit at this frame. Input actions are handled
+// Used and free MiB of the guest heaps the game allocates from (virtual 4K/64K pages,
+// physical 4K/64K/16M pages).
+void LogGuestMemory(uint64_t frame) {
+  auto* memory = REX_KERNEL_MEMORY();
+  std::string line;
+  const struct { bool physical; uint32_t page; const char* name; } heaps[] = {
+      {false, 0x1000, "v4k"}, {false, 0x10000, "v64k"},
+      {true, 0x1000, "p4k"}, {true, 0x10000, "p64k"}, {true, 0x1000000, "p16m"}};
+  for (const auto& h : heaps) {
+    const auto* heap = memory->LookupHeapByType(h.physical, h.page);
+    if (!heap) continue;
+    const double mib = heap->page_size() / (1024.0 * 1024.0);
+    const uint32_t total = heap->total_page_count(), free_pages = heap->unreserved_page_count();
+    char part[96];
+    std::snprintf(part, sizeof(part), " %s@%08x used=%.0f free=%.0f", h.name, heap->heap_base(),
+                  (total - free_pages) * mib, free_pages * mib);
+    line += part;
+  }
+  std::fprintf(stderr, "[mgr-test] frame %llu mem MiB%s\n", (unsigned long long)frame, line.c_str());
+}
+
+// Mark, capture, set, save, mem and quit at this frame. Input actions are handled
 // by the callers.
 void RunEvent(Script& s, const Event& e, uint64_t frame, bool& quit) {
   if (e.action == Action::kMark) {
@@ -347,6 +374,8 @@ void RunEvent(Script& s, const Event& e, uint64_t frame, bool& quit) {
     std::fprintf(stderr, "[mgr-test] frame %llu save%s\n", (unsigned long long)frame,
                  s.save_handler ? "" : " (no handler)");
     if (s.save_handler) s.save_handler();
+  } else if (e.action == Action::kMem) {
+    LogGuestMemory(frame);
   } else if (e.action == Action::kQuit) {
     quit = true;
   }
