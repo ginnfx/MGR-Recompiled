@@ -1,0 +1,66 @@
+name: Bug report
+description: Something broke, crashed or looks wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting
+        Fill in what you can, "not sure" is a fine answer
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you were doing and what went wrong, screenshots or videos help a lot (drag them into the box)
+      placeholder: Game froze on the loading screen after the first boss
+    validations:
+      required: true
+
+  - type: dropdown
+    id: when
+    attributes:
+      label: When did it happen?
+      options:
+        - During setup (picking the game or DLC)
+        - When opening the app
+        - In menus
+        - While playing
+        - Something else
+    validations:
+      required: true
+
+  - type: input
+    id: mac
+    attributes:
+      label: Which Mac?
+      description: Apple menu (top left) > About This Mac, copy the chip and macOS lines
+      placeholder: MacBook Air, Apple M2, macOS Tahoe 26.1
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: With the app open, click MGR Recompiled in the menu bar > About MGR Recompiled
+      placeholder: 0.1.0
+
+  - type: checkboxes
+    id: extras
+    attributes:
+      label: Anything extra installed?
+      options:
+        - label: Title update 4
+        - label: DLC
+        - label: Mods
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: |
+        In Finder press Cmd+Shift+G, paste the line below and press Return
+        `~/Library/Application Support/MGR-Recompiled/logs`
+        Drag the newest file into this box
+        Please don't attach game files or saves

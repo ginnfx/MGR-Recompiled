@@ -30,3 +30,10 @@ dist/
 
 # research notes on game data
 research/
+
+# Contributor docs (the *.md rule above hides other notes)
+!CONTRIBUTING.md
+!.github/pull_request_template.md
+
+# Local tool state
+.pytest_cache/

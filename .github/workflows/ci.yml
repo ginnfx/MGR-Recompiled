@@ -1,0 +1,48 @@
+# Checks that need no game files: converter tests, package script checks, clang-format on changed lines
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  converter:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pytest
+      - run: python -m pytest -q tools/mods/tests
+
+  package-script:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/package_version_test.sh
+
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get install -y clang-format
+      - name: clang-format on changed lines
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then base="$(git rev-parse HEAD~1)"; fi
+          out="$(git clang-format --diff --extensions c,cc,cpp,h,hpp,inc,m,mm "$base" HEAD)" || true
+          echo "$out"
+          if [[ "$out" == diff* ]]; then
+            echo "::error::run git clang-format $base on your changes"
+            exit 1
+          fi
