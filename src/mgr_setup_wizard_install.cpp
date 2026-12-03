@@ -52,7 +52,7 @@ void SetupWizard::ContentInstall(ui::Panel& p) {
   std::snprintf(pct, sizeof(pct), "%d%%", int(fraction * 100));
   p.Progress(fraction, pct, {});
   if (confirm_cancel_) {
-    p.Alert("Are you sure you want to cancel the installation?");
+    p.Alert("Cancel the install?");
     p.Option("keep", "No");
     p.Option("stop", "Yes", {}, true);
   } else {

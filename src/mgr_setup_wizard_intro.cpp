@@ -5,7 +5,7 @@ namespace mgr_setup_wizard_detail {
 void SetupWizard::ContentIntro(ui::Panel& p) {
   p.Heading("Setup");
   if (reason_ == MgrSetupReason::kDamaged) {
-    p.Help("Your game files didn't pass the launch check. Add your copy again.");
+    p.Help("Your game files need to be added again.");
   } else if (reason_ == MgrSetupReason::kRequested || reason_ == MgrSetupReason::kAddContent) {
     p.Help("The game is already installed.");
     p.Option("play", "Play");
@@ -13,7 +13,7 @@ void SetupWizard::ContentIntro(ui::Panel& p) {
     p.Option("intro-next", "Reinstall", {}, true);
     return;
   } else {
-    p.Help("Install your own Xbox 360 copy of Metal Gear Rising: Revengeance.");
+    p.Help("Install your Xbox 360 copy of the game.");
   }
   p.Option("intro-next", "Install");
   p.Option("quit", "Quit", {}, true);

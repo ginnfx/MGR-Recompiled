@@ -12,7 +12,7 @@ uint64_t SetupWizard::RequiredBytes() {
 
 void SetupWizard::ContentSpace(ui::Panel& p) {
   p.Heading("Install");
-  p.Help("The files are copied and checked against the supported disc.");
+  p.Help("");
   const uint64_t required = RequiredBytes() + kSpaceMargin;
   std::error_code ec;
   const auto space = fs::space(data_root_.parent_path(), ec);

@@ -134,18 +134,15 @@ XexCheck CheckXex(std::span<const uint8_t> xex, uint64_t expected_xxh3) {
 const char* Describe(XexCheck check) {
   switch (check) {
     case XexCheck::kOk:
-      return "This is the supported copy of Metal Gear Rising: Revengeance.";
+      return "Supported copy.";
     case XexCheck::kNotXex:
-      return "This doesn't look like an Xbox 360 game. Choose a disc image (.iso) or a "
-             "folder that contains default.xex.";
+      return "Not an Xbox 360 game.";
     case XexCheck::kOtherGame:
-      return "This is a different Xbox 360 game. Choose Metal Gear Rising: Revengeance.";
+      return "A different Xbox 360 game.";
     case XexCheck::kOtherVersion:
-      return "This is another release of Metal Gear Rising: Revengeance. Only the Xbox 360 "
-             "USA/Europe disc (title 4B4E080A, media ID 6CC18291) is supported.";
+      return "Unsupported release. Only the USA/Europe disc works.";
     case XexCheck::kModified:
-      return "This copy's default.xex has been modified or is damaged. Use an unmodified "
-             "dump of the disc.";
+      return "default.xex is modified or damaged.";
   }
   return "";
 }
