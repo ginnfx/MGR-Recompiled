@@ -1,5 +1,7 @@
 #include "mgr_uninstall.h"
 
+#include "mgr_bundle_paths.h"
+
 #include <filesystem>
 #include <fstream>
 
@@ -99,6 +101,25 @@ void TestMissingPartsAreLeftOut(const fs::path& base) {
   assert(mgr_uninstall::MakePlan(base / "no-such-folder").items.empty());
 }
 
+// Game files setup put on another drive go too, beside the data folder.
+void TestGameOnAnotherDrive(const fs::path& base) {
+  const fs::path root = base / "moved-data";
+  const fs::path drive = base / "drive" / "MGR-Recompiled";
+  fs::remove_all(root);
+  fs::remove_all(base / "drive");
+  Write(root / "mgr.toml", 10);
+  Write(drive / "game/default.xex", 10);
+  assert(mgr_bundle::SetContentRoot(root, drive));
+  assert(mgr_bundle::ContentRoot(root) == drive);
+  assert(mgr_bundle::Layout(root).game == drive / "game");
+  const auto plan = mgr_uninstall::MakePlan(root);
+  assert(Has(Find(plan, Part::kGame)->paths, drive / "game"));
+  const auto all = mgr_uninstall::PathsToTrash(plan, {Part::kGame, Part::kSaves});
+  assert(Has(all, root) && Has(all, drive / "game") && all.size() == 2);
+  assert(mgr_bundle::SetContentRoot(root, root));
+  assert(mgr_bundle::ContentRoot(root) == root);
+}
+
 void TestSizeText() {
   assert(mgr_uninstall::SizeText(512) == "512 bytes");
   assert(mgr_uninstall::SizeText(3 * 1000 * 1000) == "3.0 MB");
@@ -116,6 +137,7 @@ int main() {
   TestEverythingTrashesTheWholeFolder(root);
   TestNothingChosenTrashesNothing(root);
   TestMissingPartsAreLeftOut(base);
+  TestGameOnAnotherDrive(base);
   TestSizeText();
   fs::remove_all(base);
   std::cout << "uninstall checks passed\n";

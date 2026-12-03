@@ -1,6 +1,7 @@
 // Title update 4 install: hard-link game tree + files extracted from the package.
 #include "mgr_title_update.h"
 
+#include "mgr_bundle_paths.h"
 #include "mgr_safe_files.h"
 
 #include <rex/filesystem.h>
@@ -127,7 +128,10 @@ bool AddUpdateFiles(const fs::path& package, const fs::path& game_root, std::str
 
 }  // namespace
 
-fs::path TitleUpdateGameRoot(const fs::path& data_root) { return data_root / kTitleUpdateGameDir; }
+// Beside game/, wherever setup put it: the hard links need the same drive.
+fs::path TitleUpdateGameRoot(const fs::path& data_root) {
+  return mgr_bundle::ContentRoot(data_root) / kTitleUpdateGameDir;
+}
 fs::path TitleUpdateDataRoot(const fs::path& data_root) {
   return TitleUpdateGameRoot(data_root) / kTitleUpdateDataDir;
 }
@@ -147,7 +151,7 @@ bool HasStrayPatchFile(const fs::path& game_root) {
 InstallResult InstallTitleUpdate(const fs::path& package, const fs::path& data_root) {
   const TitleUpdatePackage info = CheckTitleUpdate(package);
   if (info.check != TitleUpdateCheck::kOk) return Fail(Describe(info.check));
-  const fs::path game = data_root / "game";
+  const fs::path game = mgr_bundle::ContentRoot(data_root) / "game";
   if (!IsInstalled(game)) return Fail("Install the game from the disc first, then add title update 4.");
 
   const fs::path final_root = TitleUpdateGameRoot(data_root);

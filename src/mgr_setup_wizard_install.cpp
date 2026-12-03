@@ -11,6 +11,15 @@ void SetupWizard::StartInstall() {
     dlc = dlc_;
     title_update = title_update_;
   }
+  if (!add_content_) {
+    std::error_code ec;
+    fs::create_directories(install_root_, ec);
+    if (ec || !mgr_bundle::SetContentRoot(data_root_, install_root_)) {
+      result_ = {false, false, "Could not write to " + Tilde(install_root_) + "."};
+      Go(Screen::kFailed);
+      return;
+    }
+  }
   total_bytes_ = RequiredBytes();
   cancel_ = false;
   confirm_cancel_ = false;

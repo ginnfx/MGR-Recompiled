@@ -4,7 +4,12 @@ namespace mgr_setup_wizard_detail {
 
 void SetupWizard::ContentIntro(ui::Panel& p) {
   p.Heading("Setup");
-  if (reason_ == MgrSetupReason::kDamaged) {
+  if (LocationMissing()) {
+    p.Help("The game files are on a drive that isn't connected.");
+    p.Alert("Connect " + Tilde(install_root_.parent_path()) +
+                " and open the app again, or install again.",
+            ui::kIce);
+  } else if (reason_ == MgrSetupReason::kDamaged) {
     p.Help("Your game files need to be added again.");
   } else if (reason_ == MgrSetupReason::kRequested || reason_ == MgrSetupReason::kAddContent) {
     p.Help("The game is already installed.");
