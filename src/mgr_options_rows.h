@@ -28,7 +28,10 @@ extern const std::span<const Choice> kScale;
 std::span<const Option> VideoRows();
 std::span<const Option> MiscRows();
 std::span<const Option> CheatRows();
-// Keyboard and mouse binds (keybind_* cvars); a row with no choices.
+// Keyboard and mouse binds (keybind_* cvars, rows with no choices), then the
+// controller remap (pad_* cvars, rows with choices).
 std::span<const Option> ControlRows();
+// A keyboard bind row on the Controls page.
+inline bool IsKeyRow(const Option& option) { return option.choices.empty(); }
 
 }  // namespace mgr_options_rows

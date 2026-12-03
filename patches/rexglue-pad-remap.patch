@@ -1,0 +1,185 @@
+--- a/src/input/sdl/sdl_input_driver.cpp
++++ b/src/input/sdl/sdl_input_driver.cpp
+@@ -19,6 +19,7 @@
+ #include <rex/chrono/clock.h>
+ #include <rex/cvar.h>
+ #include <rex/input/flags.h>
++#include <rex/input/pad_remap.h>
+ #include <rex/input/sdl/sdl_input_driver.h>
+ #include <rex/logging.h>
+ #include <rex/ui/virtual_key.h>
+@@ -26,6 +27,21 @@
+ REXCVAR_DEFINE_STRING(hid_mappings_file, "gamecontrollerdb.txt", "Input",
+                       "Path to SDL gamecontroller mappings file");
+ 
++// MGR port: the controller button or trigger each game button reads (A, B, X,
++// Y, LB, RB, LT, RT, LS, RS, BACK, START).
++REXCVAR_DEFINE_STRING(pad_a, "A", "Input", "Controller input for the A button");
++REXCVAR_DEFINE_STRING(pad_b, "B", "Input", "Controller input for the B button");
++REXCVAR_DEFINE_STRING(pad_x, "X", "Input", "Controller input for the X button");
++REXCVAR_DEFINE_STRING(pad_y, "Y", "Input", "Controller input for the Y button");
++REXCVAR_DEFINE_STRING(pad_left_shoulder, "LB", "Input", "Controller input for LB");
++REXCVAR_DEFINE_STRING(pad_right_shoulder, "RB", "Input", "Controller input for RB");
++REXCVAR_DEFINE_STRING(pad_left_trigger, "LT", "Input", "Controller input for LT");
++REXCVAR_DEFINE_STRING(pad_right_trigger, "RT", "Input", "Controller input for RT");
++REXCVAR_DEFINE_STRING(pad_lstick_press, "LS", "Input", "Controller input for the left stick press");
++REXCVAR_DEFINE_STRING(pad_rstick_press, "RS", "Input", "Controller input for the right stick press");
++REXCVAR_DEFINE_STRING(pad_back, "BACK", "Input", "Controller input for Back");
++REXCVAR_DEFINE_STRING(pad_start, "START", "Input", "Controller input for Start");
++
+ namespace rex::input::sdl {
+ 
+ namespace {
+@@ -33,6 +49,33 @@
+ // SDL clamps to SDL_MAX_RUMBLE_DURATION_MS, which is not a public constant.
+ constexpr uint32_t kRumbleDurationMs = 0xFFFF;
+ 
++// The pad_* cvars as a remap, in PadInput order; a value that is not a
++// controller input keeps the button where it is.
++PadRemap CurrentPadRemap() {
++  const std::array<std::string, kPadInputCount> values = {
++      REXCVAR_GET(pad_a),           REXCVAR_GET(pad_b),           REXCVAR_GET(pad_x),
++      REXCVAR_GET(pad_y),           REXCVAR_GET(pad_left_shoulder), REXCVAR_GET(pad_right_shoulder),
++      REXCVAR_GET(pad_left_trigger), REXCVAR_GET(pad_right_trigger), REXCVAR_GET(pad_lstick_press),
++      REXCVAR_GET(pad_rstick_press), REXCVAR_GET(pad_back),        REXCVAR_GET(pad_start)};
++  PadRemap remap = kPadIdentity;
++  for (size_t i = 0; i < kPadInputCount; ++i) {
++    if (const auto input = ParsePadInput(values[i])) remap[i] = *input;
++  }
++  return remap;
++}
++
++// The gamepad as the game sees it, after the remap.
++X_INPUT_GAMEPAD Remapped(const X_INPUT_GAMEPAD& physical) {
++  const PadState in{static_cast<uint16_t>(physical.buttons), physical.left_trigger,
++                    physical.right_trigger};
++  const PadState out = ApplyPadRemap(in, CurrentPadRemap());
++  X_INPUT_GAMEPAD pad = physical;
++  pad.buttons = out.buttons;
++  pad.left_trigger = out.left_trigger;
++  pad.right_trigger = out.right_trigger;
++  return pad;
++}
++
+ const char* JoystickTypeName(SDL_JoystickType t) {
+   switch (t) {
+     case SDL_JOYSTICK_TYPE_UNKNOWN:
+@@ -340,6 +383,7 @@
+     controller->state_changed = false;
+   }
+   std::memcpy(out_state, &controller->state, sizeof(*out_state));
++  out_state->gamepad = Remapped(controller->state.gamepad);
+   if (!is_active) {
+     // Simulate an "untouched" controller. When we become active again the
+     // pressed buttons aren't lost and will be visible again.
+@@ -438,9 +482,10 @@
+   // If input is not active (e.g. due to a dialog overlay), force buttons to
+   // "unpressed". The algorithm will automatically send UP events when
+   // 'is_active()' goes low and DOWN events when it goes high again.
++  const X_INPUT_GAMEPAD gamepad = Remapped(controller->state.gamepad);
+   const uint64_t curr_butts =
+-      is_active ? (static_cast<uint64_t>(static_cast<uint16_t>(controller->state.gamepad.buttons)) |
+-                   AnalogToKeyfield(controller->state.gamepad))
++      is_active ? (static_cast<uint64_t>(static_cast<uint16_t>(gamepad.buttons)) |
++                   AnalogToKeyfield(gamepad))
+                 : uint64_t(0);
+   KeystrokeState& last = controller->keystroke;
+ 
+diff --git a/include/rex/input/pad_remap.h b/include/rex/input/pad_remap.h
+new file mode 100644
+index 0000000..347e70d
+--- /dev/null
++++ b/include/rex/input/pad_remap.h
+@@ -0,0 +1,92 @@
++/**
++ * @file    input/pad_remap.h
++ * @brief   Moves a controller's buttons and triggers to other game buttons.
++ *
++ * MGR port. Each game button reads one physical button or trigger; the
++ * pad_* cvars (sdl_input_driver.cpp) name it. Self-contained so it can be
++ * checked without the rest of the SDK.
++ */
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <cctype>
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <string_view>
++
++namespace rex::input {
++
++// The buttons and triggers that can be moved. D-pad and sticks stay put.
++enum class PadInput : uint8_t { A, B, X, Y, LB, RB, LT, RT, LS, RS, Back, Start };
++inline constexpr size_t kPadInputCount = 12;
++
++// [game input] = the physical input that drives it.
++using PadRemap = std::array<PadInput, kPadInputCount>;
++
++// The parts of X_INPUT_GAMEPAD a remap changes.
++struct PadState {
++  uint16_t buttons = 0;
++  uint8_t left_trigger = 0;
++  uint8_t right_trigger = 0;
++};
++
++// Names used by the pad_* cvars, in PadInput order.
++inline constexpr std::array<std::string_view, kPadInputCount> kPadInputNames = {
++    "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "LS", "RS", "BACK", "START"};
++
++// XInput button bits, 0 for the triggers.
++inline constexpr std::array<uint16_t, kPadInputCount> kPadInputBits = {
++    0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0, 0, 0x0040, 0x0080, 0x0020, 0x0010};
++
++// A trigger past this counts as a pressed button (XINPUT_GAMEPAD_TRIGGER_THRESHOLD).
++inline constexpr uint8_t kPadTriggerThreshold = 30;
++
++inline constexpr PadRemap kPadIdentity = {
++    PadInput::A,  PadInput::B,  PadInput::X,  PadInput::Y,  PadInput::LB,   PadInput::RB,
++    PadInput::LT, PadInput::RT, PadInput::LS, PadInput::RS, PadInput::Back, PadInput::Start};
++
++// Case does not matter; anything else is nullopt.
++inline std::optional<PadInput> ParsePadInput(std::string_view text) {
++  for (size_t i = 0; i < kPadInputCount; ++i) {
++    const std::string_view name = kPadInputNames[i];
++    if (text.size() == name.size() &&
++        std::equal(text.begin(), text.end(), name.begin(),
++                   [](char a, char b) { return std::toupper(static_cast<unsigned char>(a)) == b; })) {
++      return static_cast<PadInput>(i);
++    }
++  }
++  return std::nullopt;
++}
++
++// How far a physical input is pressed, 0..255.
++inline uint8_t PadLevel(const PadState& pad, PadInput input) {
++  if (input == PadInput::LT) return pad.left_trigger;
++  if (input == PadInput::RT) return pad.right_trigger;
++  return (pad.buttons & kPadInputBits[static_cast<size_t>(input)]) ? 0xFF : 0;
++}
++
++// The state the game sees. A trigger moved to a button presses it past the
++// threshold; a button moved to a trigger pulls it fully. Two game inputs may
++// read the same physical one.
++inline PadState ApplyPadRemap(const PadState& physical, const PadRemap& remap) {
++  if (remap == kPadIdentity) return physical;
++  uint16_t movable = 0;
++  for (const uint16_t bit : kPadInputBits) movable |= bit;
++  PadState out{static_cast<uint16_t>(physical.buttons & ~movable), 0, 0};
++  for (size_t game = 0; game < kPadInputCount; ++game) {
++    const uint8_t level = PadLevel(physical, remap[game]);
++    const auto input = static_cast<PadInput>(game);
++    if (input == PadInput::LT) {
++      out.left_trigger = std::max(out.left_trigger, level);
++    } else if (input == PadInput::RT) {
++      out.right_trigger = std::max(out.right_trigger, level);
++    } else if (level > kPadTriggerThreshold) {
++      out.buttons |= kPadInputBits[game];
++    }
++  }
++  return out;
++}
++
++}  // namespace rex::input
