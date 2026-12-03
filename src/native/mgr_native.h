@@ -47,6 +47,11 @@ void MgrNativeStopOverlayOnly();
 // before the device is up.
 int MgrNativeMaxMSAA();
 
+// True while the scene renders below the internal resolution and MetalFX
+// upscales it (mgr_upscaler is on and the device supports the ratio). Updated
+// once per present on the render thread; a read may lag one frame.
+bool MgrNativeUpscalerActive();
+
 // Test harness capture: the next presented frame as R8G8B8X8. False when no
 // frame was presented within the timeout.
 bool MgrNativeCapture(rex::ui::RawImage& image);

@@ -69,6 +69,7 @@ void TraceLevel(mgr_lod::Mode mode, int32_t level, uint32_t max_level) {
 
 void MgrApplyLod(std::string_view value) {
   lod_mode.store(mgr_lod::Parse(value), std::memory_order_relaxed);
+  std::fprintf(stderr, "[mgr-apply] lod=%.*s\n", int(value.size()), value.data());
 }
 
 // LOD level chooser: r3 = LOD block, f1 = camera distance, f2 = size metric,

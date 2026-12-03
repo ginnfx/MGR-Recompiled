@@ -17,6 +17,7 @@
 #include "gpu/capture.h"
 #include "gpu/device.h"
 #include "gpu/imgui_overlay_drawer.h"
+#include "gpu/settings.h"
 #include "platform/native_window.h"
 
 REXCVAR_DEFINE_STRING(mgr_renderer, "native", "MGR/Graphics",
@@ -123,6 +124,8 @@ void MgrNativeStopOverlayOnly() {
   if (g_overlay_ticker.joinable()) g_overlay_ticker.join();
   gpu::Video::SetOverlayDrawHook(nullptr);
 }
+
+bool MgrNativeUpscalerActive() { return gpu::UpscalerActiveForUi(); }
 
 int MgrNativeMaxMSAA() {
   const auto mask = gpu::state().supported_sample_mask;

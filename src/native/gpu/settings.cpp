@@ -8,9 +8,11 @@
  * Adapted for MGR (see settings.h).
  */
 #include <algorithm>
+#include <atomic>
 #include "gpu/settings.h"
 #include "gpu/pipeline/pso_recorder.h"
 
+#include <cstdio>
 #include <format>
 #include <string>
 
@@ -111,6 +113,7 @@ bool g_transparency_aa = false;
 u32 g_target_generation = 1;
 f32 g_max_upscale = 1.0f;
 bool g_status_published = false;
+std::atomic<bool> g_upscaler_active_ui{false};
 
 // The Options menu reads mgr_resolution_status ("requested|state|active|reason",
 // scales as "1", "1.5", "2", "3"; src/mgr_settings.h). This renderer applies a
@@ -130,6 +133,8 @@ f32 SceneRenderScale() { return g_scene_scale; }
 f32 SceneInputScale() { return g_scene_input_scale; }
 
 bool UpscalerActive() { return g_scene_input_scale != g_scene_scale; }
+
+bool UpscalerActiveForUi() { return g_upscaler_active_ui.load(std::memory_order_relaxed); }
 
 void SetMaxUpscaleRatio(f32 ratio) { g_max_upscale = std::max(1.0f, ratio); }
 
@@ -155,6 +160,7 @@ void RefreshRenderTargetSettings() {
     PublishResolutionStatus(scene);
   g_scene_scale = scene;
   g_scene_input_scale = input;
+  g_upscaler_active_ui.store(input != scene, std::memory_order_relaxed);
   g_shadow_scale = shadow;
   // Transparency AA only matters while MSAA is on (alpha-to-coverage), but a
   // toggle then changes the scene pipelines' state, so it needs the same pass.
@@ -163,6 +169,10 @@ void RefreshRenderTargetSettings() {
   g_msaa = msaa;
   g_transparency_aa = transparencyAA;
   ++g_target_generation;
+  // One line per change, so a scripted run can check that an Options change
+  // reached the renderer (tools/tests/options_apply.sh).
+  std::fprintf(stderr, "[mgr-apply] targets scene=%g input=%g shadow=%g msaa=%d taa=%d\n", scene, input,
+               shadow, msaa, int(transparencyAA));
   if (aa_state_changed)
     OnMSAAChanged();
 }

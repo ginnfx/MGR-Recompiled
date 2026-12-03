@@ -36,7 +36,7 @@ namespace {
 // Every graphics, video and screen option, in one scrolling page.
 const Option kVideo[] = {
   {"fullscreen", "FULLSCREEN", "Uses the current display in fullscreen mode.", kBool},
-  {"mgr_output_resolution", "OUTPUT RESOLUTION", "Resizes the completed image. Internal rendering detail is controlled separately.", kOutput},
+  {"mgr_output_resolution", "OUTPUT RESOLUTION", "Resizes the completed image. Internal rendering detail is controlled separately.", kOutput, Renderer::Xenos},
   kInternalResolution,
   {"mgr_upscaler", "UPSCALING", "Renders below the internal resolution and rebuilds the detail with MetalFX. Turns anti-aliasing off.", kUpscaler, Renderer::Native},
   {"mgr_msaa", "ANTI-ALIASING", "Multisampling smooths jagged edges. Higher settings cost frame rate.", kMsaa, Renderer::Native},

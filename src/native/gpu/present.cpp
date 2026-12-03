@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <thread>
@@ -57,9 +58,15 @@ std::unique_lock<std::mutex> LockUnlessInOverlayHook(VideoState &s) {
 namespace {
 
 void ApplyVsync(VideoState &s) {
-  if (s.swap_chain) {
-    s.swap_chain->setVsyncEnabled(Settings::Get().Vsync());
+  if (!s.swap_chain)
+    return;
+  const bool vsync = Settings::Get().Vsync();
+  static int s_logged = -1;  // render thread only
+  if (s_logged != int(vsync)) {
+    std::fprintf(stderr, "[mgr-apply] vsync=%d\n", int(vsync));
+    s_logged = int(vsync);
   }
+  s.swap_chain->setVsyncEnabled(vsync);
 }
 
 constexpr i32 kIdleFPS = 30;
