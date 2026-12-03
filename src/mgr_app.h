@@ -16,6 +16,7 @@
 #include <rex/system/interfaces/graphics.h>
 #include <rex/input/input_system.h>
 #include <rex/ui/keybinds.h>
+#include <rex/ui/overlay/achievement_notification.h>
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/immediate_drawer.h>
 #include <rex/ui/presenter.h>
@@ -32,6 +33,7 @@
 #include "mgr_native_options.h"
 #include "mgr_menu_fonts.h"
 #include "mgr_test_script.h"
+#include "mgr_toast.h"
 #include "mgr_updater.h"
 #if MGR_NATIVE_RENDERER
 #include "native/mgr_native.h"
@@ -50,6 +52,7 @@ void MgrPromptDeviceInstall();               // mgr_prompt_device.cpp
 void MgrPromptDeviceUninstall();
 void MgrApplySettings();                     // mgr_settings.cpp
 void MgrStopSessionLog();
+void MgrTestUnlockInstall();  // mgr_test_unlock.cpp
 
 class MgrApp : public rex::ReXApp {
  public:
@@ -183,6 +186,18 @@ class MgrApp : public rex::ReXApp {
     }
     InstallGameUi(nullptr);
   }
+
+  // The SDK toast needs its ImGui drawer, which the native renderer never
+  // makes (its version returns nullptr): the toast host draws on the game's
+  // presents instead, and also shows the achievements list (F7). The SDK
+  // calls this on the UI thread before OnPreLaunchModule and owns the result.
+  std::unique_ptr<rex::ui::AchievementNotificationDialog> CreateAchievementNotificationDialog()
+      override {
+    if (!mgrn::NativeRendererActive()) return rex::ReXApp::CreateAchievementNotificationDialog();
+    auto host = MgrCreateToastHost(window());
+    if (host) MgrAddAchievementsMenuItem();
+    return host;
+  }
 #endif
 
  private:
@@ -315,6 +330,7 @@ class MgrApp : public rex::ReXApp {
           });
         });
     MgrGameOptionsInstall();
+    MgrTestUnlockInstall();
     MgrNativeOptionsConfigure(config_path_);
     // The retail Options lifecycle owns normal settings access. The legacy
     // host dialog is available only when explicitly enabling developer tools.
