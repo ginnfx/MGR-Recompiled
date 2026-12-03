@@ -1,5 +1,7 @@
 #include "mgr_uninstall.h"
 
+#include "mgr_bundle_paths.h"
+
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -87,6 +89,12 @@ Plan MakePlan(const fs::path& data_root) {
                                 data_root / "game.old",      data_root / "game-tu4",
                                 data_root / "game-tu4.partial", data_root / "game-tu4.old", data_root / "dlc",
                                 data_root / "cache",         data_root / "logs"};
+  // Game files setup put on another drive (mgr_bundle::ContentRoot).
+  if (const fs::path content = mgr_bundle::ContentRoot(data_root); content != data_root) {
+    for (const char* name :
+         {"game", "game.partial", "game.old", "game-tu4", "game-tu4.partial", "game-tu4.old"})
+      game.push_back(content / name);
+  }
   for (auto& content : InstalledDlc(data_root / "user")) game.push_back(std::move(content));
   Add(plan, Part::kGame, "Game files, title update and DLC", std::move(game), true, seen);
   Add(plan, Part::kModTools, "Mod tools",
@@ -97,11 +105,11 @@ Plan MakePlan(const fs::path& data_root) {
 }
 
 std::vector<fs::path> PathsToTrash(const Plan& plan, const std::set<Part>& chosen) {
-  const bool everything =
-      !plan.items.empty() &&
-      std::all_of(plan.items.begin(), plan.items.end(), [&](const Item& item) { return chosen.contains(item.part); });
-  if (everything) return {plan.root};
+  const bool everything = !plan.items.empty() &&
+                          std::all_of(plan.items.begin(), plan.items.end(),
+                                      [&](const Item& item) { return chosen.contains(item.part); });
   std::vector<fs::path> paths;
+  if (everything) paths.push_back(plan.root);
   for (const auto& item : plan.items)
     if (chosen.contains(item.part)) paths.insert(paths.end(), item.paths.begin(), item.paths.end());
   std::vector<fs::path> outer;

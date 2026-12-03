@@ -9,7 +9,10 @@ No game files included, you need your own copy of the Xbox 360 game
 1. Download the `.dmg` from [releases](https://github.com/ginnfx/MGR-Recompiled/releases)
 2. Drag the app to Applications
 3. Open it and pick your disc image (`.iso`) or extracted game folder, the app copies it and checks it
-4. Optional: add DLC and title update 4 (files or folders)
+4. Optional: add DLC and title update 4 (packages or extracted folders)
+
+The game files can go on another drive, pick **Change Location** before you start
+Saves and settings stay on your Mac
 
 Supported disc: USA/Europe, title ID `4B4E080A`, media ID `6CC18291`, version 4
 Jetstream Sam, Blade Wolf and the VR missions need title update 4

@@ -130,7 +130,8 @@ class MgrApp : public rex::ReXApp {
   std::optional<rex::PathConfig> OnFinalizePaths(
       const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) override {
     if (!setup_reason_) return defaults;
-    const auto data_root = defaults.game_data_root.parent_path();
+    // Setup only runs for the bundle layout; the game folder may be on another drive.
+    const auto data_root = bundle_root_;
     auto finish = [this, defaults, data_root, resume = std::move(resume)](bool installed) {
       // Title update 4 added just now: continue in the TU4 build (and back).
       if (installed) SwitchBuildIfNeeded(data_root);
@@ -239,9 +240,8 @@ class MgrApp : public rex::ReXApp {
   std::optional<MgrSetupReason> SetupReasonFor(const rex::PathConfig& paths) const {
     if (!bundle_layout_) return std::nullopt;
     const auto& game = bundle_layout_->game;
-    const bool bundle_game =
-        paths.game_data_root == game ||
-        paths.game_data_root == mgr_install::TitleUpdateGameRoot(game.parent_path());
+    const bool bundle_game = paths.game_data_root == game ||
+                             paths.game_data_root == mgr_install::TitleUpdateGameRoot(bundle_root_);
     if (!bundle_game) return std::nullopt;
     const bool installed = mgr_install::IsInstalled(game);
     if (installed) {
@@ -255,6 +255,7 @@ class MgrApp : public rex::ReXApp {
   // The .app bundle is read-only: defaults move to Application Support, while
   // an explicit --flag or REX_* value still wins (#383: mgr.toml loads later).
   void ApplyBundlePaths(rex::PathConfig& paths, const std::filesystem::path& root) {
+    bundle_root_ = root;
     bundle_layout_ = mgr_bundle::Layout(root);
     const auto is_default = [](const char* name) {
       return rex::cvar::GetFlagSource(name) == rex::cvar::Source::kDefault;
@@ -490,6 +491,7 @@ class MgrApp : public rex::ReXApp {
   std::filesystem::path config_path_;
   std::filesystem::path game_root_;
   std::optional<mgr_bundle::DataLayout> bundle_layout_;
+  std::filesystem::path bundle_root_;  // the data folder bundle_layout_ was made from
   std::optional<MgrSetupReason> setup_reason_;
   std::unique_ptr<rex::ui::ImmediateDrawer> setup_immediate_;
   std::unique_ptr<rex::ui::ImGuiDrawer> setup_imgui_;
