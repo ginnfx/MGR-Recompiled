@@ -155,8 +155,8 @@ void EnqueueSceneMSAATwin(const PipelineState &resolved) {
   ms.sampleCount = msaa;
   // Alpha-tested draws switch to coverage under MSAA (mgr_transparency_aa),
   // as OnMSAAChanged does for the pipelines built at run time.
-  const AlphaTestVariant alpha = AlphaTestVariantFor(
-      ms.specConstants, ms.alphaBlendEnable, Settings::Get().TransparencyAA(), true);
+  const AlphaTestVariant alpha = AlphaTestVariantFor(ms.specConstants, ms.alphaBlendEnable,
+                                                     Settings::Get().TransparencyAA(), true);
   ms.specConstants = alpha.specConstants;
   ms.enableAlphaToCoverage = alpha.alphaToCoverage;
   EnqueuePipelinePriority(ms);
@@ -397,8 +397,8 @@ void CaptureMiss(const PipelineState &state, u32 renderPassId, u64 vsHash,
   // Mask config-dependent fields so captures are user-config-independent:
   // one sample, and the one-sample form of the alpha-test state.
   e.state.sampleCount = 1;
-  const AlphaTestVariant oneSample = AlphaTestVariantFor(
-      e.state.specConstants, e.state.alphaBlendEnable, false, false);
+  const AlphaTestVariant oneSample =
+      AlphaTestVariantFor(e.state.specConstants, e.state.alphaBlendEnable, false, false);
   e.state.specConstants = oneSample.specConstants;
   e.state.enableAlphaToCoverage = oneSample.alphaToCoverage;
   {

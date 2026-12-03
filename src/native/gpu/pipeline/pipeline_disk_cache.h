@@ -16,8 +16,7 @@ namespace mgrn::gpu {
 // Loads <cacheRoot>/pipelines.bin into the device's pipeline cache and starts
 // the periodic save. Call once, while no other thread creates pipelines. A
 // file from another build, driver or GPU is dropped and rebuilt.
-void LoadPipelineDiskCache(plume::RenderDevice *device,
-                           const std::filesystem::path &cacheRoot);
+void LoadPipelineDiskCache(plume::RenderDevice* device, const std::filesystem::path& cacheRoot);
 
 // True when this run started from a saved cache (false on a first launch or
 // after a stale file was dropped).
@@ -31,4 +30,4 @@ void NotePipelineDiskCacheBuild();
 // any thread.
 void SavePipelineDiskCache();
 
-} // namespace mgrn::gpu
+}  // namespace mgrn::gpu

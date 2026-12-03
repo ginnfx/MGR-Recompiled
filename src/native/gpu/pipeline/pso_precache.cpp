@@ -62,14 +62,12 @@ i64 NowMs() {
 void NoteItemDone() {
   g_totalDone.fetch_add(1, std::memory_order_relaxed);
   const u32 done = g_burstDone.fetch_add(1, std::memory_order_acq_rel) + 1;
-  if (done != g_burstQueued.load(std::memory_order_acquire))
-    return;
+  if (done != g_burstQueued.load(std::memory_order_acquire)) return;
   {
     std::lock_guard<std::mutex> lock(g_queueMutex);
     // Enqueues count under this lock, so equal counts here mean nothing is
     // queued or still compiling.
-    if (g_burstQueued.load(std::memory_order_acquire) != done)
-      return;
+    if (g_burstQueued.load(std::memory_order_acquire) != done) return;
     g_burstQueued.store(0, std::memory_order_release);
     g_burstDone.store(0, std::memory_order_release);
   }

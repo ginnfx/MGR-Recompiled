@@ -67,7 +67,7 @@ i32 Settings::AspectRatio() const {
 
 bool Settings::PSOPrecache() const {
   static const bool enabled = [] {
-    const char *value = std::getenv("MGR_PSO_PRECACHE");
+    const char* value = std::getenv("MGR_PSO_PRECACHE");
     return !(value && value[0] == '0');
   }();
   return enabled;
