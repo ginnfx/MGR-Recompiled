@@ -195,6 +195,10 @@ rm -f "$DMG"
 # dmgbuild lays out the installer window by writing .DS_Store itself, so Finder
 # never opens. Without it the image is still usable, just unarranged.
 DMGBUILD="${DMGBUILD:-$(command -v dmgbuild || true)}"
+# Releases need the arranged window (MGR_REQUIRE_DMGBUILD=1, set by release.sh).
+if [[ -z "$DMGBUILD" && "${MGR_REQUIRE_DMGBUILD:-0}" == 1 ]]; then
+  die "dmgbuild not found: pip install dmgbuild==1.6.5, or set DMGBUILD"
+fi
 if [[ -n "$DMGBUILD" ]]; then
   "$DMGBUILD" -s "$ROOT/tools/release/dmg_settings.py" -D "app=$APP" \
     -D "icon=$ROOT/cmake/macos/AppIcon.icns" "$APP_NAME" "$DMG" >/dev/null

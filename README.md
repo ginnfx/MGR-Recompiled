@@ -8,8 +8,9 @@ No game files included, you need your own copy of the Xbox 360 game
 
 1. Download the `.dmg` from [releases](https://github.com/ginnfx/MGR-Recompiled/releases)
 2. Drag the app to Applications
-3. Open it and pick your disc image (`.iso`) or extracted game folder, the app copies it and checks it
-4. Optional: add DLC and title update 4 (packages or extracted folders)
+3. Open it, if macOS says it can't check the app go to System Settings > Privacy & Security and click Open Anyway
+4. Pick your disc image (`.iso`) or extracted game folder, the app copies it and checks it
+5. Optional: add DLC and title update 4 (packages or extracted folders)
 
 The game files can go on another drive, pick **Change Location** before you start
 Saves and settings stay on your Mac
@@ -100,6 +101,7 @@ scripts/package-macos.sh
 
 Output goes to `dist/`
 `MGR_VERSION` sets the version, `SIGN_IDENTITY` signs with a Developer ID
+Releases need dmgbuild (`pip install dmgbuild==1.6.5`), `scripts/release.sh` explains notarizing
 
 Want to help? , read [CONTRIBUTING.md](CONTRIBUTING.md)
 
