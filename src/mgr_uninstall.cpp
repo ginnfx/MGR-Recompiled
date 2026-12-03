@@ -85,7 +85,7 @@ Plan MakePlan(const fs::path& data_root) {
   InodeSet seen;
   std::vector<fs::path> game = {data_root / "game",          data_root / "game.partial",
                                 data_root / "game.old",      data_root / "game-tu4",
-                                data_root / "game-tu4.partial", data_root / "dlc",
+                                data_root / "game-tu4.partial", data_root / "game-tu4.old", data_root / "dlc",
                                 data_root / "cache",         data_root / "logs"};
   for (auto& content : InstalledDlc(data_root / "user")) game.push_back(std::move(content));
   Add(plan, Part::kGame, "Game files, title update and DLC", std::move(game), true, seen);

@@ -39,6 +39,7 @@ struct Paths {
 
 // A new folder under mods_root for the converted mod: the input's name without
 // its extension ("HD Shadow.zip" -> "HD Shadow"), with " 2", " 3"... when taken.
+// Empty when every name up to " 999" is taken.
 [[nodiscard]] std::filesystem::path NewModFolder(const std::filesystem::path& mods_root,
                                                  const std::filesystem::path& input);
 

@@ -19,6 +19,7 @@
 #include "mgr_bundle_paths.h"
 #include "mgr_mods_report.h"
 #include "mgr_modtools.h"
+#include "mgr_safe_files.h"
 #include "mgr_setup.h"
 
 namespace {
@@ -143,7 +144,6 @@ std::string InstallZip(const fs::path& zip, const Source& source, const Context&
   if (!sha || *sha != source.sha256) return "The download is damaged (its checksum does not match). Try again.";
   const fs::path dir = context.tools.dir;
   const fs::path staging = fs::path(dir).concat(".new");
-  const fs::path old = fs::path(dir).concat(".old");
   std::error_code ec;
   fs::remove_all(staging, ec);
   fs::create_directories(staging, ec);
@@ -152,11 +152,8 @@ std::string InstallZip(const fs::path& zip, const Source& source, const Context&
   if (unzip.status != 0) return "Cannot unpack the download: " + LastLines(unzip.err, kErrorLinesShown);
   if (!fs::is_regular_file(mgr_modtools::PathsIn(staging).executable, ec))
     return "The download does not contain the converter.";
-  fs::remove_all(old, ec);
-  if (fs::exists(dir, ec)) fs::rename(dir, old, ec);
-  if (!ec) fs::rename(staging, dir, ec);
-  if (ec) return "Cannot move the mod tools into " + dir.string() + ": " + ec.message();
-  fs::remove_all(old, ec);
+  if (!mgr_files::ReplaceDir(staging, dir, ec))
+    return "Cannot move the mod tools into " + dir.string() + ": " + ec.message();
   std::ofstream(context.tools.version_file) << context.app_version << '\n';
   return mgr_modtools::IsInstalled(context.tools, context.app_version) ? "" : "Cannot write the mod tools version.";
 }
@@ -226,8 +223,10 @@ void ShowConversionResult(const TaskResult& result, const fs::path& input, const
   const auto report = mgr_mods::ReadModconvReport(out_dir / mgr_mods::kModconvReportFile, &error);
   const bool ran = result.status == mgr_modtools::kExitConverted || result.status == mgr_modtools::kExitSomeFailed;
   if (!ran || !report) {
+    // out_dir is new (NewModFolder), so whatever the converter wrote before it
+    // failed goes too; a partial mod would load on the next launch.
     std::error_code ec;
-    if (fs::is_empty(out_dir, ec)) fs::remove(out_dir, ec);
+    fs::remove_all(out_dir, ec);
     const std::string detail = result.err.empty() ? error : LastLines(result.err, kErrorLinesShown);
     REXLOG_ERROR("Mod tools: converting {} failed ({}): {}", input.string(), result.status, detail);
     ShowProblem([NSString stringWithFormat:@"Could not convert %@", name], ToNS(detail));
@@ -245,6 +244,10 @@ void ShowConversionResult(const TaskResult& result, const fs::path& input, const
 
 void Convert(const Context& context, const fs::path& input) {
   const fs::path out_dir = mgr_modtools::NewModFolder(context.mods_root, input);
+  if (out_dir.empty()) {
+    ShowProblem(@"Cannot create the mod folder", @"Every name for this mod is taken. Rename or remove some mods.");
+    return;
+  }
   std::error_code ec;
   fs::create_directories(out_dir, ec);
   if (ec) {

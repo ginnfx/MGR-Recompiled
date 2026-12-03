@@ -34,6 +34,10 @@ void TestModTools() {
   assert(mgr_modtools::NewModFolder(mods, "/x/HD Shadow.zip") == mods / "HD Shadow 2");
   assert(mgr_modtools::NewModFolder(mods, root / "in" / "Wig Mod") == mods / "Wig Mod");
   assert(mgr_modtools::NewModFolder(mods, root / "in" / "Wig Mod" / "") == mods / "Wig Mod");
+  // Every name taken: no folder, rather than one that holds another mod.
+  fs::create_directories(mods / "Full");
+  for (int n = 2; n < 1000; ++n) fs::create_directories(mods / ("Full " + std::to_string(n)));
+  assert(mgr_modtools::NewModFolder(mods, "/x/Full.zip").empty());
 
   std::ofstream(root / "abc.txt") << "abc";  // FIPS 180-2 test vector
   assert(mgr_modtools::Sha256Hex(root / "abc.txt") ==
