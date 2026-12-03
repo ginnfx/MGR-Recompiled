@@ -41,6 +41,8 @@
 // "Add DLC or Title Update…": restart this executable into the content page.
 // MgrAddContentRequested() consumes the request on the next start.
 constexpr const char* kAddContentEnv = "MGR_SETUP_ADD_CONTENT";
+constexpr const char* kBugReportUrl =
+    "https://github.com/ginnfx/MGR-Recompiled/issues/new?template=bug.yml";
 
 static bool ConfirmRestart(NSString* title) {
   NSAlert* alert = [[NSAlert alloc] init];
@@ -82,6 +84,7 @@ static bool ConsumeRequest(const char* env_name) {
 - (void)revealMods:(id)sender;
 - (void)convertPcMod:(id)sender;
 - (void)uninstall:(id)sender;
+- (void)reportBug:(id)sender;
 @end
 
 @implementation MgrAddContentTarget
@@ -96,6 +99,11 @@ static bool ConsumeRequest(const char* env_name) {
 }
 - (void)uninstall:(id)sender {
   MgrUninstall();
+}
+// Opens the bug form, and the logs folder so the newest log can be dragged into it.
+- (void)reportBug:(id)sender {
+  MgrRevealFolder(mgr_bundle::Layout(mgr_bundle::ActiveDataRoot()).logs);
+  [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@(kBugReportUrl)]];
 }
 @end
 
@@ -350,11 +358,16 @@ void MgrAddContentMenuItem() {
                                                      action:@selector(uninstall:)
                                               keyEquivalent:@""];
   uninstall.target = target;
+  NSMenuItem* report = [[NSMenuItem alloc] initWithTitle:@"Report a Bug…"
+                                                  action:@selector(reportBug:)
+                                           keyEquivalent:@""];
+  report.target = target;
   const NSInteger at = MIN(NSInteger{1}, app_menu.numberOfItems);
   [app_menu insertItem:add atIndex:at];
   [app_menu insertItem:mods atIndex:at + 1];
   [app_menu insertItem:convert atIndex:at + 2];
   [app_menu insertItem:uninstall atIndex:at + 3];
+  [app_menu insertItem:report atIndex:at + 4];
 }
 
 void MgrRunSetup(const fs::path& data_root, MgrSetupReason reason,

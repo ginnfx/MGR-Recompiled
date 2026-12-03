@@ -1,0 +1,7 @@
+# Matches the existing code closely, not exactly: format only the lines you change
+BasedOnStyle: Google
+ColumnLimit: 100
+DerivePointerAlignment: false
+PointerAlignment: Left
+SortIncludes: Never
+AllowShortCaseLabelsOnASingleLine: true
