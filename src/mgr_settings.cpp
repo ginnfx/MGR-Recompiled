@@ -4,7 +4,9 @@
 // precision still reads at cache creation and needs a restart.
 #include "mgr_settings.h"
 
+#include "mgr_display.h"
 #include "mgr_display_scale.h"
+#include "mgr_frame_pace.h"
 
 #include "mgr_safe_files.h"
 #include "mgr_timing.h"
@@ -28,9 +30,10 @@
 #include <vector>
 
 REXCVAR_DEFINE_STRING(mgr_frame_rate, "60", "MGR/Display",
-                      "Frame rate: 60 (original), 120 or unlocked (fractional gameplay "
-                      "timing on a 120/240 Hz guest refresh). Applies immediately")
-    .allowed({"60", "120", "unlocked"});
+                      "Frame rate: 30, 60 (original), 120, display (the screen's refresh) or "
+                      "unlocked. Other than 60 the game runs on fractional frame timing. "
+                      "Applies immediately")
+    .allowed({"30", "60", "120", "display", "unlocked"});
 // The SDK's `vsync` cvar is the guest retrace clock, not display sync: the
 // presenter picks IMMEDIATE (tearing) whenever it is allowed. This is the real
 // display option; it maps to the swapchain present mode (FIFO when on).
@@ -77,8 +80,6 @@ REXCVAR_DEFINE_STRING(mgr_render_target_precision, "high", "MGR/Graphics",
 
 namespace {
 using Mapping = std::pair<std::string_view, std::string_view>;
-// Highest guest refresh the runtime accepts (video_mode_refresh_rate range).
-constexpr uint32_t kUnlockedRefreshHz = 240;
 std::string active_render_target_precision = "high";
 
 // Xenos AnisoFilter: -1 keeps the game's value, 0 disabled, 2..5 = 2x..16x.
@@ -124,10 +125,10 @@ void ApplyDisplaySync(bool on) {
 void ApplyFrameRate(std::string_view value) {
   static bool overrides_active = false;
   static std::string saved_vsync;
-  const bool unlocked = value == "unlocked";
-  const uint32_t hz = unlocked ? kUnlockedRefreshHz : value == "120" ? 120 : 60;
+  const auto rate = mgr_frame_pace::RateFor(value, MgrDisplayRefreshHz());
+  const uint32_t hz = rate.refresh_hz;
   SetCvar("video_mode_refresh_rate", std::to_string(hz));
-  if (hz != 60) {
+  if (!rate.original) {
     if (!overrides_active) {
       saved_vsync = rex::cvar::GetFlagByName("vsync");
       overrides_active = true;
@@ -140,11 +141,11 @@ void ApplyFrameRate(std::string_view value) {
     }
     overrides_active = false;
   }
-  std::fprintf(stderr, "[mgr-apply] frame_rate=%u\n", hz);
-  MgrTimingSetMode(hz == 60    ? MgrTimingMode::kOriginal
-                   : unlocked ? MgrTimingMode::kUnlocked
-                              : MgrTimingMode::kCap120,
-                   hz);
+  std::fprintf(stderr, "[mgr-apply] frame_rate=%u cap=%u\n", hz, rate.cap_hz);
+  MgrTimingSetMode(rate.original ? MgrTimingMode::kOriginal
+                   : rate.cap_hz ? MgrTimingMode::kCapped
+                                 : MgrTimingMode::kUnlocked,
+                   hz, rate.cap_hz);
 }
 
 void ApplyStartupOptions() {

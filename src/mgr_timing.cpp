@@ -2,6 +2,7 @@
 // Strong symbols override the generated weak entry points; __imp__sub_* is
 // always the original generated implementation, including synchronization.
 #include "mgr_timing.h"
+#include "mgr_frame_pace.h"
 #include "mgr_game_addresses.h"
 
 #include <rex/chrono/clock.h>
@@ -39,7 +40,7 @@ std::atomic<uint64_t>& Configuration() {
   static std::atomic<uint64_t> configuration{[]() -> uint64_t {
     const char* value = std::getenv("MGR_EXPERIMENTAL_FPS");
     return value && std::strcmp(value, "120") == 0
-               ? (uint64_t(120) << 8) | uint64_t(MgrTimingMode::kCap120)
+               ? (uint64_t(120) << 24) | (uint64_t(120) << 8) | uint64_t(MgrTimingMode::kCapped)
                : 0;
   }()};
   return configuration;
@@ -108,22 +109,17 @@ struct FrameClock {
   uint64_t configuration = UINT64_MAX;
   uint64_t previous_tick = 0;
   uint64_t origin = 0;
-  Clock::time_point next{};
+  mgr_frame_pace::Pacer pacer;
   bool valid = false;
 
-  void Pace(MgrTimingMode mode) {
+  // Sleeps until this frame's slot under the cap (configuration bits 24..31).
+  void Pace(MgrTimingMode mode, uint64_t configuration) {
     static const bool pace = Option("MGR_TIMING_PACE", true);
     // Unlocked mode is limited only by the guest vblank and the GPU.
-    if (!pace || mode != MgrTimingMode::kCap120) return;
-    constexpr auto period = std::chrono::nanoseconds(8333333);
-    auto now = Clock::now();
-    if (!valid || now - next > period) next = now;
-    if (valid && now < next) std::this_thread::sleep_until(next);
-    // Advance the deadline rather than adding a period to the wake-up time:
-    // scheduler oversleep must not accumulate into a lower target frequency.
-    next += period;
-    now = Clock::now();
-    if (next <= now) next = now + period;
+    const uint32_t cap_hz = uint32_t((configuration >> 24) & 0xFF);
+    if (!pace || mode != MgrTimingMode::kCapped || cap_hz == 0) return;
+    const auto start = pacer.Wait(Clock::now(), mgr_frame_pace::Period(cap_hz));
+    if (start > Clock::now()) std::this_thread::sleep_until(start);
   }
 };
 thread_local FrameClock frame_clock;
@@ -143,7 +139,7 @@ extern "C" REX_FUNC(Game_FramePacer) {
   }
   const bool compensate = ctx.r3.u32 != 0;
   static const bool force_elapsed = Option("MGR_FRAME_SCALE_FORCE_ELAPSED", false);
-  frame_clock.Pace(mode);
+  frame_clock.Pace(mode, configuration);
   const uint64_t now = rex::chrono::Clock::QueryGuestTickCount();
   const uint64_t origin = U64(base, kStartTicks);
   const bool have_delta = frame_clock.valid && frame_clock.origin == origin &&
@@ -297,9 +293,10 @@ void MgrTimingOnPresent(const uint8_t* base) {
   s.counter_valid = true;
 }
 
-void MgrTimingSetMode(MgrTimingMode new_mode, uint32_t refresh_hz) {
+void MgrTimingSetMode(MgrTimingMode new_mode, uint32_t refresh_hz, uint32_t cap_hz) {
   const uint32_t hz = new_mode == MgrTimingMode::kOriginal ? 0 : std::clamp(refresh_hz, 1u, 240u);
-  const uint64_t settings = (uint64_t(hz) << 8) | uint64_t(new_mode);
+  const uint32_t cap = new_mode == MgrTimingMode::kCapped ? std::clamp(cap_hz ? cap_hz : hz, 1u, 240u) : 0;
+  const uint64_t settings = (uint64_t(cap) << 24) | (uint64_t(hz) << 8) | uint64_t(new_mode);
   auto& configuration = Configuration();
   uint64_t previous = configuration.load(std::memory_order_relaxed);
   while (!configuration.compare_exchange_weak(
