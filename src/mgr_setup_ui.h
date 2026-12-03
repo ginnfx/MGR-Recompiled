@@ -1,5 +1,5 @@
 // Drawing kit for the first-run setup screen: fonts, palette, the key-art
-// backdrop and a cut-corner panel that lays out its content top to bottom.
+// backdrop and a menu laid out like the game's own (title bar, list, help line).
 #pragma once
 
 #include <imgui.h>
@@ -28,16 +28,18 @@ inline constexpr ImU32 kRed = IM_COL32(196, 20, 29, 255);
 inline constexpr ImU32 kRedHot = IM_COL32(255, 42, 53, 255);
 // The in-game Options highlight (strip and value arrows, sampled from a 1080p capture).
 inline constexpr ImU32 kIce = IM_COL32(133, 255, 255, 255);
-inline constexpr ImU32 kPanel = IM_COL32(8, 13, 17, 205);
 inline constexpr ImU32 kLine = IM_COL32(235, 232, 227, 41);
+// The light band behind the selected row of the game's lists.
+inline constexpr ImU32 kBand = IM_COL32(150, 205, 235, 56);
 
 struct Fonts {
-  ImFont* big = nullptr;      // display, install percentage
-  ImFont* heading = nullptr;  // display, screen heading
-  ImFont* mark = nullptr;     // display, MGR.R. wordmark
+  ImFont* big = nullptr;     // install percentage
+  ImFont* bar = nullptr;     // page title up the bar
+  ImFont* row = nullptr;     // list rows
+  ImFont* help = nullptr;    // help line, bottom right
+  ImFont* prompt = nullptr;  // prompt labels
   ImFont* body = nullptr;
-  ImFont* option = nullptr;   // body medium, option rows
-  ImFont* small = nullptr;    // body, hints and prompts
+  ImFont* label = nullptr;   // small caps labels and hints
   ImFont* mono = nullptr;
   ImFont* mono_small = nullptr;
 };
@@ -89,20 +91,22 @@ struct CheckRow {
   int state = 0;
 };
 
-// Lays out a screen's content inside the left-hand panel. The content function
-// runs twice per frame: once to measure, once to draw, so it must not change
-// state itself; it reports activations through Activated().
+// Lays out a screen's content as the game lays out its menus. The content
+// function runs twice per frame: once to measure, once to draw, so it must not
+// change state itself; it reports activations through Draw's result.
 class Panel {
  public:
   using Content = std::function<void(Panel&)>;
 
-  // Draws the panel under the wordmark and header ("INSTALLER") and returns
-  // the id of the option activated this frame (empty if none).
-  std::string Draw(ImDrawList* dl, ImVec2 screen, std::string_view header, const Content& content,
+  // Draws the screen and returns the id of the option activated this frame
+  // (empty if none). fallback_title goes up the bar when the content sets no Heading.
+  std::string Draw(ImDrawList* dl, ImVec2 screen, std::string_view fallback_title, const Content& content,
                    int& focus, bool confirm, bool mouse_enabled);
 
-  void Eyebrow(std::string_view text);
+  // The page title, shown up the bar on the left.
   void Heading(std::string_view text);
+  // A line of the help text, shown bottom right.
+  void Help(std::string_view text);
   void Paragraph(std::string_view text, ImU32 color = kBody, ImFont* font = nullptr);
   void Facts(const std::vector<Fact>& facts);
   void Checks(const std::vector<CheckRow>& rows);
@@ -116,11 +120,27 @@ class Panel {
 
   float width() const { return width_; }
   int option_count() const { return option_count_; }
-  // Bottom-right of the panel's footer row, for Prompts().
+  // Left end of the prompt row's baseline, for Prompts().
   ImVec2 FooterAnchor() const { return footer_anchor_; }
 
  private:
+  // Layout in design units: the game's 1280x720 menu positions times 1.25.
+  static constexpr float kMenuLeft = 120.0f;
+  static constexpr float kMenuTop = 66.0f;
+  static constexpr float kBarWidth = 26.0f;
+  static constexpr float kBarGap = 16.0f;
+  static constexpr float kBarInset = 14.0f;
+  static constexpr float kMinBarHeight = 330.0f;
+  static constexpr float kColumnWidth = 625.0f;
+  static constexpr float kRowHeight = 50.0f;
+  static constexpr float kRowSpacing = 3.0f;
+  static constexpr float kHelpBottom = 190.0f;  // help top, from the bottom edge
+  static constexpr float kHelpWidth = 720.0f;
+  static constexpr float kPromptBottom = 70.0f;
+
   void Begin(ImDrawList* dl, float x, float y, float width, bool measure);
+  static void DrawBar(ImDrawList* dl, ImVec2 top_left, float height, const std::string& title);
+  static void DrawHelp(ImDrawList* dl, ImVec2 top_right, float wrap, const std::string& text);
 
   ImDrawList* dl_ = nullptr;
   bool measure_ = true;
@@ -130,10 +150,12 @@ class Panel {
   bool confirm_ = false;
   bool mouse_enabled_ = true;
   std::string activated_;
+  std::string title_;
+  std::string help_;
   ImVec2 footer_anchor_{0, 0};
 };
 
-// Bottom-row input prompts; pad switches to controller glyphs.
-void Prompts(ImDrawList* dl, ImVec2 right_baseline, bool pad, bool with_back);
+// Bottom-row input prompts from left_baseline; pad switches to controller glyphs.
+void Prompts(ImDrawList* dl, ImVec2 left_baseline, bool pad, bool with_back);
 
 }  // namespace mgr_setup_ui

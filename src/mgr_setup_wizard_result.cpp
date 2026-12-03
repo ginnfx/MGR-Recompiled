@@ -11,7 +11,6 @@ void SetupWizard::ContentFailed(ui::Panel& p) {
 
 void SetupWizard::ContentDone(ui::Panel& p) {
   p.Heading(add_content_ ? "Content added" : "Installation complete");
-  p.Paragraph("Play to start the game.");
   p.Option("play", "Play");
 }
 

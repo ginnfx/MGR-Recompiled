@@ -12,18 +12,17 @@ uint64_t SetupWizard::RequiredBytes() {
 
 void SetupWizard::ContentSpace(ui::Panel& p) {
   p.Heading("Install");
-  p.Paragraph("The content will be installed to:");
-  p.Paragraph(Tilde(data_root_), ui::kAsh, ui::GetFonts().mono);
+  p.Help("The files are copied and checked against the supported disc.");
   const uint64_t required = RequiredBytes() + kSpaceMargin;
   std::error_code ec;
   const auto space = fs::space(data_root_.parent_path(), ec);
-  p.Paragraph("Needs " + GiB(required) + "  ·  free " +
-              (ec ? std::string("unknown") : GiB(space.available)));
+  p.Facts({{"INSTALL TO", Tilde(data_root_), true},
+           {"SPACE", "Needs " + GiB(required) + ", " + (ec ? std::string("free space unknown") : GiB(space.available) + " free")}});
   if (!ec && space.available < required) {
     p.Alert("There isn't enough free space.");
     return;
   }
-  p.Option("install", "Next");
+  p.Option("install", "Start");
 }
 
 }  // namespace mgr_setup_wizard_detail

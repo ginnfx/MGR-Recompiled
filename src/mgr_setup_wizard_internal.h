@@ -59,6 +59,7 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
     SDL_AddEventWatch(WatchPad, this);
     // Dev/test: with MGR_SETUP_PICK_DLC the content page picks at once (hidden runs).
     if (add_content_ && std::getenv("MGR_SETUP_PICK_DLC")) PickDlc();
+    OpenScreenForTest();
   }
 
   ~SetupWizard() override {
@@ -71,6 +72,9 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
 
  protected:
   void OnDraw(ImGuiIO& io) override;
+  // Dev/test: MGR_SETUP_SCREEN=game|dlc|space|failed|done opens that screen, so hidden
+  // runs (MGR_SETUP_CAPTURE_DIR) can capture each one.
+  void OpenScreenForTest();
 
  private:
   // Same pages as Unleashed Recompiled's installer.

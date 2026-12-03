@@ -14,12 +14,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr float kPad = 22.0f;
-constexpr float kMaxPanelWidth = 620.0f;
-constexpr float kCut = 22.0f;           // chamfer on two panel corners
-constexpr float kOptionHeight = 40.0f;
-constexpr float kFooterHeight = 46.0f;
-constexpr float kArtLeft = 0.14f;       // key art starts 14% in, behind the panel
+constexpr float kArtLeft = 0.0f;  // the key art fills the screen, as the game's menu backgrounds do
+// The blue the game's menus wash their backgrounds with.
+constexpr ImU32 kMenuTint = IM_COL32(4, 22, 34, 255);
 constexpr ImWchar kGlyphRanges[] = {0x0020, 0x00FF, 0x2010, 0x2027, 0x2190, 0x2193, 0};
 // The percentage size only ever draws these, which keeps the atlas (uploaded
 // in one piece) inside the renderer's 16 MB upload chunk.
@@ -131,16 +128,17 @@ fs::path AssetDir() {
 }
 
 void LoadFonts(ImFontAtlas* atlas) {
-  // One family (a medium weight for labels and headings) reads better at this
-  // size than the thin display face the prototype used.
+  // One family: medium caps for the bar, rows and prompts (the game's menu lettering),
+  // regular for running text.
   g_fonts.big = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 76.0f, kPercentGlyphs);
-  g_fonts.heading = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 34.0f);
-  g_fonts.mark = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 18.0f);
-  g_fonts.body = AddFont(atlas, "IBMPlexSansCondensed-Regular.ttf", 16.0f);
-  g_fonts.option = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 16.0f);
-  g_fonts.small = AddFont(atlas, "IBMPlexSansCondensed-Regular.ttf", 13.0f);
-  g_fonts.mono = AddFont(atlas, "IBMPlexMono-Regular.ttf", 13.0f);
-  g_fonts.mono_small = AddFont(atlas, "IBMPlexMono-Regular.ttf", 11.0f);
+  g_fonts.bar = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 20.0f);
+  g_fonts.row = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 26.0f);
+  g_fonts.help = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 24.0f);
+  g_fonts.prompt = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 22.0f);
+  g_fonts.body = AddFont(atlas, "IBMPlexSansCondensed-Regular.ttf", 19.0f);
+  g_fonts.label = AddFont(atlas, "IBMPlexSansCondensed-Medium.ttf", 15.0f);
+  g_fonts.mono = AddFont(atlas, "IBMPlexMono-Regular.ttf", 15.0f);
+  g_fonts.mono_small = AddFont(atlas, "IBMPlexMono-Regular.ttf", 13.0f);
 }
 
 void Backdrop::Draw(ImDrawList* dl, ImVec2 size, rex::ui::ImmediateDrawer* drawer) {
@@ -176,12 +174,11 @@ void Backdrop::Draw(ImDrawList* dl, ImVec2 size, rex::ui::ImmediateDrawer* drawe
     dl->AddImage(reinterpret_cast<ImTextureID>(texture_.get()), a, b, uv0, uv1,
                  IM_COL32(230, 230, 230, 255));
   }
-  // Darken toward the panel and the bottom edge, then scanlines.
-  const float x30 = size.x * 0.30f, x58 = size.x * 0.58f;
-  dl->AddRectFilledMultiColor({0, 0}, {x30, size.y}, WithAlpha(kVoid, .94f), WithAlpha(kVoid, .72f),
-                              WithAlpha(kVoid, .72f), WithAlpha(kVoid, .94f));
-  dl->AddRectFilledMultiColor({x30, 0}, {x58, size.y}, WithAlpha(kVoid, .72f), WithAlpha(kVoid, 0),
-                              WithAlpha(kVoid, 0), WithAlpha(kVoid, .72f));
+  // A blue wash over everything, darker behind the list, then scanlines.
+  dl->AddRectFilled({0, 0}, size, WithAlpha(kMenuTint, .55f));
+  const float x55 = size.x * 0.55f;
+  dl->AddRectFilledMultiColor({0, 0}, {x55, size.y}, WithAlpha(kVoid, .70f), WithAlpha(kVoid, 0),
+                              WithAlpha(kVoid, 0), WithAlpha(kVoid, .70f));
   dl->AddRectFilledMultiColor({0, size.y * 0.7f}, size, WithAlpha(kVoid, 0), WithAlpha(kVoid, 0),
                               WithAlpha(kVoid, .6f), WithAlpha(kVoid, .6f));
   for (float y = 0; y < size.y; y += 3.0f)
@@ -224,135 +221,136 @@ void Panel::Begin(ImDrawList* dl, float x, float y, float width, bool measure) {
   width_ = width;
   measure_ = measure;
   option_count_ = 0;
+  title_.clear();
+  help_.clear();
 }
 
-std::string Panel::Draw(ImDrawList* dl, ImVec2 screen, std::string_view header_text,
+// Laid out like the game's own menus (Options, 1280x720 captures scaled by 1.25 to the
+// 900-unit design height): a bar on the left with the page title running up it, the
+// list to its right, the help line bottom right and the prompts bottom left.
+std::string Panel::Draw(ImDrawList* dl, ImVec2 screen, std::string_view fallback_title,
                         const Content& content, int& focus, bool confirm, bool mouse_enabled) {
-  const auto& f = GetFonts();
-  const float width = std::min(kMaxPanelWidth, screen.x - 32.0f);
-  const float x = std::max(16.0f, screen.x * 0.05f);
-  const float inner = width - 2 * kPad;
-  const float header = 18 + 22 + 16;  // wordmark row
-
+  const float left = std::min(kMenuLeft, screen.x * 0.08f);
+  const float column = left + kBarWidth + kBarGap;
+  const float width = std::min(kColumnWidth, screen.x - column - left);
   focus_ = &focus;
   confirm_ = false;
   mouse_enabled_ = false;
   activated_.clear();
-  Begin(dl, x + kPad, 0, inner, true);
+  Begin(dl, column, kMenuTop, width, true);
   content(*this);
-  const float body_height = y_;
-  // Fixed top and a minimum height: every screen starts at the same place, and
-  // short screens get the same card size as long ones.
-  const float top = std::max(24.0f, screen.y * 0.16f);
-  const float height = std::max(340.0f,
-                                std::min(screen.y - top - 24.0f,
-                                         header + 20 + body_height + 12 + kFooterHeight));
+  const float list_bottom = y_;
   if (option_count_ > 0) focus = std::clamp(focus, 0, option_count_ - 1);
 
-  // Panel body with two chamfered corners, frame and the red accent.
-  const ImVec2 a{x, top}, b{x + width, top + height};
-  const ImVec2 poly[] = {{a.x, a.y}, {b.x - kCut, a.y}, {b.x, a.y + kCut},
-                         {b.x, b.y}, {a.x + kCut, b.y}, {a.x, b.y - kCut}};
-  dl->AddConvexPolyFilled(poly, 6, kPanel);
-  dl->AddPolyline(poly, 6, kLine, ImDrawFlags_Closed, 1.0f);
-  dl->AddRectFilled(a, {a.x + 64, a.y + 2}, kIce);
+  const std::string title = title_.empty() ? std::string(fallback_title) : title_;
+  DrawBar(dl, {left, kMenuTop}, std::max(list_bottom, kMenuTop + kMinBarHeight) - kMenuTop, title);
 
-  // Wordmark and page header.
-  float y = top + 18;
-  SpacedText(dl, f.mark, {x + kPad, y}, kIce, "MGR.R.", 6.0f);
-  SpacedText(dl, f.mono_small, {x + kPad + SpacedWidth(f.mark, "MGR.R.", 6.0f) + 12, y + 8}, kAsh,
-             header_text, 2.8f);
-  y += 22 + 16 + 20;
-
-  // Content, then the footer prompts.
-  focus_ = &focus;
   confirm_ = confirm;
   mouse_enabled_ = mouse_enabled;
-  dl->PushClipRect({x, y - 4}, {x + width, b.y - kFooterHeight}, true);
-  Begin(dl, x + kPad, y, inner, false);
+  const float help_top = screen.y - kHelpBottom;
+  dl->PushClipRect({column - 8, kMenuTop - 4}, {column + width + 8, help_top - 8}, true);
+  Begin(dl, column, kMenuTop, width, false);
   content(*this);
   dl->PopClipRect();
-  dl->AddLine({x, b.y - kFooterHeight}, {b.x, b.y - kFooterHeight}, kLine);
-  footer_anchor_ = {b.x - kPad, b.y - kFooterHeight / 2 + 6};
+  DrawHelp(dl, {screen.x - left, help_top}, std::min(kHelpWidth, screen.x - 2 * left), help_);
+  footer_anchor_ = {left, screen.y - kPromptBottom};
   focus_ = nullptr;
   return activated_;
 }
 
-void Panel::Eyebrow(std::string_view text) {
-  if (!measure_) SpacedText(dl_, GetFonts().mono_small, {x_, y_}, kIce, text, 2.6f);
-  y_ += 22;
+void Panel::DrawBar(ImDrawList* dl, ImVec2 top_left, float height, const std::string& title) {
+  ImFont* font = GetFonts().bar;
+  std::string upper(title);
+  for (auto& c : upper) c = char(std::toupper(static_cast<unsigned char>(c)));
+  const float spacing = 4.0f;
+  const float size = font ? font->LegacySize : 0.0f;
+  const float text_w = font ? SpacedWidth(font, upper, spacing, size) : 0.0f;
+  // A long title makes the bar longer; it is drawn level, then turned to read upwards.
+  height = std::max(height, text_w + 2 * kBarInset);
+  const ImVec2 b{top_left.x + kBarWidth, top_left.y + height};
+  dl->AddRectFilled(top_left, b, WithAlpha(kIce, .85f));
+  if (!font || upper.empty()) return;
+  const ImVec2 centre{top_left.x + kBarWidth / 2, b.y - kBarInset - text_w / 2};
+  const int first = dl->VtxBuffer.Size;
+  SpacedText(dl, font, {centre.x - text_w / 2, centre.y - size / 2}, kVoid, upper, spacing, size);
+  for (int i = first; i < dl->VtxBuffer.Size; ++i) {
+    ImVec2& p = dl->VtxBuffer[i].pos;
+    const ImVec2 d{p.x - centre.x, p.y - centre.y};
+    p = {centre.x + d.y, centre.y - d.x};  // -90 degrees
+  }
 }
 
-void Panel::Heading(std::string_view text) {
-  ImFont* font = GetFonts().heading ? GetFonts().heading : ImGui::GetFont();
-  std::string upper(text);
-  for (auto& c : upper) c = char(std::toupper(static_cast<unsigned char>(c)));
-  constexpr float kSpacing = 2.4f;
-  // Shrink to fit rather than wrap: headings are one line, like the prototype.
-  float size = font->LegacySize;
-  const float natural = SpacedWidth(font, upper, kSpacing);
-  if (natural > width_) size *= width_ / natural;
-  if (!measure_) SpacedText(dl_, font, {x_, y_ + (font->LegacySize - size) * 0.5f}, kBone, upper, kSpacing, size);
-  y_ += font->LegacySize + 14;
+void Panel::DrawHelp(ImDrawList* dl, ImVec2 top_right, float wrap, const std::string& text) {
+  ImFont* font = GetFonts().help;
+  if (!font || text.empty()) return;
+  // Right-aligned lines, like the game's description text.
+  float y = top_right.y;
+  const char* line = text.c_str();
+  const char* end = line + text.size();
+  while (line < end) {
+    const char* next = font->CalcWordWrapPosition(font->LegacySize, line, end, wrap);
+    if (next == line) next = line + 1;
+    const float w = font->CalcTextSizeA(font->LegacySize, FLT_MAX, 0, line, next).x;
+    dl->AddText(font, font->LegacySize, {top_right.x - w, y}, kBone, line, next);
+    y += font->LegacySize + 6;
+    line = next;
+    while (line < end && (*line == ' ' || *line == '\n')) ++line;
+  }
+}
+
+
+void Panel::Heading(std::string_view text) { title_ = text; }
+
+void Panel::Help(std::string_view text) {
+  if (!help_.empty()) help_ += '\n';
+  help_ += text;
 }
 
 void Panel::Paragraph(std::string_view text, ImU32 color, ImFont* font) {
   if (!font) font = GetFonts().body ? GetFonts().body : ImGui::GetFont();
-  const float wrap = std::min(width_, 560.0f);
-  const float h = font->CalcTextSizeA(font->LegacySize, FLT_MAX, wrap, text.data(),
-                                      text.data() + text.size()).y;
+  const float h = font->CalcTextSizeA(font->LegacySize, FLT_MAX, width_, text.data(), text.data() + text.size()).y;
   if (!measure_)
-    dl_->AddText(font, font->LegacySize, {x_, y_}, color, text.data(), text.data() + text.size(),
-                 wrap);
+    dl_->AddText(font, font->LegacySize, {x_, y_}, color, text.data(), text.data() + text.size(), width_);
   y_ += h + 12;
 }
 
 void Panel::Facts(const std::vector<Fact>& facts) {
   const auto& f = GetFonts();
-  float label_w = 0;
-  for (const auto& fact : facts) label_w = std::max(label_w, SpacedWidth(f.mono_small, fact.label, 2));
-  y_ += 4;
   for (const auto& fact : facts) {
     ImFont* font = fact.mono ? f.mono : f.body;
-    const float wrap = width_ - label_w - 18;
-    const float h = std::max(20.0f, font->CalcTextSizeA(font->LegacySize, FLT_MAX, wrap,
-                                                         fact.value.c_str()).y);
+    const float h = font->CalcTextSizeA(font->LegacySize, FLT_MAX, width_, fact.value.c_str()).y;
     if (!measure_) {
-      SpacedText(dl_, f.mono_small, {x_, y_ + 4}, kAsh, fact.label, 2);
-      dl_->AddText(font, font->LegacySize, {x_ + label_w + 18, y_ + (fact.mono ? 2 : 0)}, kBone,
-                   fact.value.c_str(), nullptr, wrap);
+      SpacedText(dl_, f.label, {x_, y_}, kAsh, fact.label, 2.0f);
+      dl_->AddText(font, font->LegacySize, {x_, y_ + f.label->LegacySize + 2}, kBone, fact.value.c_str(), nullptr,
+                   width_);
     }
-    y_ += h + 6;
+    y_ += f.label->LegacySize + 2 + h + 12;
   }
-  y_ += 6;
 }
 
 void Panel::Checks(const std::vector<CheckRow>& rows) {
   const auto& f = GetFonts();
   for (const auto& row : rows) {
     if (!measure_) {
-      const ImU32 dim = row.state == 0 ? 110 : 255;
-      DrawTick(dl_, {x_, y_ + 6}, row.state);
-      Text(dl_, f.body, {x_ + 26, y_ + 2}, WithAlpha(kBone, dim / 255.0f), row.label);
+      const float dim = row.state == 0 ? 0.5f : 1.0f;
+      DrawTick(dl_, {x_, y_ + 8}, row.state);
+      Text(dl_, f.body, {x_ + 26, y_ + 2}, WithAlpha(kBone, dim), row.label);
       const float vw = f.mono->CalcTextSizeA(f.mono->LegacySize, FLT_MAX, 0, row.value.c_str()).x;
-      Text(dl_, f.mono, {x_ + width_ - vw, y_ + 4}, row.state == 2 ? kRedHot : kAsh, row.value);
-      dl_->AddLine({x_, y_ + 31}, {x_ + width_, y_ + 31}, kLine);
+      Text(dl_, f.mono, {x_ + width_ - vw, y_ + 6}, row.state == 2 ? kRedHot : kAsh, row.value);
     }
-    y_ += 32;
+    y_ += 34;
   }
-  y_ += 10;
+  y_ += 6;
 }
 
 void Panel::Alert(std::string_view text, ImU32 accent) {
   ImFont* font = GetFonts().body;
-  const float wrap = width_ - 28;
-  const float h = font->CalcTextSizeA(font->LegacySize, FLT_MAX, wrap, text.data(),
-                                      text.data() + text.size()).y + 22;
+  const float wrap = width_ - 24;
+  const float h = font->CalcTextSizeA(font->LegacySize, FLT_MAX, wrap, text.data(), text.data() + text.size()).y + 20;
   if (!measure_) {
-    dl_->AddRectFilled({x_, y_}, {x_ + width_, y_ + h}, WithAlpha(accent, accent == kIce ? .07f : .12f));
-    dl_->AddRectFilled({x_, y_}, {x_ + 2, y_ + h}, accent);
-    dl_->AddText(font, font->LegacySize, {x_ + 14, y_ + 11}, kBone, text.data(),
-                 text.data() + text.size(), wrap);
+    dl_->AddRectFilled({x_, y_}, {x_ + width_, y_ + h}, WithAlpha(kVoid, .55f));
+    dl_->AddRectFilled({x_, y_}, {x_ + 3, y_ + h}, accent);
+    dl_->AddText(font, font->LegacySize, {x_ + 16, y_ + 10}, kBone, text.data(), text.data() + text.size(), wrap);
   }
   y_ += h + 12;
 }
@@ -361,16 +359,13 @@ void Panel::Progress(float fraction, std::string_view big, std::string_view capt
   const auto& f = GetFonts();
   if (!measure_) {
     Text(dl_, f.big, {x_, y_}, kBone, big);
-    const float bw = f.big->CalcTextSizeA(f.big->LegacySize, FLT_MAX, 0, big.data(),
-                                          big.data() + big.size()).x;
-    SpacedText(dl_, f.mono_small, {x_ + bw + 14, y_ + f.big->LegacySize * 0.62f}, kAsh, caption, 1.5f);
+    const float bw = f.big->CalcTextSizeA(f.big->LegacySize, FLT_MAX, 0, big.data(), big.data() + big.size()).x;
+    SpacedText(dl_, f.label, {x_ + bw + 14, y_ + f.big->LegacySize * 0.62f}, kAsh, caption, 2.0f);
     const float by = y_ + f.big->LegacySize + 8;
-    dl_->AddRectFilled({x_, by}, {x_ + width_, by + 10}, IM_COL32(235, 232, 227, 20));
-    dl_->AddRect({x_, by}, {x_ + width_, by + 10}, kLine);
-    const float fill = width_ * std::clamp(fraction, 0.0f, 1.0f);
-    dl_->AddRectFilled({x_, by}, {x_ + fill, by + 10}, kIce);
+    dl_->AddRectFilled({x_, by}, {x_ + width_, by + 4}, WithAlpha(kBone, .12f));
+    dl_->AddRectFilled({x_, by}, {x_ + width_ * std::clamp(fraction, 0.0f, 1.0f), by + 4}, kIce);
   }
-  y_ += f.big->LegacySize + 8 + 10 + 14;
+  y_ += f.big->LegacySize + 8 + 4 + 18;
 }
 
 void Panel::Stats(const std::vector<Fact>& stats) {
@@ -379,7 +374,7 @@ void Panel::Stats(const std::vector<Fact>& stats) {
   if (!measure_) {
     for (size_t i = 0; i < stats.size(); ++i) {
       const float sx = x_ + col * float(i);
-      SpacedText(dl_, f.mono_small, {sx, y_}, kAsh, stats[i].label, 2);
+      SpacedText(dl_, f.label, {sx, y_}, kAsh, stats[i].label, 2);
       Text(dl_, f.mono, {sx, y_ + 18}, kBone, stats[i].value);
     }
   }
@@ -390,10 +385,8 @@ void Panel::Log(const std::vector<std::pair<std::string, bool>>& lines) {
   const auto& f = GetFonts();
   for (const auto& [text, current] : lines) {
     if (!measure_) {
-      if (current)
-        dl_->AddTriangleFilled({x_, y_ + 4}, {x_, y_ + 12}, {x_ + 6, y_ + 8}, kRedHot);
-      else
-        DrawTick(dl_, {x_ - 2, y_ + 1}, 1);
+      if (current) dl_->AddTriangleFilled({x_, y_ + 4}, {x_, y_ + 12}, {x_ + 6, y_ + 8}, kIce);
+      else DrawTick(dl_, {x_ - 2, y_ + 1}, 1);
       Text(dl_, f.mono, {x_ + 18, y_}, current ? kBone : kAsh, text);
     }
     y_ += 19;
@@ -401,63 +394,41 @@ void Panel::Log(const std::vector<std::pair<std::string, bool>>& lines) {
   y_ += 8;
 }
 
+// A row of the game's lists: grey caps, the selected one bright on a light band.
 void Panel::Option(std::string id, std::string_view label, std::string_view hint, bool quiet) {
   const auto& f = GetFonts();
   const int index = option_count_++;
-  if (index == 0) y_ += 6;
   if (!measure_) {
-    const ImVec2 a{x_ - 8, y_}, b{x_ + width_ + 8, y_ + kOptionHeight};
+    const ImVec2 a{x_ - 6, y_}, b{x_ + width_, y_ + kRowHeight};
     const bool hovered = mouse_enabled_ && MouseIn(a, b);
-    if (hovered && ImGui::GetIO().MouseDelta.x * ImGui::GetIO().MouseDelta.x +
-                           ImGui::GetIO().MouseDelta.y * ImGui::GetIO().MouseDelta.y > 0)
-      *focus_ = index;
+    const ImVec2 delta = ImGui::GetIO().MouseDelta;
+    if (hovered && delta.x * delta.x + delta.y * delta.y > 0) *focus_ = index;
     const bool focused = *focus_ == index;
-    if (focused) {
-      dl_->AddRectFilledMultiColor(a, b, WithAlpha(kIce, .20f), WithAlpha(kIce, 0),
-                                   WithAlpha(kIce, 0), WithAlpha(kIce, .20f));
-      dl_->AddRectFilled(a, {a.x + 2, b.y}, kIce);
-    }
-    const float shift = focused ? 20.0f : 14.0f;
-    const ImVec2 c{a.x + shift + 4, y_ + kOptionHeight / 2};
-    const ImVec2 diamond[] = {{c.x, c.y - 4}, {c.x + 4, c.y}, {c.x, c.y + 4}, {c.x - 4, c.y}};
-    if (focused)
-      dl_->AddConvexPolyFilled(diamond, 4, kIce);
-    else
-      dl_->AddPolyline(diamond, 4, kAsh, ImDrawFlags_Closed, 1.0f);
+    if (focused) dl_->AddRectFilled(a, b, kBand);
     std::string upper(label);
     for (auto& ch : upper) ch = char(std::toupper(static_cast<unsigned char>(ch)));
-    SpacedText(dl_, f.option, {c.x + 16, y_ + 10}, quiet ? kAsh : kBone, upper, 0.7f);
+    const ImU32 color = focused ? kIce : quiet ? WithAlpha(kAsh, .7f) : kAsh;
+    SpacedText(dl_, f.row, {x_, y_ + (kRowHeight - f.row->LegacySize) / 2}, color, upper, kRowSpacing);
     if (!hint.empty()) {
-      const float hw = f.small->CalcTextSizeA(f.small->LegacySize, FLT_MAX, 0, hint.data(),
-                                              hint.data() + hint.size()).x;
-      Text(dl_, f.small, {b.x - 14 - hw, y_ + 13}, kAsh, hint);
+      const float hw = SpacedWidth(f.label, hint, 1.0f);
+      SpacedText(dl_, f.label, {b.x - 12 - hw, y_ + (kRowHeight - f.label->LegacySize) / 2}, kAsh, hint, 1.0f);
     }
-    if ((hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) || (focused && confirm_))
-      activated_ = std::move(id);
+    if ((hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) || (focused && confirm_)) activated_ = std::move(id);
   }
-  y_ += kOptionHeight + 6;
+  y_ += kRowHeight;
 }
 
-void Prompts(ImDrawList* dl, ImVec2 right_baseline, bool pad, bool with_back) {
+// The game's prompt row, bottom left: an outlined key, then the action in caps.
+void Prompts(ImDrawList* dl, ImVec2 left_baseline, bool pad, bool with_back) {
   const auto& f = GetFonts();
-  // Measure right to left by drawing into a scratch cursor first.
-  struct Item { std::string_view key; std::string_view label; ImU32 color; bool round; };
-  std::vector<Item> items = {{pad ? "+" : "↑↓", "MOVE", kBone, false},
-                             {pad ? "A" : "ENTER", "SELECT", IM_COL32(89, 194, 106, 255), pad}};
-  if (with_back) items.push_back({pad ? "B" : "ESC", "BACK", kAsh, pad});
-  float total = 0;
+  struct Item { std::string_view key; std::string_view label; bool round; };
+  std::vector<Item> items = {{pad ? "+" : "↑↓", "SELECT", false}, {pad ? "A" : "ENTER", "CONFIRM", pad}};
+  if (with_back) items.push_back({pad ? "B" : "ESC", "BACK", pad});
+  ImVec2 cursor = left_baseline;
   for (const auto& item : items) {
-    const float kw = item.round ? 22.0f
-                                : std::max(22.0f, f.mono_small->CalcTextSizeA(
-                                                      f.mono_small->LegacySize, FLT_MAX, 0,
-                                                      item.key.data(), item.key.data() + item.key.size()).x + 12);
-    total += kw + 7 + SpacedWidth(f.small, item.label, 1.0f) + 18;
-  }
-  ImVec2 cursor{right_baseline.x - total, right_baseline.y};
-  for (const auto& item : items) {
-    KeyCap(dl, cursor, item.key, item.round ? item.color : kAsh, item.round);
-    SpacedText(dl, f.small, {cursor.x, cursor.y - 13}, kAsh, item.label, 1.0f);
-    cursor.x += SpacedWidth(f.small, item.label, 1.0f) + 18;
+    KeyCap(dl, cursor, item.key, kBone, item.round);
+    SpacedText(dl, f.prompt, {cursor.x, cursor.y - f.prompt->LegacySize + 4}, kBone, item.label, 1.0f);
+    cursor.x += SpacedWidth(f.prompt, item.label, 1.0f) + 22;
   }
 }
 
