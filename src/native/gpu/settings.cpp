@@ -32,6 +32,10 @@ REXCVAR_DEFINE_DOUBLE(mgr_sharpening, 0.0, "MGR/Graphics",
 REXCVAR_DEFINE_DOUBLE(mgr_brightness, 1.0, "MGR/Graphics",
                       "Image brightness, 0.5 to 1.5. 1 keeps the game's own output; higher "
                       "values lift dark and mid tones");
+REXCVAR_DEFINE_STRING(mgr_global_illumination, "off", "MGR/Graphics",
+                      "Screen-space global illumination of the 3D scene: off, low or high. "
+                      "Needs anti-aliasing and upscaling off")
+    .allowed({"off", "low", "high"});
 REXCVAR_DEFINE_STRING(mgr_upscaler, "off", "MGR/Graphics",
                       "Temporal upscaling of the 3D scene to the internal resolution: off, "
                       "metalfx_quality, metalfx_balanced or metalfx_performance. Turns MSAA off");
@@ -94,6 +98,15 @@ f32 Settings::UpscalerInputFraction() const {
 f32 Settings::Brightness() const {
   constexpr f64 kMinBrightness = 0.5, kMaxBrightness = 1.5;
   return f32(std::clamp(REXCVAR_GET(mgr_brightness), kMinBrightness, kMaxBrightness));
+}
+
+Settings::Gi Settings::GlobalIllumination() const {
+  const std::string value = Flag("mgr_global_illumination");
+  if (value == "high")
+    return {1.0f, 24};
+  if (value == "low")
+    return {0.6f, 12};
+  return {};
 }
 
 f32 Settings::Sharpness() const {

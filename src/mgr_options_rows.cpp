@@ -28,6 +28,7 @@ constexpr Choice kMsaa[] = {{"OFF", "0"}, {"2X", "2"}, {"4X", "4"}, {"8X", "8"}}
 constexpr Choice kUpscaler[] = {{"OFF", "off"}, {"METALFX QUALITY", "metalfx_quality"}, {"METALFX BALANCED", "metalfx_balanced"},
                                 {"METALFX PERFORMANCE", "metalfx_performance"}};
 constexpr Choice kShadow[] = {{"ORIGINAL (1024)", "0"}, {"2048", "2048"}, {"4096", "4096"}};
+constexpr Choice kGi[] = {{"OFF", "off"}, {"LOW", "low"}, {"HIGH", "high"}};
 constexpr Choice kSharpening[] = {{"OFF", "0"}, {"LOW", "0.3"}, {"MEDIUM", "0.6"}, {"HIGH", "1"}};
 constexpr Choice kBrightness[] = {{"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}, {"1.0 (DEFAULT)", "1"},
                                   {"1.1", "1.1"}, {"1.2", "1.2"}, {"1.3", "1.3"}};
@@ -46,6 +47,7 @@ const Option kVideo[] = {
   {"mgr_msaa", "ANTI-ALIASING", "Smooths jagged edges.", kMsaa, Renderer::Native},
   {"mgr_transparency_aa", "TRANSPARENCY AA", "Smooths hair, fences and foliage.", kBool, Renderer::Native},
   {"mgr_shadow_resolution", "SHADOW RESOLUTION", "Sharper shadows.", kShadow, Renderer::Native},
+  {"mgr_global_illumination", "GLOBAL ILLUMINATION", "Light bounces off nearby surfaces.", kGi, Renderer::Native},
   {"present_letterbox", "PRESERVE ASPECT RATIO", "Keeps the 16:9 picture.", kBool},
   {"mgr_vsync", "VSYNC", "Stops tearing.", kBool},
   {"mgr_frame_rate", "FRAME RATE", "60 is the original.", kRate},
