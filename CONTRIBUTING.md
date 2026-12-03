@@ -36,10 +36,10 @@ Tests that need game data skip when it's missing
 `MGR_GAME_MEDIA` points the converter tests at a `media/` folder
 CI runs the last two and clang-format
 
-## Where things are
+## each file
 
-`src/` the app: setup, options menus, DLC, title update, mods, updater
-`src/native/` the Metal renderer and its D3D hooks
+`src/` setup, options menus, DLC, title update, mods, updater
+`src/native/` Metal renderer and D3D hooks
 `gpu/`, `runtime/` ReXGlue's GPU plugin and runtime built from `vendor/` with our fixes
 `patches/` changes on top of ReXGlue and the other vendored code
 `tools/mods/` the PC mod and save converter
@@ -50,6 +50,5 @@ CI runs the last two and clang-format
 
 Keep them small, one change each, branched from `main`
 Commit titles like `feat: ...`, `fix: ...`, `docs: ...`
-Say what you tested and on which Mac
-
-Format only the lines you touch (`git clang-format`), not whole files
+Say what you tested and device
+Format only the lines you touch (`git clang-format`)
