@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -386,17 +387,50 @@ constexpr Scene kScenes[] = {
 
 }  // namespace
 
-std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view value) {
+namespace {
+
+Canvas FramedPanel(int size) {
+  Canvas panel(size, size);
+  panel.RoundRect(0, 0, float(size), float(size), 14, kPanel);
+  return panel;
+}
+
+void DrawFrame(Canvas& panel) {
+  panel.Frame(0, 0, float(panel.Width()), float(panel.Height()), 3, Tint(kInk, 0.55f));
+}
+
+// The crop under the same frame as the diagrams.
+std::vector<uint8_t> PhotoPicture(const Photo& photo) {
+  Canvas picture = Canvas::FromRgba8(photo.rgba.data(), photo.width, photo.height);
+  DrawFrame(picture);
+  return picture.ToRgba8(kTextureSize, kTextureSize);
+}
+
+bool UsablePhoto(const Photo* photo) {
+  return photo && photo->width == kPictureSize && photo->height == kPictureSize &&
+         photo->rgba.size() == size_t(kPictureSize) * kPictureSize * 4;
+}
+
+}  // namespace
+
+std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view value, const Photo* photo) {
+  if (UsablePhoto(photo)) return PhotoPicture(*photo);
   // Scenes are drawn on a 400x320 stage, centred in a 400x400 panel, then scaled to
   // the picture size. The rows below the panel (up to kRegionHeight) stay clear.
   Canvas stage(kStageWidth, kStageHeight);
   for (const Scene& scene : kScenes)
     if (scene.key == key) scene.draw(stage, value);
-  Canvas panel(kPanelWidth, kPanelHeight);
-  panel.RoundRect(0, 0, kPanelWidth, kPanelHeight, 14, kPanel);
-  panel.Frame(0, 0, kPanelWidth, kPanelHeight, 3, Tint(kInk, 0.55f));
+  Canvas panel = FramedPanel(kPanelWidth);
+  DrawFrame(panel);
   panel.Composite(stage, 0, (kPanelHeight - kStageHeight) / 2);
   return panel.Scaled(kPictureSize, kPictureSize).ToRgba8(kTextureSize, kTextureSize);
+}
+
+std::string PhotoFileName(std::string_view key, std::string_view value) {
+  const auto plain = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '-'; };
+  if (key.empty() || value.empty() || value.find("..") != std::string_view::npos) return {};
+  if (!std::all_of(key.begin(), key.end(), plain) || !std::all_of(value.begin(), value.end(), plain)) return {};
+  return std::string(key) + "_" + std::string(value) + ".jpg";
 }
 
 }  // namespace mgr_pictures

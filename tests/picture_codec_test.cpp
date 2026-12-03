@@ -117,6 +117,31 @@ static void DumpPictures(const char* dir) {
   }
 }
 
+static void PhotoFillsThePanelInsideItsFrame() {
+  constexpr int kSize = mgr_pictures::kPictureSize;
+  mgr_pictures::Photo photo{kSize, kSize, std::vector<uint8_t>(size_t(kSize) * kSize * 4)};
+  for (size_t i = 0; i < photo.rgba.size(); i += 4) {
+    photo.rgba[i] = 200; photo.rgba[i + 1] = 10; photo.rgba[i + 2] = 20; photo.rgba[i + 3] = 255;
+  }
+  const auto rgba = mgr_pictures::RenderOptionPicture("mgr_texture_filtering", "16x", &photo);
+  const size_t centre = (size_t(kSize / 2) * mgr_pictures::kTextureSize + kSize / 2) * 4;
+  assert(rgba[centre] == 200 && rgba[centre + 1] == 10 && rgba[centre + 2] == 20 && rgba[centre + 3] == 255);
+  assert(rgba[(size_t(200) * 512 + mgr_pictures::kRegionWidth + 10) * 4 + 3] == 0);
+  // A photo of the wrong size is ignored and the diagram is drawn instead.
+  mgr_pictures::Photo small{4, 4, std::vector<uint8_t>(64, 255)};
+  assert(mgr_pictures::RenderOptionPicture("mgr_texture_filtering", "16x", &small) ==
+         mgr_pictures::RenderOptionPicture("mgr_texture_filtering", "16x"));
+}
+
+static void PhotoFileNamesFollowTheCvarValue() {
+  assert(mgr_pictures::PhotoFileName("mgr_texture_filtering", "16x") == "mgr_texture_filtering_16x.jpg");
+  assert(mgr_pictures::PhotoFileName("mgr_brightness", "0.7") == "mgr_brightness_0.7.jpg");
+  assert(mgr_pictures::PhotoFileName("mgr_bloom", "true") == "mgr_bloom_true.jpg");
+  assert(mgr_pictures::PhotoFileName("mgr_lod", "../x").empty());
+  assert(mgr_pictures::PhotoFileName("mgr_lod", "a/b").empty());
+  assert(mgr_pictures::PhotoFileName("mgr_lod", "").empty());
+}
+
 int main() {
   if (const char* dir = std::getenv("MGR_PICTURE_DUMP")) { DumpPictures(dir); return 0; }
   TilingMatchesReferenceOffsets();
@@ -125,6 +150,8 @@ int main() {
   CopyTiledRegionRestoresOnlyItsBlocks();
   RejectsBadDimensions();
   EveryOptionPictureRendersAnOpaquePanel();
+  PhotoFillsThePanelInsideItsFrame();
+  PhotoFileNamesFollowTheCvarValue();
   std::puts("picture codec checks passed");
   return 0;
 }

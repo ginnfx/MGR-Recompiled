@@ -1,7 +1,7 @@
 #include "mgr_setup_ui.h"
 
-#include <ImageIO/ImageIO.h>
-#include <rex/filesystem.h>
+#include "mgr_image_mac.h"
+
 #include <rex/ui/immediate_drawer.h>
 
 #include <algorithm>
@@ -45,41 +45,6 @@ ImFont* AddFont(ImFontAtlas* atlas, const char* file, float size,
   return atlas->AddFontFromFileTTF(path.c_str(), size, &cfg);
 }
 
-// Decodes an image file to RGBA8 with ImageIO.
-std::vector<uint8_t> LoadRgba(const fs::path& path, int& width, int& height) {
-  std::vector<uint8_t> pixels;
-  CFURLRef url = CFURLCreateFromFileSystemRepresentation(
-      nullptr, reinterpret_cast<const UInt8*>(path.c_str()), CFIndex(path.native().size()), false);
-  if (!url) return pixels;
-  CGImageSourceRef source = CGImageSourceCreateWithURL(url, nullptr);
-  CFRelease(url);
-  if (!source) return pixels;
-  CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
-  CFRelease(source);
-  if (!image) return pixels;
-  width = int(CGImageGetWidth(image));
-  height = int(CGImageGetHeight(image));
-  if (width > kMaxBackdropWidth) {  // one upload, and more than enough behind a panel
-    height = int(int64_t(height) * kMaxBackdropWidth / width);
-    width = kMaxBackdropWidth;
-  }
-  pixels.resize(size_t(width) * size_t(height) * 4);
-  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-  CGContextRef ctx = CGBitmapContextCreate(pixels.data(), size_t(width), size_t(height), 8,
-                                           size_t(width) * 4, space,
-                                           uint32_t(kCGImageAlphaPremultipliedLast) | uint32_t(kCGBitmapByteOrder32Big));
-  CGColorSpaceRelease(space);
-  if (ctx) {
-    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
-    CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), image);
-    CGContextRelease(ctx);
-  } else {
-    pixels.clear();
-  }
-  CGImageRelease(image);
-  return pixels;
-}
-
 void DrawTick(ImDrawList* dl, ImVec2 p, int state) {
   if (state == 1) {
     dl->AddLine({p.x, p.y + 6}, {p.x + 4, p.y + 10}, kIce, 1.6f);
@@ -120,12 +85,7 @@ bool MouseIn(ImVec2 a, ImVec2 b) {
   return x >= a.x && x < b.x && y >= a.y && y < b.y;
 }
 
-fs::path AssetDir() {
-  const fs::path exe_dir = rex::filesystem::GetExecutableFolder();
-  const fs::path beside = exe_dir / "setup";
-  if (fs::exists(beside)) return beside;
-  return exe_dir.parent_path() / "Resources" / "setup";
-}
+fs::path AssetDir() { return mgr_image::AssetDir("setup"); }
 
 void LoadFonts(ImFontAtlas* atlas) {
   // One family: medium caps for the bar, rows and prompts (the game's menu lettering),
@@ -146,7 +106,7 @@ void Backdrop::Draw(ImDrawList* dl, ImVec2 size, rex::ui::ImmediateDrawer* drawe
   if (!tried_ && drawer) {
     tried_ = true;
     int w = 0, h = 0;
-    const auto pixels = LoadRgba(AssetDir() / "background.jpg", w, h);
+    const auto pixels = mgr_image::LoadRgba(AssetDir() / "background.jpg", kMaxBackdropWidth, w, h);
     if (!pixels.empty()) {
       texture_ = drawer->CreateTexture(uint32_t(w), uint32_t(h),
                                        rex::ui::ImmediateTextureFilter::kLinear, false,

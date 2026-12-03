@@ -106,6 +106,7 @@ cp "$BUILD/mgr_native_shaders.xrnb" "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES" 
 BACKGROUND="${MGR_SETUP_BACKGROUND:-$ROOT/private/setup_background.jpg}"
 [[ -f "$BACKGROUND" ]] || die "missing setup art $BACKGROUND (set MGR_SETUP_BACKGROUND)"
 cp -R "$BUILD/setup" "$APP/Contents/Resources/setup"
+cp -R "$BUILD/options" "$APP/Contents/Resources/options"
 # The setup draws it at most 1920 wide; ship it at that size.
 sips -Z 1920 -s format jpeg -s formatOptions 90 "$BACKGROUND" \
      --out "$APP/Contents/Resources/setup/background.jpg" >/dev/null
