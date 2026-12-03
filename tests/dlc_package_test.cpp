@@ -149,8 +149,27 @@ void TestFindPackages() {
 
 }  // namespace
 
+// An extracted title update is a folder: found by its default.xexp, accepted
+// only for the exact TU4 patch and with patch_data/ beside it.
+void TestTitleUpdateFolder() {
+  using mgr_install::TitleUpdateCheck;
+  const fs::path dir = fs::temp_directory_path() / ("mgr_tu_folder_" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "tu4" / "patch_data");
+  assert(mgr_install::CheckTitleUpdate(dir / "tu4").check == TitleUpdateCheck::kNotPackage);
+  std::ofstream(dir / "tu4" / "default.xexp", std::ios::binary) << "XEX2 not the real patch";
+  assert(mgr_install::CheckTitleUpdate(dir / "tu4").check == TitleUpdateCheck::kOtherVersion);
+  const auto found = mgr_install::FindContentPackages({dir});
+  assert(found.size() == 1 && found[0] == (dir / "tu4").lexically_normal());
+  assert(mgr_install::FindContentPackages({dir / "tu4" / "default.xexp"}).size() == 1);
+  assert(std::string(mgr_install::Describe(TitleUpdateCheck::kNoPatchData)).find("patch_data") !=
+         std::string::npos);
+  fs::remove_all(dir);
+}
+
 int main() {
   TestTitleUpdate();
+  TestTitleUpdateFolder();
   TestStoryDlcAndAvatars();
   TestFindPackages();
   assert(mgr_install::DamagedPackagePath("pending/wolf.pkg") == fs::path("pending/wolf.pkg.damaged"));

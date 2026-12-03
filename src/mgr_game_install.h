@@ -141,12 +141,18 @@ enum class TitleUpdateCheck {
   kOtherVersion,    // a title update other than 4, or for another disc release
   kUnsupported,     // a package layout the checker doesn't handle
   kDamaged,         // blocks fail their hashes
+  kNoPatchData,     // an extracted folder with default.xexp but no patch_data/
 };
+// An extracted title update 4 is a folder with this exact default.xexp and patch_data/.
+inline constexpr uint64_t kTitleUpdatePatchBytes = 3258368;
+inline constexpr const char* kTitleUpdatePatchSha256 =
+    "30c4c961f537d47045e75fb062e46e6aa4b15c56b9b3a126121f7a4c1a95cf20";
 struct TitleUpdatePackage {
   TitleUpdateCheck check = TitleUpdateCheck::kNotPackage;
   std::string name;
   uint64_t size = 0;
 };
+// A package file, or an extracted folder (see kTitleUpdatePatchSha256).
 [[nodiscard]] TitleUpdatePackage CheckTitleUpdate(const std::filesystem::path& package);
 const char* Describe(TitleUpdateCheck check);
 

@@ -174,9 +174,50 @@ bool HasPackageMagic(const fs::path& path) {
   return read_ok && (value == kMagicLive || value == kMagicPirs);
 }
 
+std::string Sha256Hex(const fs::path& file) {
+  const Mapping map(file);
+  if (!map.data) return {};
+  uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(map.data, CC_LONG(map.size), digest);
+  std::string hex;
+  constexpr char kDigits[] = "0123456789abcdef";
+  for (const uint8_t byte : digest) {
+    hex += kDigits[byte >> 4];
+    hex += kDigits[byte & 0xF];
+  }
+  return hex;
+}
+
+uint64_t FolderBytes(const fs::path& dir) {
+  uint64_t total = 0;
+  std::error_code ec;
+  auto options = fs::directory_options::skip_permission_denied;
+  for (fs::recursive_directory_iterator it(dir, options, ec), end; !ec && it != end;
+       it.increment(ec)) {
+    std::error_code size_error;
+    if (it->is_regular_file(size_error)) total += it->file_size(size_error);
+  }
+  return total;
+}
+
+TitleUpdatePackage CheckTitleUpdateFolder(const fs::path& dir) {
+  std::error_code ec;
+  const fs::path patch = dir / "default.xexp";
+  if (!fs::is_regular_file(patch, ec)) return {};
+  TitleUpdatePackage result{TitleUpdateCheck::kOtherVersion, "Title update 4", FolderBytes(dir)};
+  if (fs::file_size(patch, ec) != kTitleUpdatePatchBytes ||
+      Sha256Hex(patch) != kTitleUpdatePatchSha256)
+    return result;
+  result.check = fs::is_directory(dir / "patch_data", ec) ? TitleUpdateCheck::kOk
+                                                          : TitleUpdateCheck::kNoPatchData;
+  return result;
+}
+
 }  // namespace
 
 TitleUpdatePackage CheckTitleUpdate(const fs::path& package) {
+  std::error_code ec;
+  if (fs::is_directory(package, ec)) return CheckTitleUpdateFolder(package);
   TitleUpdatePackage result;
   const Mapping file(package);
   if (!file.data || file.size < kMinHeaderBytes) return result;
@@ -215,6 +256,7 @@ const char* Describe(TitleUpdateCheck check) {
       return "Title update format not supported yet.";
     case TitleUpdateCheck::kDamaged:
       return "Title update is damaged.";
+    case TitleUpdateCheck::kNoPatchData: return "Title update folder has no patch_data.";
   }
   return "";
 }
@@ -292,10 +334,16 @@ bool IsPendingPackageFile(const std::filesystem::path& package) {
 
 std::vector<fs::path> FindContentPackages(const std::vector<fs::path>& picked) {
   std::vector<fs::path> found;
-  auto add = [&](const fs::path& path) {
-    if (IsDiscImage(path) || !HasPackageMagic(path)) return;
+  auto keep = [&](const fs::path& path) {
     const auto normal = path.lexically_normal();
     if (std::find(found.begin(), found.end(), normal) == found.end()) found.push_back(normal);
+  };
+  // An extracted title update is its folder: default.xexp beside patch_data/.
+  auto add = [&](const fs::path& path) {
+    if (path.filename() == "default.xexp")
+      keep(path.parent_path());
+    else if (!IsDiscImage(path) && HasPackageMagic(path))
+      keep(path);
   };
   for (const auto& path : picked) {
     std::error_code ec;
