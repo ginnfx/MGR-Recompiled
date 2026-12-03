@@ -275,6 +275,16 @@ struct SetupFlow : std::enable_shared_from_this<SetupFlow> {
   }
 };
 
+// The picker takes key status from the game window, and AppKit does not always
+// hand it back: keys then stop reaching the setup screen until it is clicked.
+NSModalResponse RunPicker(NSOpenPanel* panel) {
+  NSWindow* game = NSApp.keyWindow ? NSApp.keyWindow : NSApp.mainWindow;
+  const NSModalResponse response = [panel runModal];
+  [NSApp activate];
+  if (game) [game makeKeyAndOrderFront:nil];
+  return response;
+}
+
 }  // namespace
 
 std::optional<fs::path> MgrPickGameCopy(bool folder) {
@@ -288,7 +298,7 @@ std::optional<fs::path> MgrPickGameCopy(bool folder) {
   if (!folder) {
     if (UTType* iso = [UTType typeWithFilenameExtension:@"iso"]) panel.allowedContentTypes = @[ iso ];
   }
-  if ([panel runModal] != NSModalResponseOK || !panel.URL) return std::nullopt;
+  if (RunPicker(panel) != NSModalResponseOK || !panel.URL) return std::nullopt;
   return fs::path(panel.URL.path.fileSystemRepresentation);
 }
 
@@ -313,7 +323,7 @@ std::vector<fs::path> MgrPickDlcPackages() {
   panel.canChooseDirectories = YES;
   panel.allowsMultipleSelection = YES;
   std::vector<fs::path> picked;
-  if ([panel runModal] != NSModalResponseOK) return picked;
+  if (RunPicker(panel) != NSModalResponseOK) return picked;
   for (NSURL* url in panel.URLs) picked.emplace_back(url.path.fileSystemRepresentation);
   return picked;
 }

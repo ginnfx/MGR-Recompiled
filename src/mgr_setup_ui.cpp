@@ -292,11 +292,11 @@ void Panel::Checks(const std::vector<CheckRow>& rows) {
   const auto& f = GetFonts();
   for (const auto& row : rows) {
     if (!measure_) {
-      const float dim = row.state == 0 ? 0.5f : 1.0f;
+      const float dim = row.state == 0 ? 0.75f : 1.0f;
       DrawTick(dl_, {x_, y_ + 8}, row.state);
       Text(dl_, f.body, {x_ + 26, y_ + 2}, WithAlpha(kBone, dim), row.label);
       const float vw = f.mono->CalcTextSizeA(f.mono->LegacySize, FLT_MAX, 0, row.value.c_str()).x;
-      Text(dl_, f.mono, {x_ + width_ - vw, y_ + 6}, row.state == 2 ? kRedHot : kAsh, row.value);
+      Text(dl_, f.mono, {x_ + width_ - vw, y_ + 6}, row.state == 2 ? kRedHot : kBody, row.value);
     }
     y_ += 34;
   }

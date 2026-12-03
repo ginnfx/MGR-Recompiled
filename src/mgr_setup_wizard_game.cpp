@@ -4,6 +4,7 @@ namespace mgr_setup_wizard_detail {
 
 void SetupWizard::Pick(bool folder) {
   const auto chosen = MgrPickGameCopy(folder);
+  ForgetHeldInput();
   if (!chosen) return;
   picked_ = true;
   copy_name_ = chosen->filename().string();
