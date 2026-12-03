@@ -92,6 +92,39 @@ bool Extract(rfs::Entry* dir, const fs::path& game_root, const fs::path& relativ
   return true;
 }
 
+// An extracted title update: default.xexp beside default.xex, the rest under update/.
+bool CopyFolder(const fs::path& folder, const fs::path& game_root, std::string& error) {
+  std::error_code ec;
+  fs::create_directories(game_root / kTitleUpdateDataDir, ec);
+  for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+    const fs::path name = it->path().filename();
+    const fs::path target =
+        name == kTitleUpdatePatchFile ? game_root / name : game_root / kTitleUpdateDataDir / name;
+    // Same as CopyOut: never write through a hard link into game/.
+    fs::remove(target, ec);
+    fs::copy(it->path(), target, fs::copy_options::recursive | fs::copy_options::overwrite_existing,
+             ec);
+    if (ec) {
+      error = "Could not copy " + it->path().string() + ": " + ec.message();
+      return false;
+    }
+  }
+  if (ec) error = "Could not read the title update folder: " + ec.message();
+  return !ec;
+}
+
+bool AddUpdateFiles(const fs::path& package, const fs::path& game_root, std::string& error) {
+  std::error_code ec;
+  if (fs::is_directory(package, ec)) return CopyFolder(package, game_root, error);
+  rfs::StfsContainerDevice device("\\TU", package);
+  rfs::Entry* patch = device.Initialize() ? device.ResolvePath(kTitleUpdatePatchFile) : nullptr;
+  if (!patch || !patch->parent() || !Extract(patch->parent(), game_root, {}, error)) {
+    if (error.empty()) error = "The title update package has no default.xexp.";
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 fs::path TitleUpdateGameRoot(const fs::path& data_root) { return data_root / kTitleUpdateGameDir; }
@@ -128,11 +161,9 @@ InstallResult InstallTitleUpdate(const fs::path& package, const fs::path& data_r
     return Fail(error);
   }
 
-  rfs::StfsContainerDevice device("\\TU", package);
-  rfs::Entry* patch = device.Initialize() ? device.ResolvePath(kTitleUpdatePatchFile) : nullptr;
-  if (!patch || !patch->parent() || !Extract(patch->parent(), partial, {}, error)) {
+  if (!AddUpdateFiles(package, partial, error)) {
     fs::remove_all(partial, ec);
-    return Fail(error.empty() ? "The title update package has no default.xexp." : error);
+    return Fail(error);
   }
   // The installed update stays until the new one is in place.
   if (!mgr_files::ReplaceDir(partial, final_root, ec)) {
