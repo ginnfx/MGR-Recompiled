@@ -20,6 +20,12 @@ PC_ONLY_FLAG = 0x2
 XBOX_FLAG = 0x40000000
 # D3DResource + MipFlush part of the 360 texture header (constant on every MGR texture).
 RESOURCE_WORDS = (3, 1, 0, 0, 0, 0xFFFF0000, 0xFFFF0000)
+# Fields of the 360 texture fetch words (see xbox_header).
+XENOS_FORMAT_MASK = 0x3F
+XENOS_SIZE_MASK = 0x1FFF
+XENOS_HEIGHT_SHIFT = 13
+XENOS_LEVEL_SHIFT = 6
+XENOS_LEVEL_MASK = 0xF
 FETCH_TYPE_TEXTURE = 2
 DIMENSION_2D = 1
 SWIZZLE_WORD = {xenos.A8R8G8B8.xenos_id: 0xC14}
@@ -120,6 +126,25 @@ def xbox_header(dds, layout):
         (DIMENSION_2D << 9) | (1 << 11) | layout.mip_address,
     )
     return struct.pack(">13I", *RESOURCE_WORDS, *words)
+
+
+def parse_xbox_texture(info, data, name):
+    """A 360 texture (52-byte header + tiled data) as a Dds with linear PC-order levels.
+
+    The inverse of xbox_header + tile_texture: header word 8 holds the format, word 9 the
+    size, word 11 the last mip level.
+    """
+    words = struct.unpack(">13I", info)
+    fmt = xenos.FORMATS.get(words[8] & XENOS_FORMAT_MASK)
+    if fmt is None:
+        raise TextureError(f"{name}: 360 texture format {words[8] & XENOS_FORMAT_MASK} is not supported")
+    width = (words[9] & XENOS_SIZE_MASK) + 1
+    height = ((words[9] >> XENOS_HEIGHT_SHIFT) & XENOS_SIZE_MASK) + 1
+    max_level = (words[11] >> XENOS_LEVEL_SHIFT) & XENOS_LEVEL_MASK
+    layout = xenos.texture_layout(width, height, fmt, max_level)
+    if len(data) < layout.total_size:
+        raise TextureError(f"{name}: 360 texture data is shorter than its header says")
+    return Dds(width, height, fmt, max_level, tuple(xenos.detile_texture(data, layout)))
 
 
 def _convert_list(table, source, name, start):

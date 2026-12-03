@@ -1,4 +1,5 @@
 """Vanilla game data the converter compares against: the 360 CPKs (required) and PC GameData (optional)."""
+import glob
 import os
 
 from .cri import cpk
@@ -14,6 +15,21 @@ PC_CPK_NAMES = CPK_NAMES + ("data002.cpk", "data003.cpk", "data004.cpk", "data00
                              "data104.cpk", "data105.cpk", "data106.cpk", "data107.cpk", "data108.cpk")
 
 
+TITLE_ID = "4B4E080A"
+DLC_CONTENT = "00000002"           # Xbox content type of DLC packages
+TITLE_UPDATE_GAME_DIR = "game-tu4"  # src/mgr_title_update.h
+TITLE_UPDATE_DATA_DIR = "update"
+
+
+def installed_extra_cpks(media_dir):
+    """CPKs the game reads after data000/001 when they are installed in the app's data folder:
+    the title update 4 patch data, then DLC packages (<data root>/game/media is media_dir)."""
+    root = glob.escape(os.path.dirname(os.path.dirname(os.path.abspath(media_dir))))
+    patch = glob.glob(os.path.join(root, TITLE_UPDATE_GAME_DIR, TITLE_UPDATE_DATA_DIR, "patch_data", "*.cpk"))
+    dlc = glob.glob(os.path.join(root, "user", "*", TITLE_ID, DLC_CONTENT, "*", "data*.cpk"))
+    return sorted(patch) + sorted(dlc, key=os.path.basename)
+
+
 class SourceError(RuntimeError):
     """The 360 game data needed for every conversion is missing."""
 
@@ -25,10 +41,18 @@ def default_pc_dir():
 class Sources:
     """x360 and pc are CpkSets (pc may be None). Parsed vanilla archives are cached per path."""
 
-    def __init__(self, x360, pc):
+    def __init__(self, x360, pc, media_dir=None):
         self.x360 = x360
         self.pc = pc
+        self.media_dir = media_dir
         self._archives = {}
+
+    def x360_with_extras(self):
+        """The 360 data plus installed title update and DLC CPKs (later ones win, like the game)."""
+        extras = installed_extra_cpks(self.media_dir) if self.media_dir else []
+        if not extras:
+            return self.x360
+        return cpk.CpkSet([os.path.join(self.media_dir, n) for n in CPK_NAMES] + extras)
 
     @property
     def has_pc(self):
@@ -65,4 +89,4 @@ def open_sources(media_dir, pc_dir):
     if not x360.archives:
         raise SourceError(f"no 360 game data in {media_dir} (pass --game-media)")
     pc = cpk.CpkSet([os.path.join(pc_dir, n) for n in PC_CPK_NAMES]) if pc_dir else None
-    return Sources(x360, pc if pc is not None and pc.archives else None)
+    return Sources(x360, pc if pc is not None and pc.archives else None, media_dir)

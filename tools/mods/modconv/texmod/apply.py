@@ -1,19 +1,22 @@
-"""Put TexMod DDS pixels into the PC textures and rebuild the archives they live in.
+"""Put TexMod DDS pixels into the 360 game textures and rebuild the archives they live in.
 
-The result is PC-order .dat/.dtt files, so the normal converter turns them into 360
-files. A pack entry replaces one texture; when the pack only carries the top mip and
-the size and format match the PC texture, the vanilla lower mips are kept.
+The 360 data is used even when the PC game is installed: some PC textures are bigger than
+their 360 versions, and the game only has memory for the 360 sizes. A pack entry replaces
+one texture; when the pack only carries the top mip and the size and format match
+the vanilla texture, the vanilla lower mips are kept. A pack texture bigger than the game
+texture is used from the first of its mips that fits (the 360 game has no memory for more).
 """
 import struct
 from dataclasses import dataclass, field
 
+from .. import formats
 from ..formats import dat, texture, xenos
 
 TEXTURE_ALIGN = texture.TEXTURE_ALIGN
-DDS_HEADER_SIZE = texture.DDS_HEADER_SIZE
-MIPMAPCOUNT_FLAG = 0x20000
-COMPLEX_CAPS = 0x8
-MIPMAP_CAPS = 0x400000
+# A pack texture may use no more 360 memory than the game texture it replaces. The game has
+# no room for bigger ones: the prologue stays on LOADING with HD CHARACTER as is
+# (pl1010.dtt 3 -> 29 MB) and even with every texture capped at 4x (3 -> 6 MB).
+MEMORY_BUDGET = 1
 
 
 @dataclass(frozen=True)
@@ -29,85 +32,94 @@ class _State:
     skipped: list = field(default_factory=list)
 
 
-def _build_dds(header, levels):
-    out = bytearray(header[:DDS_HEADER_SIZE])
-    if len(levels) > 1:
-        struct.pack_into("<I", out, 8, struct.unpack_from("<I", out, 8)[0] | MIPMAPCOUNT_FLAG)
-        struct.pack_into("<I", out, 108, struct.unpack_from("<I", out, 108)[0] | COMPLEX_CAPS | MIPMAP_CAPS)
-    struct.pack_into("<I", out, 28, len(levels))
-    for level in levels:
-        out += level
-    return bytes(out)
+def _with_vanilla_mips(new, vanilla):
+    """A one-level pack texture of the vanilla size and format takes the vanilla lower mips."""
+    if len(new.levels) == 1 and vanilla.fmt.xenos_id == new.fmt.xenos_id and \
+            (vanilla.width, vanilla.height) == (new.width, new.height):
+        return texture.Dds(new.width, new.height, new.fmt, vanilla.max_level,
+                           (new.levels[0],) + vanilla.levels[1:])
+    return new
 
 
-def _replacement_dds(entry_dds, vanilla_bytes, name):
-    """The pack texture, keeping the vanilla lower mips when the size and format match."""
-    new = texture.parse_dds(entry_dds, name)
-    levels = new.levels
-    if len(new.levels) == 1:
-        try:
-            vanilla = texture.parse_dds(vanilla_bytes, name)
-        except texture.TextureError:
-            vanilla = None
-        if vanilla is not None and vanilla.fmt == new.fmt and \
-                (vanilla.width, vanilla.height) == (new.width, new.height):
-            levels = (new.levels[0],) + vanilla.levels[1:]
-    return _build_dds(entry_dds, levels)
+def _memory(dds):
+    return xenos.texture_layout(dds.width, dds.height, dds.fmt, dds.max_level).total_size
 
 
-def _place(blobs, start):
-    offsets, cursor = [], start
-    for blob in blobs:
+def _trim_mips(new, max_level):
+    """The texture without the low mips past max_level."""
+    if new.max_level <= max_level:
+        return new
+    return texture.Dds(new.width, new.height, new.fmt, max_level, new.levels[:max_level + 1])
+
+
+def _fit(new, vanilla, name):
+    """The largest version of the pack texture within the memory budget.
+
+    Low mips the game texture does not have are dropped before any resolution is.
+    """
+    limit = MEMORY_BUDGET * _memory(vanilla)
+    while _memory(new) > limit:
+        trimmed = _trim_mips(new, vanilla.max_level)
+        if _memory(trimmed) <= limit:
+            return trimmed
+        if len(new.levels) == 1:
+            raise texture.TextureError(
+                f"{name}: {new.width}x{new.height} is too big for the 360 game ({vanilla.width}x{vanilla.height}) "
+                f"and the pack has no smaller mip")
+        new = texture.Dds(max(1, new.width >> 1), max(1, new.height >> 1), new.fmt, new.max_level - 1,
+                          new.levels[1:])
+    return new
+
+
+def _xbox_replacement(entry_dds, info, original, name):
+    """(360 header, tiled data) of the pack texture, keeping vanilla lower mips when they fit."""
+    vanilla = texture.parse_xbox_texture(info, original, name)
+    new = _fit(_with_vanilla_mips(texture.parse_dds(entry_dds, name), vanilla), vanilla, name)
+    layout = xenos.texture_layout(new.width, new.height, new.fmt, new.max_level)
+    info, blob = texture.xbox_header(new, layout), xenos.tile_texture(list(new.levels), layout)
+    if texture.parse_xbox_texture(info, blob, name).levels != new.levels:
+        raise texture.TextureError(f"{name}: the rebuilt 360 texture does not read back to the pack texture")
+    return info, blob
+
+
+def _rebuild_list(table, source, name, replacements, start):
+    """(new WtaTable, [(offset, blob)], end, {texture number: skip reason}) for a 360 table."""
+    chunks, infos, offsets, sizes, skipped, cursor = [], [], [], [], {}, start
+    for number, (offset, size) in enumerate(zip(table.offsets, table.sizes)):
+        info, blob = table.infos[number], source[offset:offset + size]
+        if number in replacements:
+            try:
+                info, blob = _xbox_replacement(replacements[number], info, blob, f"{name} texture {number}")
+            except texture.TextureError as err:
+                skipped[number] = str(err)
+        chunks.append((cursor, blob))
+        infos.append(info)
         offsets.append(cursor)
+        sizes.append(len(blob))
         cursor = xenos.align(cursor + len(blob), TEXTURE_ALIGN)
-    return offsets
+    end = offsets[-1] + sizes[-1] if offsets else start
+    return texture.WtaTable(tuple(offsets), tuple(sizes), table.flags, table.ids, tuple(infos)), chunks, end, skipped
 
 
 def _rebuild_pair(table_bytes, data_bytes, name, replacements):
-    """(WTA bytes, WTP bytes, {texture number: skip reason})."""
-    table = texture.parse_wta(table_bytes, "<")
-    blobs, skipped = [], {}
-    for number, (offset, size) in enumerate(zip(table.offsets, table.sizes)):
-        original = data_bytes[offset:offset + size]
-        if number in replacements:
-            try:
-                blobs.append(_replacement_dds(replacements[number], original, f"{name} texture {number}"))
-                continue
-            except texture.TextureError as err:
-                skipped[number] = str(err)
-        blobs.append(original)
-    offsets = _place(blobs, 0)
-    sizes = [len(blob) for blob in blobs]
-    new_table = texture.WtaTable(tuple(offsets), tuple(sizes), table.flags, table.ids, ())
-    wtp = bytearray(offsets[-1] + sizes[-1] if blobs else 0)
-    for offset, blob in zip(offsets, blobs):
+    """360 WTA + WTP: (WTA bytes, WTP bytes, {texture number: skip reason})."""
+    new_table, chunks, end, skipped = _rebuild_list(
+        texture.parse_wta(table_bytes, ">"), data_bytes, name, replacements, 0)
+    wtp = bytearray(xenos.align(end, TEXTURE_ALIGN) if chunks else 0)
+    for offset, blob in chunks:
         wtp[offset:offset + len(blob)] = blob
-    return texture.build_wta(new_table, "<", False), bytes(wtp), skipped
+    return texture.build_wta(new_table, ">", True), bytes(wtp), skipped
 
 
 def _rebuild_wtb(data, name, replacements):
-    """(WTB bytes, {texture number: skip reason})."""
-    table = texture.parse_wta(data, "<")
-    blobs, skipped = [], {}
-    for number, (offset, size) in enumerate(zip(table.offsets, table.sizes)):
-        original = data[offset:offset + size]
-        if number in replacements:
-            try:
-                blobs.append(_replacement_dds(replacements[number], original, f"{name} texture {number}"))
-                continue
-            except texture.TextureError as err:
-                skipped[number] = str(err)
-        blobs.append(original)
-    header_len = len(texture.build_wta(
-        texture.WtaTable(table.offsets, table.sizes, table.flags, table.ids, ()), "<", False))
-    start = xenos.align(max(header_len, table.offsets[0] if table.offsets else 0), TEXTURE_ALIGN)
-    offsets = _place(blobs, start)
-    sizes = [len(blob) for blob in blobs]
-    new_table = texture.WtaTable(tuple(offsets), tuple(sizes), table.flags, table.ids, ())
-    header = texture.build_wta(new_table, "<", False)
-    out = bytearray(offsets[-1] + sizes[-1] if blobs else 0)
+    """360 WTB (table and data in one file): (WTB bytes, {texture number: skip reason})."""
+    table = texture.parse_wta(data, ">")
+    start = xenos.align(len(texture.build_wta(table, ">", True)), TEXTURE_ALIGN)
+    new_table, chunks, end, skipped = _rebuild_list(table, data, name, replacements, start)
+    out = bytearray(end)
+    header = texture.build_wta(new_table, ">", True)
     out[:len(header)] = header
-    for offset, blob in zip(offsets, blobs):
+    for offset, blob in chunks:
         out[offset:offset + len(blob)] = blob
     return bytes(out), skipped
 
@@ -126,10 +138,10 @@ def _child(archive, name):
     raise texture.TextureError(f"{name} is not in the archive")
 
 
-def _write(archive, changes):
+def _write(archive, changes, align_for):
     children = tuple(dat.Child(child.name, child.ext, changes.get(child.name, child.data))
                      for child in archive.children)
-    out = dat.write(dat.DatArchive(archive.endian, children, archive.layout), archive.endian)
+    out = dat.write(dat.DatArchive(archive.endian, children, archive.layout), archive.endian, align_for)
     dat.verify_written(children, out)
     return out
 
@@ -152,15 +164,20 @@ def _fail_partners(done, failed):
                     changed = True
 
 
-def apply(entries, index, pc):
-    """({archive path: rebuilt PC bytes}, [Applied]) for the entries the index knows."""
+def apply(entries, index, game):
+    """({archive path: rebuilt 360 bytes}, [Applied]) for the entries the index knows.
+
+    game is the 360 CpkSet the index was built from; the rebuilt archives are ready for the
+    mod folder.
+    """
+    align_for = formats.registry().align_for  # 360 child alignment
     groups = {}
     states = {}
     for entry in entries:
         states.setdefault(entry.name, _State())
         targets = index.get(entry.hash_value)
         if not targets:
-            states[entry.name].skipped.append("no PC texture has this hash")
+            states[entry.name].skipped.append("no game texture has this hash")
             continue
         for target in targets:
             groups.setdefault((target.table_archive, target.table), []).append(
@@ -172,23 +189,25 @@ def apply(entries, index, pc):
     for (table_archive, table_name), items in groups.items():
         example = items[0][0]
         if table_archive not in archives:
-            archives[table_archive] = _parse(pc, table_archive)
+            archives[table_archive] = _parse(game, table_archive)
         table_child = _child(archives[table_archive], table_name)
         replacements = {target.texture: dds for target, dds, _ in items}
         try:
             if example.data_archive == table_archive and example.data == table_name:
                 new_table, skipped = _rebuild_wtb(table_child.data, table_name, replacements)
-                changes.setdefault(table_archive, {})[table_name] = new_table
+                rebuilt = {(table_archive, table_name): new_table}
             else:
                 if example.data_archive not in archives:
-                    archives[example.data_archive] = _parse(pc, example.data_archive)
+                    archives[example.data_archive] = _parse(game, example.data_archive)
                 data_child = _child(archives[example.data_archive], example.data)
                 new_table, new_data, skipped = _rebuild_pair(
                     table_child.data, data_child.data, table_name, replacements)
-                changes.setdefault(table_archive, {})[table_name] = new_table
-                changes.setdefault(example.data_archive, {})[example.data] = new_data
+                rebuilt = {(table_archive, table_name): new_table, (example.data_archive, example.data): new_data}
         except Exception as err:
-            skipped = {target.texture: str(err) for target, _, _ in items}
+            skipped, rebuilt = {target.texture: str(err) for target, _, _ in items}, {}
+        if len(skipped) < len(replacements):  # nothing went in: leave the archives alone
+            for (path, child), data in rebuilt.items():
+                changes.setdefault(path, {})[child] = data
         for target, _, entry_name in items:
             if target.texture in skipped:
                 states[entry_name].skipped.append(skipped[target.texture])
@@ -198,7 +217,7 @@ def apply(entries, index, pc):
     written, failed = {}, {}
     for path, replaced in changes.items():
         try:
-            written[path] = _write(archives[path], replaced)
+            written[path] = _write(archives[path], replaced, align_for)
         except Exception as err:
             failed[path] = f"{path}: {err}"
     _fail_partners(done, failed)

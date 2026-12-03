@@ -35,7 +35,7 @@ python3 tools/mods/mgr_modconv.py "<PC mod folder or .zip>"
 uses a mod folder, a `.zip`, a single `.dat`/`.dtt`, a TexMod `.tpf` pack or a PC `MGR.sav`
 writes the converted mod into the mods folder, with `modconv-report.json`
 Converts archives, textures, models, animations and SOP files
-TexMod packs need the PC game installed: their hashes are matched to the PC textures
+TexMod packs: textures go in at the 360 size at most, the 360 game has no memory for bigger ones
 Not yet: physics (HKX), audio, movies, `.asi`/`.dll` mods
 Highly beta, do NOT expect this to work all the time
 
