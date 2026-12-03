@@ -7,6 +7,7 @@
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
 #include "mgr_options_choice.h"
+#include "mgr_options_confirm.h"
 #include "mgr_options_dump.h"
 #include "mgr_options_pictures.h"
 #include "mgr_options_guest.h"
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -157,6 +159,8 @@ struct Menu {
   mgr_options_sprite::SpriteTexture picture;
   std::string shown_key, shown_value;
   std::filesystem::path config;
+  // Display changes waiting to be kept (mgr_options_confirm.h).
+  mgr_options_confirm::Confirm confirm;
 } menu;
 
 void Visible(uint8_t* base, uint32_t owner, uint32_t id, bool visible) {
@@ -465,6 +469,9 @@ void Labels(uint8_t* base) {
     if (OnRow("mgr_msaa") && mgrn::MgrNativeUpscalerActive())
       wrapped = "Off while upscaling is on.";
   }
+  if (menu.confirm.Pending())
+    wrapped = "Keep this change? Confirm to keep, cancel to undo. Undoing in " +
+              std::to_string(menu.confirm.SecondsLeft(mgr_options_confirm::Confirm::Clock::now())) + ".";
   size_t start = 0;
   while (wrapped.size() - start > kHelpWidth) {
     const size_t at = wrapped.rfind(' ', start + kHelpWidth);
@@ -627,6 +634,27 @@ bool Enabled() {
   }();
   return enabled;
 }
+// Puts back the value a display change replaced (timeout, cancel, or leaving Options).
+void Undo(const std::optional<mgr_options_confirm::Confirm::Change>& change) {
+  if (!change) return;
+  if (rex::cvar::SetFlagByName(change->key, change->old_value)) menu.dirty = true;
+  std::fprintf(stderr, "[mgr-native-options] reverted %s=%s\n", change->key.c_str(), change->old_value.c_str());
+}
+// While a display change waits: confirm keeps it, cancel or the timeout undoes it,
+// and other input is ignored so the countdown stays on screen. True when handled.
+bool HandleConfirm(PPCContext& ctx, uint8_t* base, uint32_t tapped) {
+  if (!menu.confirm.Pending()) return false;
+  if (tapped & kTapConfirm) {
+    menu.confirm.Keep();
+    Sound(ctx, base, kSoundSelect);
+    std::fprintf(stderr, "[mgr-native-options] kept change\n");
+    return true;
+  }
+  const auto undo = (tapped & kTapCancel) ? menu.confirm.Revert()
+                                          : menu.confirm.Expired(mgr_options_confirm::Confirm::Clock::now());
+  if (undo) { Undo(undo); Sound(ctx, base, kSoundBack); }
+  return true;
+}
 // Retail B (82C40728(obj, 0), phase 4 -> 5) then fades out over the Categories page;
 // End() restores the retail text before the destructor runs.
 bool HandleCancel(PPCContext& ctx, uint8_t* base) {
@@ -684,6 +712,8 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   } else if (rex::cvar::SetFlagByName(option.key, option.choices[next].value)) {
     menu.dirty = true; Sound(ctx, base, kSoundMove);
     std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", option.key, option.choices[next].value);
+    if (mgr_options_confirm::NeedsConfirm(option.key))
+      menu.confirm.Begin(option.key, current, mgr_options_confirm::Confirm::Clock::now());
   }
 }
 } // namespace
@@ -702,6 +732,7 @@ void MgrNativeOptionsBegin(PPCContext&, uint8_t* base, uint32_t object) {
   }
   menu.object = object; menu.ready = false; menu.dirty = false; menu.page = Page::Categories; menu.row = menu.category = menu.scroll = 0;
   menu.pending_scale.clear();
+  menu.confirm.Keep();  // nothing carries over from an earlier menu
 }
 
 bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
@@ -725,6 +756,11 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
     std::fprintf(stderr, "[mgr-native-input] tap=%08X repeat=%08X\n", tapped, repeat);
   const bool up = repeat & kRepeatUp, down = repeat & kRepeatDown;
   if (menu.page == Page::Retail) return RetailWrap(ctx, base, up, down);
+  if (HandleConfirm(ctx, base, tapped)) {
+    Labels(base);
+    PlaceCursor(ctx, base);
+    return true;
+  }
   if (tapped & kTapCancel) return HandleCancel(ctx, base);
   if (up || down) Navigate(ctx, base, down);
   else if (menu.page == Page::Categories && (tapped & kTapConfirm)) EnterCategory(ctx, base);
@@ -749,6 +785,7 @@ void MgrNativeOptionsAfterUpdate(PPCContext& ctx, uint8_t* base, uint32_t object
 
 void MgrNativeOptionsEnd(uint8_t* base, uint32_t object) {
   if (!Enabled() || object != menu.object) return;
+  Undo(menu.confirm.Revert());  // a change nobody kept does not outlive the menu
   ApplyPendingScale(); Save(); Restore(base);
   FreeSession();
 }
