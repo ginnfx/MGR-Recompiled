@@ -1,5 +1,7 @@
 #include "mgr_game_install.h"
 
+#include "mgr_bundle_paths.h"
+
 #include <xxhash.h>
 
 #include <unistd.h>
@@ -159,6 +161,18 @@ void TestInstallAndReport() {
   assert(f.Installed());
 }
 
+// Setup may put the game on another drive (mgr_bundle::ContentRoot); the data
+// folder then holds only the location.
+void TestInstallToChosenLocation() {
+  Fixture f;
+  const fs::path drive = f.dir / "drive" / "MGR-Recompiled";
+  assert(mgr_bundle::SetContentRoot(f.data, drive));
+  assert(f.Install().ok);
+  assert(mgr_install::IsInstalled(drive / "game", f.manifest));
+  assert(mgr_bundle::Layout(f.data).game == drive / "game");
+  assert(!fs::exists(f.data / "game") && !fs::exists(drive / "game.partial"));
+}
+
 void TestMissingFileKeepsOldInstall() {
   Fixture f;
   assert(f.Install().ok);
@@ -229,6 +243,7 @@ int main() {
   TestOversizedXexIsNotRead();
   TestThrowingSourceBecomesFailure();
   TestInstallAndReport();
+  TestInstallToChosenLocation();
   TestMissingFileKeepsOldInstall();
   TestHashMismatchRollsBack();
   TestWrongSizeRejected();

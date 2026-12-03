@@ -25,6 +25,7 @@
 #include <exception>
 #include <vector>
 
+#include "mgr_bundle_paths.h"
 #include "mgr_disc_source.h"
 #include "mgr_game_install.h"
 #include "mgr_title_update.h"
@@ -57,8 +58,12 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
  public:
   SetupWizard(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate,
               const MgrSetupPaths& paths, MgrSetupReason reason, std::function<void(bool)> done)
-      : ImGuiDialog(drawer), immediate_(immediate), data_root_(paths.data_root),
-        reason_(reason), done_(std::move(done)),
+      : ImGuiDialog(drawer),
+        immediate_(immediate),
+        data_root_(paths.data_root),
+        install_root_(mgr_bundle::ContentRoot(paths.data_root)),
+        reason_(reason),
+        done_(std::move(done)),
         screen_(FirstScreen(reason)),
         add_content_(reason == MgrSetupReason::kAddContent),
         tu_installed_(mgr_install::IsTitleUpdateInstalled(data_root_)) {
@@ -102,6 +107,11 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   void Finish(bool installed);
   void Pick(bool folder);
   void PickDlc();
+  void PickLocation();
+  // Only a first install may move the game: a title update links into game/.
+  bool CanChooseLocation() const { return reason_ == MgrSetupReason::kFirstRun && !add_content_; }
+  // install_root_ is on a drive that isn't connected.
+  bool LocationMissing() const;
   void CheckPicked(const fs::path& path);  // worker thread
   std::string DlcNotes();                  // problems, with dlc_mutex_ held
   std::string DlcInfo();                   // informational, with dlc_mutex_ held
@@ -127,6 +137,8 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
 
   rex::ui::ImmediateDrawer* immediate_;
   fs::path data_root_;
+  // Where game/ and game-tu4/ go: data_root_ or a folder on another drive.
+  fs::path install_root_;
   MgrSetupReason reason_;
   std::function<void(bool)> done_;
   Screen screen_;

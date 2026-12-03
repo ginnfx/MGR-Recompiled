@@ -74,6 +74,8 @@ void SetupWizard::Act(const std::string& id) {
   else if (id == "add-folder") Pick(true);
   else if (id == "game-next") Go(Screen::kDlc);
   else if (id == "add-dlc") PickDlc();
+  else if (id == "change-location")
+    PickLocation();
   else if (id == "dlc-next") Go(Screen::kSpace);
   else if (id == "install") StartInstall();
   else if (id == "retry") Go(add_content_ ? Screen::kDlc : Screen::kGame);

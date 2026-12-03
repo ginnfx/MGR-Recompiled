@@ -30,6 +30,8 @@ enum class MgrSetupReason {
 // folder set, a directory holding default.xex; DLC packages are any files.
 std::optional<std::filesystem::path> MgrPickGameCopy(bool folder);
 std::vector<std::filesystem::path> MgrPickDlcPackages();
+// A folder for the game files (setup adds MGR-Recompiled inside it).
+std::optional<std::filesystem::path> MgrPickInstallFolder();
 
 // AppKit fallback (the Xenos renderer has no pre-game ImGui). Runs on the UI
 // thread without blocking it. Calls done(true) once

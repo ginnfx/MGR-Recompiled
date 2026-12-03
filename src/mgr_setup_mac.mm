@@ -328,6 +328,18 @@ std::vector<fs::path> MgrPickDlcPackages() {
   return picked;
 }
 
+std::optional<fs::path> MgrPickInstallFolder() {
+  NSOpenPanel* panel = [NSOpenPanel openPanel];
+  panel.message = @"Choose where the game files go. Saves and settings stay on this Mac";
+  panel.prompt = @"Choose";
+  panel.canChooseFiles = NO;
+  panel.canChooseDirectories = YES;
+  panel.canCreateDirectories = YES;
+  panel.allowsMultipleSelection = NO;
+  if (RunPicker(panel) != NSModalResponseOK || !panel.URL) return std::nullopt;
+  return fs::path(panel.URL.path.fileSystemRepresentation);
+}
+
 bool MgrSetupRequested() { return ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0; }
 
 bool MgrAddContentRequested() { return ConsumeRequest(kAddContentEnv); }
