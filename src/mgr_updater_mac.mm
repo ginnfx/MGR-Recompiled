@@ -6,6 +6,11 @@
 
 #include <rex/logging.h>
 
+#include <utility>
+
+void MgrShowUpdateReminder(NSString* version);
+void MgrClearUpdateReminder();
+
 @interface MgrUpdaterDriver : NSObject <SPUStandardUserDriverDelegate>
 @end
 
@@ -21,6 +26,19 @@
                                           andInImmediateFocus:(BOOL)immediateFocus {
   return immediateFocus;
 }
+
+// Sparkle did not open its window (mid-play): point the menu item at the new
+// version, badge the Dock icon and let the game show its notice.
+- (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handleShowingUpdate
+                                        forUpdate:(SUAppcastItem*)update
+                                            state:(SPUUserUpdateState*)state {
+  if (handleShowingUpdate) return;
+  MgrShowUpdateReminder(update.displayVersionString ?: @"");
+}
+
+- (void)standardUserDriverDidReceiveUserAttentionForUpdate:(SUAppcastItem*)update {
+  MgrClearUpdateReminder();
+}
 @end
 
 namespace {
@@ -28,6 +46,9 @@ namespace {
 // Sparkle holds its delegate weakly, so both live for the whole process.
 SPUStandardUpdaterController* g_controller = nil;
 MgrUpdaterDriver* g_driver = nil;
+NSMenuItem* g_menu_item = nil;
+MgrUpdateNotice g_notice;
+NSString* const kCheckTitle = @"Check for Updates…";
 
 bool HasInfoString(NSString* key) {
   id value = [NSBundle.mainBundle objectForInfoDictionaryKey:key];
@@ -40,14 +61,29 @@ void AddMenuItem() {
     REXLOG_ERROR("Updater: no application menu; \"Check for Updates\" is unavailable");
     return;
   }
-  NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:@"Check for Updates…"
+  NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:kCheckTitle
                                                 action:@selector(checkForUpdates:)
                                          keyEquivalent:@""];
   item.target = g_controller;
   [app_menu insertItem:item atIndex:MIN(NSInteger{1}, app_menu.numberOfItems)];
+  g_menu_item = item;
 }
 
 }  // namespace
+
+void MgrShowUpdateReminder(NSString* version) {
+  g_menu_item.title = [NSString stringWithFormat:@"Update %@ Available…", version];
+  NSApp.dockTile.badgeLabel = @"1";
+  REXLOG_INFO("Updater: {} available", version.UTF8String);
+  if (g_notice) g_notice(version.UTF8String);
+}
+
+void MgrClearUpdateReminder() {
+  g_menu_item.title = kCheckTitle;
+  NSApp.dockTile.badgeLabel = nil;
+}
+
+void MgrSetUpdateNotice(MgrUpdateNotice notice) { g_notice = std::move(notice); }
 
 void MgrStartUpdater() {
   if (g_controller || !HasInfoString(@"SUFeedURL") || !HasInfoString(@"SUPublicEDKey")) return;
