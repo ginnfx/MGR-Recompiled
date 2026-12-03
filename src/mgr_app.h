@@ -5,6 +5,7 @@
 #pragma once
 
 #include <rex/rex_app.h>
+#include "mgr_key_capture.h"
 #include "mgr_game_addresses.h"
 #include "mgr_title_update.h"
 #include "mgr_mods.h"
@@ -289,6 +290,7 @@ class MgrApp : public rex::ReXApp {
   // drawer is null without SDK overlays (native renderer): no F2 dialog then.
   void InstallGameUi(rex::ui::ImGuiDrawer* drawer) {
     MgrTestScriptAttachWindow();  // the window has just opened
+    MgrKeyCaptureAttach(window());  // Options > Controls
     MgrStartUpdater();
     if (bundle_layout_) MgrAddContentMenuItem();
     // Cvar callbacks may originate off the UI thread. The weak token prevents

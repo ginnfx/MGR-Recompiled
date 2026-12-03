@@ -155,7 +155,9 @@ class Panel {
   ImVec2 footer_anchor_{0, 0};
 };
 
-// Bottom-row input prompts from left_baseline; pad switches to controller glyphs.
-void Prompts(ImDrawList* dl, ImVec2 left_baseline, bool pad, bool with_back);
+// Which keys the bottom-row prompts show.
+enum class PromptKeys { kKeyboard, kXbox, kPlayStation };
+// Bottom-row input prompts from left_baseline.
+void Prompts(ImDrawList* dl, ImVec2 left_baseline, PromptKeys keys, bool with_back);
 
 }  // namespace mgr_setup_ui

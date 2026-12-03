@@ -44,7 +44,7 @@ std::string Tilde(const fs::path& path);
 std::string Shorten(const std::string& text, size_t max);
 
 // Controller buttons, latched by an SDL event watch and consumed per frame.
-enum PadBits : uint32_t { kPadUp = 1, kPadDown = 2, kPadA = 4, kPadB = 8, kPadAny = 16 };
+enum PadBits : uint32_t { kPadUp = 1, kPadDown = 2, kPadA = 4, kPadB = 8, kPadAny = 16, kPadPlayStation = 32 };
 
 class SetupWizard final : public rex::ui::ImGuiDialog {
  public:
@@ -111,6 +111,8 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   void AdvanceWhenInstallFinished();  // install worker done: pick the next screen
   uint64_t RequiredBytes();
   std::string DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, bool confirm);
+  // The footer follows the last device used, or the BUTTON PROMPTS option when set.
+  mgr_setup_ui::PromptKeys FooterKeys() const;
   void Act(const std::string& id);
   std::string AutoConfirm();
   void Back();
@@ -126,6 +128,7 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   bool tu_installed_ = false;
   int focus_ = 0;
   bool pad_mode_ = false;
+  bool pad_playstation_ = false;  // the last pad used was a PlayStation one
   bool finished_ = false;
   ui::Backdrop backdrop_;
   ui::Panel panel_;

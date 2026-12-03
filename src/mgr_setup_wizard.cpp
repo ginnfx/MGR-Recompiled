@@ -30,6 +30,10 @@ bool SDLCALL SetupWizard::WatchPad(void* self, SDL_Event* event) {
     if (SDL_Gamepad* pad = SDL_OpenGamepad(event->gdevice.which)) wizard->pads_.push_back(pad);
   } else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
     uint32_t bit = kPadAny;
+    switch (SDL_GetGamepadTypeForID(event->gbutton.which)) {
+      case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: bit |= kPadPlayStation; break;
+      default: break;
+    }
     switch (event->gbutton.button) {
       case SDL_GAMEPAD_BUTTON_DPAD_UP: bit |= kPadUp; break;
       case SDL_GAMEPAD_BUTTON_DPAD_DOWN: bit |= kPadDown; break;
@@ -107,7 +111,7 @@ void SetupWizard::OnDraw(ImGuiIO& io) {
   // follow whichever was used last.
   const uint32_t pad = pad_edges_.exchange(0);
   const bool mouse_moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0;
-  if (pad) pad_mode_ = true;
+  if (pad) { pad_mode_ = true; pad_playstation_ = pad & kPadPlayStation; }
   else if (mouse_moved || ImGui::IsKeyPressed(ImGuiKey_DownArrow) ||
            ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_Enter))
     pad_mode_ = false;
@@ -175,6 +179,16 @@ std::string SetupWizard::AutoConfirm() {
   return {};
 }
 
+mgr_setup_ui::PromptKeys SetupWizard::FooterKeys() const {
+  using mgr_setup_ui::PromptKeys;
+  const std::string style = rex::cvar::GetFlagByName("mgr_prompt_style");
+  if (style == "keyboard") return PromptKeys::kKeyboard;
+  if (style == "xbox") return PromptKeys::kXbox;
+  if (style == "playstation" || style == "ps3") return PromptKeys::kPlayStation;
+  if (!pad_mode_) return PromptKeys::kKeyboard;
+  return pad_playstation_ ? PromptKeys::kPlayStation : PromptKeys::kXbox;
+}
+
 std::string SetupWizard::DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, bool confirm) {
   backdrop_.Draw(dl, size, immediate_);
   const char* header = screen_ == Screen::kInstall ? "INSTALLING"
@@ -189,7 +203,7 @@ std::string SetupWizard::DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, b
   }
   const bool with_back = screen_ != Screen::kIntro && screen_ != Screen::kDone &&
                          screen_ != Screen::kFailed;
-  ui::Prompts(dl, panel_.FooterAnchor(), pad_mode_, with_back);
+  ui::Prompts(dl, panel_.FooterAnchor(), FooterKeys(), with_back);
   return activated;
 }
 
