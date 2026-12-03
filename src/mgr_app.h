@@ -135,6 +135,7 @@ class MgrApp : public rex::ReXApp {
       else
         app_context().QuitFromUIThread();
     };
+    MgrStartUpdater();  // also during setup, so a fixed installer reaches players
 #if MGR_NATIVE_RENDERER
     if (StartSetupOverlay()) {
       MgrShowSetupWizard(setup_imgui_.get(), setup_immediate_.get(), {data_root}, *setup_reason_,
