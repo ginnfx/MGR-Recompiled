@@ -8,6 +8,7 @@
 #include "mgr_keybind_text.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
+#include "mgr_display.h"
 #include "mgr_display_scale.h"
 #include "mgr_options_choice.h"
 #include "mgr_options_confirm.h"
@@ -480,6 +481,8 @@ void Labels(uint8_t* base) {
   if (OnRow("mgr_render_target_precision") &&
       rex::cvar::GetFlagByName("mgr_render_target_precision") != MgrActiveRenderTargetPrecision())
     wrapped = "Restart to apply.";
+  if (OnRow("mgr_frame_rate") && rex::cvar::GetFlagByName("mgr_frame_rate") == "display")
+    wrapped = "This screen: " + std::to_string(MgrDisplayRefreshHz()) + " Hz.";
   if (OnRow("mgr_transparency_aa") && rex::cvar::GetFlagByName("mgr_msaa") == "0")
     wrapped = "Needs anti-aliasing.";
   // The renderer drops MetalFX when it can't upscale to this resolution, and
