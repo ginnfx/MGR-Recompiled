@@ -11,6 +11,7 @@
 #include <atomic>
 #include "gpu/settings.h"
 #include "gpu/pipeline/pso_recorder.h"
+#include "mgr_display_scale.h"
 
 #include <cstdio>
 #include <format>
@@ -91,9 +92,17 @@ f32 Settings::Sharpness() const {
 }
 
 namespace {
+std::atomic<u32> g_output_width{0}, g_output_height{0};
+
 f32 ReadSceneRenderScaleCvar() {
+  const std::string value = Flag("mgr_resolution_scale");
+  if (value == mgr_display_scale::kMatchDisplay) {
+    const bool letterbox = Settings::Get().AspectRatio() != i32(AspectMode::Stretch);
+    return f32(mgr_display_scale::MatchDisplay(g_output_width.load(std::memory_order_relaxed),
+                                               g_output_height.load(std::memory_order_relaxed), letterbox));
+  }
   try {
-    const f32 scale = std::stof(Flag("mgr_resolution_scale"));
+    const f32 scale = std::stof(value);
     return std::clamp(scale, kMinSceneRenderScale, kMaxSceneRenderScale);
   } catch (...) {
     return 1.0f;
@@ -127,6 +136,11 @@ void PublishResolutionStatus(f32 scene) {
   g_status_published = true;
 }
 } // namespace
+
+void SetOutputSize(u32 width, u32 height) {
+  g_output_width.store(width, std::memory_order_relaxed);
+  g_output_height.store(height, std::memory_order_relaxed);
+}
 
 f32 SceneRenderScale() { return g_scene_scale; }
 
