@@ -379,11 +379,13 @@ void Panel::Option(std::string id, std::string_view label, std::string_view hint
 }
 
 // The game's prompt row, bottom left: an outlined key, then the action in caps.
-void Prompts(ImDrawList* dl, ImVec2 left_baseline, bool pad, bool with_back) {
+void Prompts(ImDrawList* dl, ImVec2 left_baseline, PromptKeys keys, bool with_back) {
   const auto& f = GetFonts();
   struct Item { std::string_view key; std::string_view label; bool round; };
-  std::vector<Item> items = {{pad ? "+" : "↑↓", "SELECT", false}, {pad ? "A" : "ENTER", "CONFIRM", pad}};
-  if (with_back) items.push_back({pad ? "B" : "ESC", "BACK", pad});
+  const bool pad = keys != PromptKeys::kKeyboard, playstation = keys == PromptKeys::kPlayStation;
+  std::vector<Item> items = {{pad ? "+" : "↑↓", "SELECT", false},
+                             {!pad ? "ENTER" : playstation ? "×" : "A", "CONFIRM", pad}};
+  if (with_back) items.push_back({!pad ? "ESC" : playstation ? "O" : "B", "BACK", pad});
   ImVec2 cursor = left_baseline;
   for (const auto& item : items) {
     KeyCap(dl, cursor, item.key, kBone, item.round);
