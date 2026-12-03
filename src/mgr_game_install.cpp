@@ -1,5 +1,6 @@
 #include "mgr_game_install.h"
 
+#include "mgr_bundle_paths.h"
 #include "mgr_byte_order.h"
 #include "mgr_safe_files.h"
 
@@ -225,11 +226,13 @@ static InstallResult InstallUnchecked(GameSource& source, const fs::path& data_r
 // the app, so every failure comes back as a result.
 InstallResult InstallFrom(GameSource& source, const fs::path& data_root, const Progress& progress,
                           const std::atomic<bool>& cancel, ManifestView manifest) {
+  // The game folder goes where setup chose (mgr_bundle::ContentRoot).
+  const fs::path root = mgr_bundle::ContentRoot(data_root);
   try {
-    return InstallUnchecked(source, data_root, progress, cancel, manifest);
+    return InstallUnchecked(source, root, progress, cancel, manifest);
   } catch (const std::exception& error) {
     std::error_code ignored;
-    fs::remove_all(data_root / "game.partial", ignored);
+    fs::remove_all(root / "game.partial", ignored);
     return Failure(std::string("Setup stopped unexpectedly: ") + error.what());
   }
 }

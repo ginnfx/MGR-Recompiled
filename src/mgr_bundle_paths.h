@@ -8,6 +8,8 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <string>
 #include <string_view>
 
 namespace mgr_bundle {
@@ -52,9 +54,35 @@ struct DataLayout {
   std::filesystem::path modtools;  // the optional mod tools download (src/mgr_modtools.h)
 };
 
+// The game files may sit on another drive: data_root/game-location names that
+// folder (setup writes it). Saves, settings, logs and mods stay in data_root.
+inline constexpr const char* kGameLocationFile = "game-location";
+
+inline std::filesystem::path ContentRoot(const std::filesystem::path& data_root) {
+  std::ifstream in(data_root / kGameLocationFile);
+  std::string line;
+  if (in && std::getline(in, line) && !line.empty() && line.front() == '/') return line;
+  return data_root;
+}
+
+// Writes the location, or removes it when the game goes back into data_root.
+inline bool SetContentRoot(const std::filesystem::path& data_root,
+                           const std::filesystem::path& content_root) {
+  std::error_code ec;
+  const auto file = data_root / kGameLocationFile;
+  if (content_root.lexically_normal() == data_root.lexically_normal()) {
+    std::filesystem::remove(file, ec);
+    return !ec;
+  }
+  std::filesystem::create_directories(data_root, ec);
+  std::ofstream out(file, std::ios::trunc);
+  out << content_root.string() << '\n';
+  return bool(out);
+}
+
 inline DataLayout Layout(const std::filesystem::path& root) {
-  return {root / "game", root / "user", root / "cache", root / "logs", root / "mgr.toml", root / "dlc",
-          root / "mods", root / "modtools"};
+  return {ContentRoot(root) / "game", root / "user", root / "cache", root / "logs",
+          root / "mgr.toml",          root / "dlc",  root / "mods",  root / "modtools"};
 }
 
 // MGR_SETUP_DATA_ROOT=<dir> gives a dev build the packaged app's data layout under <dir>.
