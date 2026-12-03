@@ -12,7 +12,10 @@ namespace mgr_options_rows {
 namespace {
 // MGR_OPTIONS_TEST_ROWS upper bound.
 constexpr long kMaxTestRows = 64;
-constexpr Choice kScaleChoices[] = {{"1280X720", "1"}, {"1920X1080", "1.5"}, {"2560X1440", "2"}, {"3840X2160", "3"}};
+constexpr Choice kScaleChoices[] = {{"1280X720", "1"},   {"1920X1080", "1.5"}, {"2560X1440", "2"},
+                                    {"3200X1800", "2.5"}, {"3840X2160", "3"},   {"MATCH DISPLAY", "display"}};
+// The Xenos renderer's scales (mgr_display_scale::XenosScale).
+constexpr std::string_view kXenosScales[] = {"1", "1.5", "2", "3"};
 constexpr Choice kBool[] = {{"ON", "true"}, {"OFF", "false"}};
 constexpr Choice kRate[] = {{"60 FPS", "60"}, {"120 FPS (EXPERIMENTAL)", "120"}, {"UNLOCKED (EXPERIMENTAL)", "unlocked"}};
 constexpr Choice kPacing[] = {{"LOW LATENCY", "true"}, {"COMPATIBILITY", "false"}};
@@ -82,6 +85,16 @@ std::span<const Choice> SupportedMsaa() {
   }();
   return shown;
 }
+std::span<const Choice> XenosScaleChoices() {
+  static const std::vector<Choice> shown = [] {
+    std::vector<Choice> scales;
+    std::copy_if(std::begin(kScaleChoices), std::end(kScaleChoices), std::back_inserter(scales), [](const Choice& c) {
+      return std::find(std::begin(kXenosScales), std::end(kXenosScales), c.value) != std::end(kXenosScales);
+    });
+    return scales;
+  }();
+  return shown;
+}
 // The rows of a page that apply to this run's renderer (fixed at launch).
 std::vector<Option> ForRenderer(std::span<const Option> all) {
   const Renderer active = mgrn::NativeRendererActive() ? Renderer::Native : Renderer::Xenos;
@@ -89,6 +102,8 @@ std::vector<Option> ForRenderer(std::span<const Option> all) {
   for (Option option : all) {
     if (option.renderer != Renderer::Any && option.renderer != active) continue;
     if (std::string_view(option.key) == "mgr_msaa") option.choices = SupportedMsaa();
+    if (std::string_view(option.key) == "mgr_resolution_scale" && active == Renderer::Xenos)
+      option.choices = XenosScaleChoices();
     shown.push_back(option);
   }
   // MGR_OPTIONS_TEST_ROWS=<n> (diagnostic): repeat the rows up to n, to exercise scrolling.
