@@ -3,7 +3,6 @@ WIP, most of the game plays but don't expect good performance yet
 No Win11 build planned since that one works fine on steam
 
 No game files included, you need your own copy of the Xbox 360 game
-Needs an Apple Silicon Mac on macOS 14 or newer
 
 ## Play
 
@@ -15,7 +14,7 @@ Needs an Apple Silicon Mac on macOS 14 or newer
 Supported disc: USA/Europe, title ID `4B4E080A`, media ID `6CC18291`, version 4
 Jetstream Sam, Blade Wolf and the VR missions need title update 4
 Add DLC later with **Add DLC or Title Update…** in the app menu
-Hold Option while opening the app to go through setup again
+
 
 A controller works best
 On keyboard WASD moves and the arrow keys turn the camera
@@ -38,7 +37,7 @@ Turn mods on or off in Options > MODS
 Open the folder with **Reveal Mods Folder** in the app menu
 
 Convert PC mods first with **Convert PC Mod…** in the app menu
-The first time it downloads the mod tools (about 12 MB), your game, saves and settings stay as they are
+The first time it downloads the mod tools 
 Works on a mod folder, a `.zip`, a single `.dat`/`.dtt`, a TexMod `.tpf` pack or a PC `MGR.sav`
 Not yet: physics (HKX), audio, movies, `.asi`/`.dll` mods
 TexMod textures go in at the 360 size at most, the 360 game has no memory for bigger ones
@@ -102,7 +101,7 @@ scripts/package-macos.sh
 Output goes to `dist/`
 `MGR_VERSION` sets the version, `SIGN_IDENTITY` signs with a Developer ID
 
-Want to help, read [CONTRIBUTING.md](CONTRIBUTING.md)
+Want to help? , read [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## License
 
