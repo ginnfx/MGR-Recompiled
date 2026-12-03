@@ -58,7 +58,8 @@ const Option kVideo[] = {
   {"mgr_film_grain", "FILM GRAIN", "", kBool},
 };
 
-constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, {"XBOX", "xbox"}, {"PLAYSTATION", "playstation"}};
+constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, {"XBOX", "xbox"},
+                               {"PLAYSTATION 4/5", "playstation"}, {"PLAYSTATION 3", "ps3"}};
 constexpr Choice kSensitivity[] = {{"0.5", "0.5"}, {"1.0", "1"}, {"2.0", "2"}, {"3.0", "3"}};
 const Option kMisc[] = {
   {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
@@ -66,6 +67,35 @@ const Option kMisc[] = {
   {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
   {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Next launch.", kBool},
   {"mgr_skip_credits", "SKIP CREDITS", "", kBool},
+};
+
+// Keyboard and mouse binds, named after the PC release's actions. The values
+// are keybind lists, changed by pressing a key (mgr_native_options.cpp).
+const Option kControls[] = {
+  {"keybind_lstick_up", "MOVE FORWARD", "", {}},
+  {"keybind_lstick_down", "MOVE BACK", "", {}},
+  {"keybind_lstick_left", "MOVE LEFT", "", {}},
+  {"keybind_lstick_right", "MOVE RIGHT", "", {}},
+  {"keybind_a", "JUMP / CONFIRM", "", {}},
+  {"keybind_b", "ACTION / CANCEL", "Zandatsu, pick up, activate.", {}},
+  {"keybind_x", "LIGHT ATTACK", "", {}},
+  {"keybind_y", "STRONG ATTACK", "", {}},
+  {"keybind_left_trigger", "BLADE MODE", "", {}},
+  {"keybind_right_trigger", "NINJA RUN", "", {}},
+  {"keybind_left_shoulder", "USE SUB-WEAPON", "", {}},
+  {"keybind_right_shoulder", "TARGET", "", {}},
+  {"keybind_rstick_press", "CENTER CAMERA", "", {}},
+  {"keybind_dpad_up", "AR MODE", "", {}},
+  {"keybind_dpad_left", "SUB-WEAPON SELECT", "", {}},
+  {"keybind_dpad_right", "ITEMS", "", {}},
+  {"keybind_dpad_down", "D-PAD DOWN", "", {}},
+  {"keybind_back", "CODEC", "", {}},
+  {"keybind_start", "PAUSE", "", {}},
+  {"keybind_rstick_up", "CAMERA UP", "Also aims cuts in Blade Mode.", {}},
+  {"keybind_rstick_down", "CAMERA DOWN", "Also aims cuts in Blade Mode.", {}},
+  {"keybind_rstick_left", "CAMERA LEFT", "Also aims cuts in Blade Mode.", {}},
+  {"keybind_rstick_right", "CAMERA RIGHT", "Also aims cuts in Blade Mode.", {}},
+  {"keybind_lstick_press", "LEFT STICK PRESS", "", {}},
 };
 
 const Option kCheats[] = {
@@ -126,5 +156,6 @@ std::span<const Option> MiscRows() {
 }
 
 std::span<const Option> CheatRows() { return kCheats; }
+std::span<const Option> ControlRows() { return kControls; }
 
 }  // namespace mgr_options_rows

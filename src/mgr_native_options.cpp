@@ -4,6 +4,8 @@
 #include "mgr_native_options.h"
 #include "mgr_game_addresses.h"
 #include "mgr_image_mac.h"
+#include "mgr_key_capture.h"
+#include "mgr_keybind_text.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
 #include "mgr_display_scale.h"
@@ -104,12 +106,12 @@ constexpr float kHelpTallShift = 26.0f;
 // OptionGroup node ids for the two System slider bars (built by 82C44810).
 // Audio has three sliders, so up to 30 segments (the group struct ends at +268).
 constexpr uint32_t kSliderSegmentIds = 136, kSliderSegments = 30;
-enum class Page { Categories, Retail, Video, Misc, Cheats, Mods };
+enum class Page { Categories, Retail, Video, Misc, Controls, Cheats, Mods };
 // The first three categories are the retail System/Display/Audio groups.
-constexpr const char* kCategories[] = {"SYSTEM", "DISPLAY", "AUDIO", "VIDEO", "MISC", "CHEATS",
-                                       "MODS"};
+constexpr const char* kCategories[] = {"SYSTEM", "DISPLAY", "AUDIO", "VIDEO", "MISC", "CONTROLS",
+                                       "CHEATS", "MODS"};
 constexpr int kFirstCustomCategory = 3;
-constexpr Page kCustomPages[] = {Page::Video, Page::Misc, Page::Cheats, Page::Mods};
+constexpr Page kCustomPages[] = {Page::Video, Page::Misc, Page::Controls, Page::Cheats, Page::Mods};
 // Row slots per page, stacked in the retail list's three groups. System has 6;
 // Display and Audio each have 5 text slots, of which retail uses 3. Longer pages
 // scroll through them.
@@ -161,6 +163,10 @@ struct Menu {
   std::filesystem::path config;
   // Display changes waiting to be kept (mgr_options_confirm.h).
   mgr_options_confirm::Confirm confirm;
+  // Controls page: the row waiting for a key press (-1 when none), and whether
+  // the key replaces the row's keys or is added to them.
+  int binding_row = -1;
+  bool binding_adds = false;
 } menu;
 
 void Visible(uint8_t* base, uint32_t owner, uint32_t id, bool visible) {
@@ -285,6 +291,7 @@ std::span<const Option> Options() {
   switch (menu.page) {
     case Page::Video: return mgr_options_rows::VideoRows();
     case Page::Misc: return mgr_options_rows::MiscRows();
+    case Page::Controls: return mgr_options_rows::ControlRows();
     case Page::Cheats: return mgr_options_rows::CheatRows();
     case Page::Mods:
       if (!ModsPage().loaded) RefreshMods();
@@ -296,6 +303,7 @@ const char* PageTitle() {
   switch (menu.page) {
     case Page::Video: return "VIDEO";
     case Page::Misc: return "MISC";
+    case Page::Controls: return "CONTROLS";
     case Page::Cheats: return "CHEATS";
     case Page::Mods: return "MODS";
     default: return "OPTIONS";
@@ -334,6 +342,10 @@ std::string Value(const Option& option) {
         if (mod.name == name) return mod.enabled ? "ON" : "OFF";
     }
     return {};
+  }
+  if (menu.page == Page::Controls) {
+    if (menu.binding_row >= 0 && Options()[menu.binding_row].key == option.key) return "PRESS A KEY";
+    return mgr_keybind_text::Display(rex::cvar::GetFlagByName(option.key));
   }
   const auto value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
   const int index = ChoiceIndex(option.choices, value);
@@ -395,6 +407,17 @@ void PlaceHelp(uint8_t* base, int lines) {
   if (moved == menu.moved.end()) return;
   W32(base, node + kNodeY, moved->second);
   menu.moved.erase(moved);
+}
+// Controls rows: what the keys do, and a key another action also uses.
+std::string ControlsHelp(const std::string& help) {
+  if (menu.binding_row >= 0) return "Press a key or mouse button. Esc cancels.";
+  const auto rows = Options();
+  if (menu.row >= int(rows.size())) return help;
+  std::vector<std::string> values;
+  for (const auto& row : rows) values.push_back(rex::cvar::GetFlagByName(row.key));
+  const int shared = mgr_keybind_text::SharedWith(values, size_t(menu.row));
+  std::string text = shared >= 0 ? std::string("Also used by ") + rows[shared].label + ". " : help + (help.empty() ? "" : " ");
+  return text + "Enter: change. Right: add a key. Left: default.";
 }
 void Labels(uint8_t* base) {
   for (int i = 0; i < kVisibleRows; ++i) {
@@ -468,6 +491,7 @@ void Labels(uint8_t* base) {
     if (OnRow("mgr_msaa") && mgrn::MgrNativeUpscalerActive())
       wrapped = "Off while upscaling is on.";
   }
+  if (menu.page == Page::Controls) wrapped = ControlsHelp(wrapped);
   if (menu.confirm.Pending())
     wrapped = "Keep this change? Undoing in " +
               std::to_string(menu.confirm.SecondsLeft(mgr_options_confirm::Confirm::Clock::now())) + ".";
@@ -679,7 +703,52 @@ void EnterCategory(PPCContext& ctx, uint8_t* base) {
   else CustomPage(ctx, base, kCustomPages[menu.row - kFirstCustomCategory]);
   Sound(ctx, base, kSoundSelect);
 }
+// Controls page: Enter replaces the row's keys with the next press, Right adds
+// the press as another key, Left puts the row's default back.
+void StartBinding(PPCContext& ctx, uint8_t* base, bool adds) {
+  if (menu.row >= int(Options().size())) return;
+  menu.binding_row = menu.row; menu.binding_adds = adds;
+  MgrKeyCaptureStart();
+  Sound(ctx, base, kSoundSelect);
+}
+void StopBinding() {
+  if (menu.binding_row >= 0) MgrKeyCaptureCancel();
+  menu.binding_row = -1;
+}
+void ResetBinding(PPCContext& ctx, uint8_t* base) {
+  if (menu.row >= int(Options().size())) return;
+  const char* key = Options()[menu.row].key;
+  const auto* info = rex::cvar::GetFlagInfo(key);
+  if (info && rex::cvar::SetFlagByName(key, info->default_value)) {
+    menu.dirty = true; Sound(ctx, base, kSoundMove);
+    std::fprintf(stderr, "[mgr-native-options] reset %s=%s\n", key, info->default_value.c_str());
+  }
+}
+// While a key is awaited every menu input is ignored; the controller's cancel
+// stops waiting. True when handled.
+bool HandleBinding(PPCContext& ctx, uint8_t* base, uint32_t tapped) {
+  if (menu.binding_row < 0) return false;
+  if (const auto key = MgrKeyCaptureTake()) {
+    const char* cvar = Options()[menu.binding_row].key;
+    const std::string value = menu.binding_adds ? mgr_keybind_text::Add(rex::cvar::GetFlagByName(cvar), *key) : *key;
+    if (!key->empty() && rex::cvar::SetFlagByName(cvar, value)) {
+      menu.dirty = true;
+      std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", cvar, value.c_str());
+    }
+    Sound(ctx, base, key->empty() ? kSoundBack : kSoundSelect);
+    menu.binding_row = -1;
+  } else if (tapped & kTapCancel) {
+    StopBinding();
+    Sound(ctx, base, kSoundBack);
+  }
+  return true;
+}
 void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
+  if (menu.page == Page::Controls) {
+    if (right) StartBinding(ctx, base, true);
+    else ResetBinding(ctx, base);
+    return;
+  }
   if (menu.page == Page::Mods) {
     auto& page = ModsPage();
     if (menu.row >= int(page.mods.size())) return;
@@ -697,7 +766,7 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
     }
     return;
   }
-  if (menu.row >= int(Options().size())) return;
+  if (menu.row >= int(Options().size()) || Options()[menu.row].choices.empty()) return;
   const auto& option = Options()[menu.row];
   const bool deferred = IsDeferred(option);
   const std::string current = deferred ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
@@ -732,6 +801,7 @@ void MgrNativeOptionsBegin(PPCContext&, uint8_t* base, uint32_t object) {
   menu.object = object; menu.ready = false; menu.dirty = false; menu.page = Page::Categories; menu.row = menu.category = menu.scroll = 0;
   menu.pending_scale.clear();
   menu.confirm.Keep();  // nothing carries over from an earlier menu
+  StopBinding();
 }
 
 bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
@@ -755,7 +825,7 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
     std::fprintf(stderr, "[mgr-native-input] tap=%08X repeat=%08X\n", tapped, repeat);
   const bool up = repeat & kRepeatUp, down = repeat & kRepeatDown;
   if (menu.page == Page::Retail) return RetailWrap(ctx, base, up, down);
-  if (HandleConfirm(ctx, base, tapped)) {
+  if (HandleConfirm(ctx, base, tapped) || HandleBinding(ctx, base, tapped)) {
     Labels(base);
     PlaceCursor(ctx, base);
     return true;
@@ -763,6 +833,7 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
   if (tapped & kTapCancel) return HandleCancel(ctx, base);
   if (up || down) Navigate(ctx, base, down);
   else if (menu.page == Page::Categories && (tapped & kTapConfirm)) EnterCategory(ctx, base);
+  else if (menu.page == Page::Controls && (tapped & kTapConfirm)) StartBinding(ctx, base, false);
   else if (menu.page != Page::Categories && (repeat & (kRepeatLeft | kRepeatRight)))
     AdjustOption(ctx, base, repeat & kRepeatRight);
   if (menu.page != Page::Retail) Labels(base);
@@ -785,6 +856,7 @@ void MgrNativeOptionsAfterUpdate(PPCContext& ctx, uint8_t* base, uint32_t object
 void MgrNativeOptionsEnd(uint8_t* base, uint32_t object) {
   if (!Enabled() || object != menu.object) return;
   Undo(menu.confirm.Revert());  // a change nobody kept does not outlive the menu
+  StopBinding();
   ApplyPendingScale(); Save(); Restore(base);
   FreeSession();
 }

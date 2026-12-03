@@ -13,8 +13,8 @@
 REXCVAR_DECLARE(bool, mnk_mode);
 REXCVAR_DECLARE(bool, mnk_mouse);
 REXCVAR_DEFINE_STRING(mgr_prompt_style, "auto", "MGR/Input",
-                      "Button prompts: auto (last used device), keyboard, xbox, playstation")
-    .allowed({"auto", "keyboard", "xbox", "playstation"});
+                      "Button prompts: auto (last used device), keyboard, xbox, playstation (4/5), ps3")
+    .allowed({"auto", "keyboard", "xbox", "playstation", "ps3"});
 
 namespace {
 // Matches XInput's left-stick deadzone; idle drift must not switch glyphs.
@@ -99,5 +99,6 @@ PromptFamily MgrPromptFamily() {
   if (style == "keyboard") return PromptFamily::kKeyboard;
   if (style == "xbox") return PromptFamily::kXbox;
   if (style == "playstation") return PromptFamily::kPlayStation;
+  if (style == "ps3") return PromptFamily::kPlayStation3;
   return last_used.load(std::memory_order_relaxed);
 }

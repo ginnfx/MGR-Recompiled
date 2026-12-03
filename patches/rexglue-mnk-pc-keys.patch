@@ -1,0 +1,217 @@
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -28,38 +28,40 @@
+ #include <string_view>
+ 
+ REXCVAR_DEFINE_BOOL(mnk_mode, false, "Input", "Enable keyboard/mouse controller emulation");
+-REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
++REXCVAR_DEFINE_BOOL(mnk_mouse, true, "Input",
+                     "Use the mouse for the right stick. Off means the right stick comes "
+                     "from the keybind_rstick_* keys only");
+ REXCVAR_DEFINE_DOUBLE(mnk_sensitivity, 1.0, "Input", "Mouse sensitivity for right stick")
+     .range(0.01, 10.0);
+ 
+-REXCVAR_DEFINE_STRING(keybind_a, "Semicolon,Space", "Input/Keybinds/Controller", "A button");
+-REXCVAR_DEFINE_STRING(keybind_b, "Quote,Backspace", "Input/Keybinds/Controller", "B button");
+-REXCVAR_DEFINE_STRING(keybind_x, "L", "Input/Keybinds/Controller", "X button");
+-REXCVAR_DEFINE_STRING(keybind_y, "P", "Input/Keybinds/Controller", "Y button");
+-REXCVAR_DEFINE_STRING(keybind_left_trigger, "Q,I", "Input/Keybinds/Controller", "Left trigger");
+-REXCVAR_DEFINE_STRING(keybind_right_trigger, "E,O", "Input/Keybinds/Controller", "Right trigger");
+-REXCVAR_DEFINE_STRING(keybind_left_shoulder, "1", "Input/Keybinds/Controller", "Left shoulder");
+-REXCVAR_DEFINE_STRING(keybind_right_shoulder, "3", "Input/Keybinds/Controller", "Right shoulder");
++// Defaults follow the PC release's keyboard and mouse layout. Menus outside
++// Options read the D-pad, so it keeps the arrows; the PC keys are added to it.
++REXCVAR_DEFINE_STRING(keybind_a, "Space,Return", "Input/Keybinds/Controller", "A button");
++REXCVAR_DEFINE_STRING(keybind_b, "F,Backspace", "Input/Keybinds/Controller", "B button");
++REXCVAR_DEFINE_STRING(keybind_x, "LMB", "Input/Keybinds/Controller", "X button");
++REXCVAR_DEFINE_STRING(keybind_y, "RMB", "Input/Keybinds/Controller", "Y button");
++REXCVAR_DEFINE_STRING(keybind_left_trigger, "Shift", "Input/Keybinds/Controller", "Left trigger");
++REXCVAR_DEFINE_STRING(keybind_right_trigger, "Control", "Input/Keybinds/Controller", "Right trigger");
++REXCVAR_DEFINE_STRING(keybind_left_shoulder, "C", "Input/Keybinds/Controller", "Left shoulder");
++REXCVAR_DEFINE_STRING(keybind_right_shoulder, "E", "Input/Keybinds/Controller", "Right shoulder");
+ REXCVAR_DEFINE_STRING(keybind_lstick_up, "W", "Input/Keybinds/Controller", "Left stick up");
+ REXCVAR_DEFINE_STRING(keybind_lstick_down, "S", "Input/Keybinds/Controller", "Left stick down");
+ REXCVAR_DEFINE_STRING(keybind_lstick_left, "A", "Input/Keybinds/Controller", "Left stick left");
+ REXCVAR_DEFINE_STRING(keybind_lstick_right, "D", "Input/Keybinds/Controller", "Left stick right");
+-REXCVAR_DEFINE_STRING(keybind_lstick_press, "F", "Input/Keybinds/Controller", "Left stick press");
+-REXCVAR_DEFINE_STRING(keybind_rstick_up, "Up", "Input/Keybinds/Controller", "Right stick up");
+-REXCVAR_DEFINE_STRING(keybind_rstick_down, "Down", "Input/Keybinds/Controller", "Right stick down");
+-REXCVAR_DEFINE_STRING(keybind_rstick_left, "Left", "Input/Keybinds/Controller", "Right stick left");
+-REXCVAR_DEFINE_STRING(keybind_rstick_right, "Right", "Input/Keybinds/Controller",
++REXCVAR_DEFINE_STRING(keybind_lstick_press, "", "Input/Keybinds/Controller", "Left stick press");
++REXCVAR_DEFINE_STRING(keybind_rstick_up, "I", "Input/Keybinds/Controller", "Right stick up");
++REXCVAR_DEFINE_STRING(keybind_rstick_down, "K", "Input/Keybinds/Controller", "Right stick down");
++REXCVAR_DEFINE_STRING(keybind_rstick_left, "J", "Input/Keybinds/Controller", "Right stick left");
++REXCVAR_DEFINE_STRING(keybind_rstick_right, "L", "Input/Keybinds/Controller",
+                       "Right stick right");
+-REXCVAR_DEFINE_STRING(keybind_rstick_press, "K", "Input/Keybinds/Controller", "Right stick press");
+-REXCVAR_DEFINE_STRING(keybind_dpad_up, "Shift+Up", "Input/Keybinds/Controller", "D-pad up");
+-REXCVAR_DEFINE_STRING(keybind_dpad_down, "Shift+Down", "Input/Keybinds/Controller", "D-pad down");
+-REXCVAR_DEFINE_STRING(keybind_dpad_left, "Shift+Left", "Input/Keybinds/Controller", "D-pad left");
+-REXCVAR_DEFINE_STRING(keybind_dpad_right, "Shift+Right", "Input/Keybinds/Controller",
++REXCVAR_DEFINE_STRING(keybind_rstick_press, "MMB", "Input/Keybinds/Controller", "Right stick press");
++REXCVAR_DEFINE_STRING(keybind_dpad_up, "Up,1", "Input/Keybinds/Controller", "D-pad up");
++REXCVAR_DEFINE_STRING(keybind_dpad_down, "Down", "Input/Keybinds/Controller", "D-pad down");
++REXCVAR_DEFINE_STRING(keybind_dpad_left, "Left,2", "Input/Keybinds/Controller", "D-pad left");
++REXCVAR_DEFINE_STRING(keybind_dpad_right, "Right,Q", "Input/Keybinds/Controller",
+                       "D-pad right");
+-REXCVAR_DEFINE_STRING(keybind_back, "Z,Tab", "Input/Keybinds/Controller", "Back button");
+-REXCVAR_DEFINE_STRING(keybind_start, "X,Return", "Input/Keybinds/Controller", "Start button");
++REXCVAR_DEFINE_STRING(keybind_back, "3", "Input/Keybinds/Controller", "Back button");
++REXCVAR_DEFINE_STRING(keybind_start, "Escape", "Input/Keybinds/Controller", "Start button");
+ REXCVAR_DEFINE_STRING(keybind_guide, "", "Input/Keybinds/Controller", "Guide button");
+ 
+ REXCVAR_DEFINE_BOOL(mnk_menu_navigation, false, "Input",
+@@ -310,6 +312,10 @@
+   std::array<PadBind, kBindDefinitions.size()> binds;
+   bool mode = false, passthrough = false, mouse = false;
+   double sensitivity = 1;
++  // Modifiers bound as an action key on their own (Shift for Blade Mode):
++  // holding one does not change which other binds match, so the player can
++  // move while it is held.
++  uint8_t action_modifiers = 0;
+ };
+ 
+ const InputBindings& CurrentBindings() {
+@@ -319,6 +325,7 @@
+   thread_local InputBindings cache;
+   const uint64_t generation = binding_generation.load(std::memory_order_acquire);
+   if (cache.generation == generation) return cache;
++  cache.action_modifiers = 0;
+   for (size_t i = 0; i < kBindDefinitions.size(); ++i) {
+     auto& bind = cache.binds[i];
+     bind.keys.clear();
+@@ -335,6 +342,8 @@
+       if (key == VirtualKey::kShift) modifiers |= kModShift;
+       if (key == VirtualKey::kControl) modifiers |= kModCtrl;
+       if (key == VirtualKey::kMenu) modifiers |= kModAlt;
++      if (key == VirtualKey::kShift || key == VirtualKey::kControl || key == VirtualKey::kMenu)
++        cache.action_modifiers |= modifiers;
+       if (key != VirtualKey::kNone && uint16_t(key) < 256)
+         bind.keys.push_back({uint16_t(key), modifiers});
+     }
+@@ -349,9 +358,12 @@
+   return cache;
+ }
+ 
+-bool IsBindPressed(const bool (&key_down)[256], const PadBind& bind, uint8_t modifiers) {
++// 'modifiers' is the live set without the action modifiers (see InputBindings);
++// a chord's own modifiers are compared the same way.
++bool IsBindPressed(const bool (&key_down)[256], const PadBind& bind, uint8_t modifiers,
++                   uint8_t action_modifiers) {
+   for (const auto& chord : bind.keys)
+-    if (chord.modifiers == modifiers && key_down[chord.key]) return true;
++    if ((chord.modifiers & ~action_modifiers) == modifiers && key_down[chord.key]) return true;
+   return false;
+ }
+ 
+@@ -488,37 +500,37 @@
+ 
+   std::lock_guard lock(state_mutex_);
+ 
+-  const auto modifiers = LiveModifiers(key_down_);
++  const uint8_t modifiers = LiveModifiers(key_down_) & ~bindings.action_modifiers;
+   uint16_t buttons = 0;
+-  if (IsBindPressed(key_down_, bindings.binds[0], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[0], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_A;
+-  if (IsBindPressed(key_down_, bindings.binds[1], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[1], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_B;
+-  if (IsBindPressed(key_down_, bindings.binds[2], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[2], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_X;
+-  if (IsBindPressed(key_down_, bindings.binds[3], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[3], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_Y;
+-  if (IsBindPressed(key_down_, bindings.binds[4], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[4], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_LEFT_SHOULDER;
+-  if (IsBindPressed(key_down_, bindings.binds[5], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[5], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_RIGHT_SHOULDER;
+-  if (IsBindPressed(key_down_, bindings.binds[8], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[8], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_LEFT_THUMB;
+-  if (IsBindPressed(key_down_, bindings.binds[9], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[9], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_RIGHT_THUMB;
+-  if (IsBindPressed(key_down_, bindings.binds[10], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[10], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_BACK;
+-  if (IsBindPressed(key_down_, bindings.binds[11], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[11], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_START;
+-  if (IsBindPressed(key_down_, bindings.binds[24], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[24], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_GUIDE;
+-  if (IsBindPressed(key_down_, bindings.binds[12], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[12], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_DPAD_UP;
+-  if (IsBindPressed(key_down_, bindings.binds[13], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[13], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_DPAD_DOWN;
+-  if (IsBindPressed(key_down_, bindings.binds[14], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[14], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_DPAD_LEFT;
+-  if (IsBindPressed(key_down_, bindings.binds[15], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[15], modifiers, bindings.action_modifiers))
+     buttons |= X_INPUT_GAMEPAD_DPAD_RIGHT;
+   // In menus the arrows navigate; gameplay keeps their right-stick binding.
+   const bool menu_navigation = REXCVAR_GET(mnk_menu_navigation);
+@@ -531,29 +543,29 @@
+       buttons |= X_INPUT_GAMEPAD_DPAD_RIGHT;
+   }
+ 
+-  uint8_t lt = IsBindPressed(key_down_, bindings.binds[6], modifiers) ? 0xFF : 0;
+-  uint8_t rt = IsBindPressed(key_down_, bindings.binds[7], modifiers) ? 0xFF : 0;
++  uint8_t lt = IsBindPressed(key_down_, bindings.binds[6], modifiers, bindings.action_modifiers) ? 0xFF : 0;
++  uint8_t rt = IsBindPressed(key_down_, bindings.binds[7], modifiers, bindings.action_modifiers) ? 0xFF : 0;
+ 
+   int32_t lx = 0;
+   int32_t ly = 0;
+-  if (IsBindPressed(key_down_, bindings.binds[18], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[18], modifiers, bindings.action_modifiers))
+     lx -= INT16_MAX;
+-  if (IsBindPressed(key_down_, bindings.binds[19], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[19], modifiers, bindings.action_modifiers))
+     lx += INT16_MAX;
+-  if (IsBindPressed(key_down_, bindings.binds[16], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[16], modifiers, bindings.action_modifiers))
+     ly += INT16_MAX;
+-  if (IsBindPressed(key_down_, bindings.binds[17], modifiers))
++  if (IsBindPressed(key_down_, bindings.binds[17], modifiers, bindings.action_modifiers))
+     ly -= INT16_MAX;
+ 
+   int32_t rx = 0;
+   int32_t ry = 0;
+-  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[22], modifiers))
++  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[22], modifiers, bindings.action_modifiers))
+     rx -= INT16_MAX;
+-  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[23], modifiers))
++  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[23], modifiers, bindings.action_modifiers))
+     rx += INT16_MAX;
+-  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[20], modifiers))
++  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[20], modifiers, bindings.action_modifiers))
+     ry += INT16_MAX;
+-  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[21], modifiers))
++  if (!menu_navigation && IsBindPressed(key_down_, bindings.binds[21], modifiers, bindings.action_modifiers))
+     ry -= INT16_MAX;
+ 
+   if (bindings.mouse && IsMouseLookActive()) {
+@@ -654,11 +666,12 @@
+ }
+ 
+ void MnkInputDriver::RefreshBoundKeystrokesLocked() {
+-  const auto& binds = CurrentBindings().binds;
++  const auto& bindings = CurrentBindings();
++  const auto& binds = bindings.binds;
+   uint32_t pressed = 0;
+-  const auto modifiers = LiveModifiers(key_down_);
++  const uint8_t modifiers = LiveModifiers(key_down_) & ~bindings.action_modifiers;
+   for (size_t i = 0; i < binds.size(); i++) {
+-    if (IsBindPressed(key_down_, binds[i], modifiers)) {
++    if (IsBindPressed(key_down_, binds[i], modifiers, bindings.action_modifiers)) {
+       pressed |= uint32_t(1) << i;
+     }
+   }

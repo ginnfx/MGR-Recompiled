@@ -49,6 +49,7 @@ set(MGR_SOURCES
     src/mgr_native_options.cpp
     src/mgr_options_dump.cpp
     src/mgr_options_confirm.cpp
+    src/mgr_key_capture.cpp
     src/mgr_options_rows.cpp
     src/mgr_options_text.cpp
     src/mgr_options_pictures.cpp
@@ -310,6 +311,9 @@ target_compile_options(mgr_options_confirm_checks PRIVATE -UNDEBUG)
 add_executable(mgr_display_scale_checks EXCLUDE_FROM_ALL tests/display_scale_test.cpp)
 target_include_directories(mgr_display_scale_checks PRIVATE src)
 target_compile_options(mgr_display_scale_checks PRIVATE -UNDEBUG)
+add_executable(mgr_keybind_text_checks EXCLUDE_FROM_ALL tests/keybind_text_test.cpp)
+target_include_directories(mgr_keybind_text_checks PRIVATE src)
+target_compile_options(mgr_keybind_text_checks PRIVATE -UNDEBUG)
 add_executable(mgr_options_choice_checks EXCLUDE_FROM_ALL tests/options_choice_test.cpp)
 target_include_directories(mgr_options_choice_checks PRIVATE src)
 target_compile_options(mgr_options_choice_checks PRIVATE -UNDEBUG)
@@ -372,7 +376,7 @@ target_compile_options(mgr_safe_files_checks PRIVATE -UNDEBUG)
 option(MGR_SANITIZE "Sanitize the self-contained test programs" OFF)
 if(MGR_SANITIZE)
     foreach(_target mgr_game_install_checks mgr_dlc_package_checks mgr_picture_codec_checks
-                    mgr_bundle_paths_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_options_confirm_checks mgr_display_scale_checks mgr_ot_key_checks mgr_mods_checks
+                    mgr_bundle_paths_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_keybind_text_checks mgr_options_confirm_checks mgr_display_scale_checks mgr_ot_key_checks mgr_mods_checks
                     mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks)
         target_compile_options(${_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all)
@@ -381,7 +385,7 @@ if(MGR_SANITIZE)
 endif()
 set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_ratio_checks mgr_scaled_viewport_checks
     mgr_scaled_texture_address_checks
-    mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_options_confirm_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_bundle_paths_checks mgr_game_install_checks
+    mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_keybind_text_checks mgr_options_confirm_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_bundle_paths_checks mgr_game_install_checks
     mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks
     mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
     mgr_native_math_checks mgr_native_memory_checks)
@@ -405,6 +409,7 @@ endif()
 add_test(NAME ot_key COMMAND mgr_ot_key_checks)
 add_test(NAME lod_bias COMMAND mgr_lod_bias_checks)
 add_test(NAME options_choice COMMAND mgr_options_choice_checks)
+add_test(NAME keybind_text COMMAND mgr_keybind_text_checks)
 add_test(NAME options_confirm COMMAND mgr_options_confirm_checks)
 add_test(NAME display_scale COMMAND mgr_display_scale_checks)
 add_test(NAME picture_codec COMMAND mgr_picture_codec_checks)
