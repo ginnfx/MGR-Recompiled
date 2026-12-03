@@ -1,9 +1,11 @@
-// Original, text-free diagrams that illustrate each Options row. They are drawn at
-// run time (no game art is used or shipped) and swapped into the retail UI sprite's
-// texture by mgr_native_options.cpp.
+// The picture beside each Options row: a zoomed in-game crop of the effect when one
+// ships (assets/options, made by tools/assets/make_option_pictures.py), otherwise an
+// original text-free diagram drawn at run time. mgr_native_options.cpp swaps it into
+// the retail UI sprite's texture.
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -19,8 +21,19 @@ constexpr int kRegionWidth = 420;
 constexpr int kRegionHeight = 448;
 constexpr int kPictureSize = 420;
 
+// A decoded crop, RGBA8. Only kPictureSize squares are used.
+struct Photo {
+  int width = 0, height = 0;
+  std::vector<uint8_t> rgba;
+};
+
 // RGBA (straight alpha) kTextureSize^2 image for the row `key` set to `value`
-// (the cvar's current value text). Unknown rows get a neutral panel.
-std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view value);
+// (the cvar's current value text). With a photo the crop fills the panel; without one
+// (or with one of the wrong size) the diagram is drawn. Unknown rows get a neutral panel.
+std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view value,
+                                         const Photo* photo = nullptr);
+
+// "<key>_<value>.jpg", or empty when the value cannot be a plain file name.
+std::string PhotoFileName(std::string_view key, std::string_view value);
 
 }  // namespace mgr_pictures

@@ -3,6 +3,7 @@
 // No host UI rendering or host input polling is used by this menu.
 #include "mgr_native_options.h"
 #include "mgr_game_addresses.h"
+#include "mgr_image_mac.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
 #include "mgr_options_dump.h"
@@ -26,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -339,6 +341,19 @@ constexpr mgr_pictures::Region kPictureRegion{0, 0, mgr_pictures::kRegionWidth, 
 // The retail diagram box sits at screen x=700; the option list ends near x=630 and the help
 // text is right aligned to x=1183, so the box moves right to centre in the free area.
 constexpr float kPictureShiftX = 50.0f;
+// The in-game crop for the choice matching `value` (assets/options), if one ships.
+std::optional<mgr_pictures::Photo> LoadPhoto(const Option& option, const std::string& value) {
+  std::string_view choice = value;
+  for (const auto& c : option.choices)
+    if (IsChoice(value, c.value)) choice = c.value;
+  const std::string name = mgr_pictures::PhotoFileName(option.key, choice);
+  if (name.empty()) return std::nullopt;
+  static const std::filesystem::path dir = mgr_image::AssetDir("options");
+  mgr_pictures::Photo photo;
+  photo.rgba = mgr_image::LoadRgba(dir / name, mgr_pictures::kPictureSize, photo.width, photo.height);
+  if (photo.rgba.empty()) return std::nullopt;
+  return photo;
+}
 void UpdatePicture(uint8_t* base) {
   if (menu.page == Page::Mods) {
     Visible(base, menu.object, kPictureNode, false);
@@ -353,7 +368,9 @@ void UpdatePicture(uint8_t* base) {
   const Option& option = Options()[menu.row];
   const std::string value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
   if (menu.shown_key != option.key || menu.shown_value != value) {
-    menu.picture.Write(base, mgr_pictures::RenderOptionPicture(option.key, value), kPictureRegion);
+    const auto photo = LoadPhoto(option, value);
+    menu.picture.Write(base, mgr_pictures::RenderOptionPicture(option.key, value, photo ? &*photo : nullptr),
+                       kPictureRegion);
     menu.shown_key = option.key; menu.shown_value = value;
   }
   Visible(base, menu.object, kPictureNode, true);

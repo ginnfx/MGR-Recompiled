@@ -175,7 +175,7 @@ target_sources(mgr PRIVATE src/mgr_game_install.cpp src/mgr_disc_source.cpp src/
     src/mgr_dlc_package.cpp src/mgr_title_update.cpp src/mgr_setup_ui.cpp src/mgr_setup_wizard.cpp
     src/mgr_setup_wizard_intro.cpp src/mgr_setup_wizard_game.cpp src/mgr_setup_wizard_dlc.cpp src/mgr_setup_wizard_space.cpp
     src/mgr_setup_wizard_install.cpp src/mgr_setup_wizard_result.cpp
-    src/mgr_mods.cpp src/mgr_mods_paths.cpp src/mgr_mods_report.cpp src/mgr_modtools.cpp
+    src/mgr_mods.cpp src/mgr_mods_paths.cpp src/mgr_mods_report.cpp src/mgr_modtools.cpp src/mgr_image_mac.cpp
     src/mgr_setup_mac.mm src/mgr_modtools_mac.mm)
 set_source_files_properties(src/mgr_setup_mac.mm src/mgr_modtools_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 target_link_libraries(mgr PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers"
@@ -206,6 +206,9 @@ add_custom_target(mgr_setup_assets
         "${CMAKE_BINARY_DIR}/setup"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MGR_SETUP_BACKGROUND}"
         "${CMAKE_BINARY_DIR}/setup/background.jpg"
+    # Zoomed in-game crops beside the Options rows (tools/assets/make_option_pictures.py).
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/options"
+        "${CMAKE_BINARY_DIR}/options"
     VERBATIM)
 add_dependencies(mgr mgr_setup_assets)
 if(NOT MGR_NATIVE_RENDERER)  # cmake/native_renderer.cmake links it otherwise
