@@ -69,7 +69,7 @@ git clone https://github.com/ginnfx/MGR-Recompiled.git
 cd MGR-Recompiled
 git clone https://github.com/rexglue/rexglue-sdk.git vendor/rexglue-sdk
 git -C vendor/rexglue-sdk checkout bd833a2
-for p in xenos-gpu-mgr rexglue-macos-message-box rexglue-stfs-damaged-package rexglue-vfs-longest-mount rexglue-host-dir-order rexglue-mnk-pc-keys rexglue-vblank-catchup; do
+for p in xenos-gpu-mgr rexglue-macos-message-box rexglue-stfs-damaged-package rexglue-vfs-longest-mount rexglue-host-dir-order rexglue-mnk-pc-keys rexglue-vblank-catchup rexglue-pad-remap; do
   git -C vendor/rexglue-sdk apply "../../patches/$p.patch"
 done
 git -C vendor/rexglue-sdk submodule update --init --depth 1 thirdparty/cli11 thirdparty/imgui thirdparty/FFmpeg thirdparty/libmspack
