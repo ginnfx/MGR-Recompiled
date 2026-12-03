@@ -6,6 +6,7 @@
 #include "mgr_image_mac.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
+#include "mgr_display_scale.h"
 #include "mgr_options_choice.h"
 #include "mgr_options_confirm.h"
 #include "mgr_options_dump.h"
@@ -57,7 +58,6 @@ using mgr_options_rows::Choice;
 using mgr_options_rows::ChoiceIndex;
 using mgr_options_rows::Option;
 using mgr_options_rows::kInternalResolution;
-using mgr_options_rows::kScale;
 constexpr uint32_t kInput = mgr::game::kMenuInput; // verified lis/addi in 82C71590
 constexpr uint32_t kGroupOffsets[] = {28, 296, 564};
 // Selection cursor (traced from the retail update, 82C718B0..82C71968): its node
@@ -442,14 +442,13 @@ void Labels(uint8_t* base) {
   std::string wrapped(help);
   if (OnRow("mgr_resolution_scale")) {
     const auto status = MgrGetResolutionStatus();
-    const auto resolution = [](const std::string& scale) {
-      for (const Choice& c : kScale)
-        if (scale == c.value) return c.label;
-      return "UNAVAILABLE";
+    const auto resolution = [](const std::string& scale) -> std::string {
+      const double value = std::strtod(scale.c_str(), nullptr);
+      return value >= 1.0 ? mgr_display_scale::SizeLabel(value) : "UNAVAILABLE";
     };
     if (!menu.pending_scale.empty())
       wrapped = Value(kInternalResolution) + " applies when you close Options. Active: " + resolution(status.active) + ".";
-    else if (status.state == "active" && status.requested == status.active)
+    else if (status.state == "active" && (status.requested == status.active || status.requested == "display"))
       wrapped += " Active: " + std::string(resolution(status.active)) + ".";
     else
       wrapped = "Requested: " + Value(kInternalResolution) + ". Active: " + resolution(status.active) + ". " + status.state + ".";

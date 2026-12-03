@@ -165,6 +165,7 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
 
   const u32 swap_w = s.swap_chain->getWidth();
   const u32 swap_h = s.swap_chain->getHeight();
+  SetOutputSize(swap_w, swap_h);  // Match Display scale (settings.cpp)
   const u32 gamma_src_desc = rt->descriptorIndex;
 
   s.command_list->barriers(plume::RenderBarrierStage::GRAPHICS,
