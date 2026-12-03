@@ -13,8 +13,8 @@ bool MgrSetupRequested();
 // True once after "Add DLC or Title Update…" restarted the app (the request is
 // consumed, so a build switch afterwards starts the game normally).
 bool MgrAddContentRequested();
-// Adds "Add DLC or Title Update…", "Reveal Mods Folder", "Convert PC Mod…" and
-// "Uninstall…" to the application menu (packaged app).
+// Adds "Add DLC or Title Update…", "Reveal Mods Folder", "Convert PC Mod…",
+// "Uninstall…" and "Report a Bug…" to the application menu (packaged app).
 void MgrAddContentMenuItem();
 // Shows a folder in Finder, creating it first when missing.
 void MgrRevealFolder(const std::filesystem::path& folder);
