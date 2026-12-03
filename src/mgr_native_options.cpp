@@ -273,7 +273,7 @@ void RefreshMods() {
   if (page.mods.empty()) {
     page.keys.emplace_back();
     page.labels.push_back("NO MODS");
-    page.helps.push_back(root.empty() ? "No mods folder is set."
+    page.helps.push_back(root.empty() ? "No mods folder."
                                       : "Put mod folders under " + root.string() + ".");
   }
   for (size_t i = 0; i < page.labels.size(); ++i)
@@ -437,7 +437,7 @@ void Labels(uint8_t* base) {
     menu.text.Set(base, menu.object, strip_group, kStripIds[k][0], names[k], 8);
     menu.text.Set(base, menu.object, strip_group, kStripIds[k][1], names[k], 8);
   }
-  const char* help = menu.page == Page::Categories ? "SELECT AN OPTIONS CATEGORY." :
+  const char* help = menu.page == Page::Categories ? "" :
       menu.row < int(Options().size()) ? Options()[menu.row].help : "";
   std::string wrapped(help);
   if (OnRow("mgr_resolution_scale")) {
@@ -447,29 +447,29 @@ void Labels(uint8_t* base) {
       return value >= 1.0 ? mgr_display_scale::SizeLabel(value) : "UNAVAILABLE";
     };
     if (!menu.pending_scale.empty())
-      wrapped = Value(kInternalResolution) + " applies when you close Options. Active: " + resolution(status.active) + ".";
+      wrapped = Value(kInternalResolution) + " when you close Options. Now: " + resolution(status.active) + ".";
     else if (status.state == "active" && (status.requested == status.active || status.requested == "display"))
-      wrapped += " Active: " + std::string(resolution(status.active)) + ".";
+      wrapped = "Now: " + std::string(resolution(status.active)) + ".";
     else
       wrapped = "Requested: " + Value(kInternalResolution) + ". Active: " + resolution(status.active) + ". " + status.state + ".";
     if (status.state == "failed") wrapped += " " + status.reason.substr(0, 55);
   }
   if (OnRow("mgr_render_target_precision") &&
       rex::cvar::GetFlagByName("mgr_render_target_precision") != MgrActiveRenderTargetPrecision())
-    wrapped = "Restart the game to apply this rendering quality.";
+    wrapped = "Restart to apply.";
   if (OnRow("mgr_transparency_aa") && rex::cvar::GetFlagByName("mgr_msaa") == "0")
-    wrapped += " Turn on anti-aliasing to use it.";
+    wrapped = "Needs anti-aliasing.";
   // The renderer drops MetalFX when it can't upscale to this resolution, and
   // MSAA while it upscales; say so instead of showing a choice that is not used.
   if (mgrn::NativeRendererActive()) {
     const bool upscaler_wanted = rex::cvar::GetFlagByName("mgr_upscaler") != "off";
     if (OnRow("mgr_upscaler") && upscaler_wanted && !mgrn::MgrNativeUpscalerActive())
-      wrapped = "Not available at this resolution, so upscaling is off.";
+      wrapped = "Off: not available at this resolution.";
     if (OnRow("mgr_msaa") && mgrn::MgrNativeUpscalerActive())
       wrapped = "Off while upscaling is on.";
   }
   if (menu.confirm.Pending())
-    wrapped = "Keep this change? Confirm to keep, cancel to undo. Undoing in " +
+    wrapped = "Keep this change? Undoing in " +
               std::to_string(menu.confirm.SecondsLeft(mgr_options_confirm::Confirm::Clock::now())) + ".";
   size_t start = 0;
   while (wrapped.size() - start > kHelpWidth) {

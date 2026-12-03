@@ -33,46 +33,46 @@ constexpr Choice kBrightness[] = {{"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}
 }  // namespace
 
 const std::span<const Choice> kScale = kScaleChoices;
-const Option kInternalResolution = {"mgr_resolution_scale", "INTERNAL RESOLUTION", "Changes internal rendering detail. Applies after the GPU rebuilds its resources.", kScaleChoices};
+const Option kInternalResolution = {"mgr_resolution_scale", "INTERNAL RESOLUTION", "Render size. Applies when you close Options.", kScaleChoices};
 
 namespace {
 // Every graphics, video and screen option, in one scrolling page.
 const Option kVideo[] = {
-  {"fullscreen", "FULLSCREEN", "Uses the current display in fullscreen mode.", kBool},
-  {"mgr_output_resolution", "OUTPUT RESOLUTION", "Resizes the completed image. Internal rendering detail is controlled separately.", kOutput, Renderer::Xenos},
+  {"fullscreen", "FULLSCREEN", "", kBool},
+  {"mgr_output_resolution", "OUTPUT RESOLUTION", "Size of the final image.", kOutput, Renderer::Xenos},
   kInternalResolution,
-  {"mgr_upscaler", "UPSCALING", "Renders below the internal resolution and rebuilds the detail with MetalFX. Turns anti-aliasing off.", kUpscaler, Renderer::Native},
-  {"mgr_msaa", "ANTI-ALIASING", "Multisampling smooths jagged edges. Higher settings cost frame rate.", kMsaa, Renderer::Native},
-  {"mgr_transparency_aa", "TRANSPARENCY AA", "Smooths the edges of hair, fences and foliage. Needs anti-aliasing.", kBool, Renderer::Native},
-  {"mgr_shadow_resolution", "SHADOW RESOLUTION", "Sharper, more detailed shadows. Higher settings use more video memory.", kShadow, Renderer::Native},
-  {"present_letterbox", "PRESERVE ASPECT RATIO", "Preserves the original image proportions on wider or taller displays.", kBool},
-  {"mgr_vsync", "VSYNC", "Syncs frames to the display refresh, preventing tearing. Frame rates above the refresh rate need it off.", kBool},
-  {"mgr_frame_rate", "FRAME RATE", "60 FPS is the original timing. Higher rates are experimental.", kRate},
-  {"vulkan_nonblocking_guest_present", "FRAME PACING", "Low latency avoids blocking the game while waiting for a display image.", kPacing, Renderer::Xenos},
-  {"mgr_brightness", "BRIGHTNESS", "Brightens or darkens the image. 1.0 is the original look.", kBrightness, Renderer::Native},
-  {"mgr_sharpening", "SHARPENING", "Restores fine detail softened by upscaling or anti-aliasing.", kSharpening, Renderer::Native},
-  {"mgr_texture_filtering", "TEXTURE FILTERING", "Anisotropic filtering improves textures viewed at an angle.", kFilter},
-  {"mgr_lod", "MODEL DETAIL", "Detail and draw distance of far away characters and objects. Higher settings cost frame rate.", kLod},
-  {"mgr_render_target_precision", "RENDERING QUALITY", "High preserves the original gamma precision. Changing this setting requires a restart.", kPrecision, Renderer::Xenos},
-  {"mgr_bloom", "BLOOM", "The glow around lights, sparks and Blade Mode effects.", kBool},
-  {"mgr_film_grain", "FILM GRAIN", "Enables the original film grain post processing effect.", kBool},
+  {"mgr_upscaler", "UPSCALING", "MetalFX. Faster, turns anti-aliasing off.", kUpscaler, Renderer::Native},
+  {"mgr_msaa", "ANTI-ALIASING", "Smooths jagged edges.", kMsaa, Renderer::Native},
+  {"mgr_transparency_aa", "TRANSPARENCY AA", "Smooths hair, fences and foliage.", kBool, Renderer::Native},
+  {"mgr_shadow_resolution", "SHADOW RESOLUTION", "Sharper shadows.", kShadow, Renderer::Native},
+  {"present_letterbox", "PRESERVE ASPECT RATIO", "Keeps the 16:9 picture.", kBool},
+  {"mgr_vsync", "VSYNC", "Stops tearing.", kBool},
+  {"mgr_frame_rate", "FRAME RATE", "60 is the original.", kRate},
+  {"vulkan_nonblocking_guest_present", "FRAME PACING", "", kPacing, Renderer::Xenos},
+  {"mgr_brightness", "BRIGHTNESS", "1.0 is the original.", kBrightness, Renderer::Native},
+  {"mgr_sharpening", "SHARPENING", "", kSharpening, Renderer::Native},
+  {"mgr_texture_filtering", "TEXTURE FILTERING", "Sharper textures at an angle.", kFilter},
+  {"mgr_lod", "MODEL DETAIL", "Detail of far away models.", kLod},
+  {"mgr_render_target_precision", "RENDERING QUALITY", "Needs a restart.", kPrecision, Renderer::Xenos},
+  {"mgr_bloom", "BLOOM", "", kBool},
+  {"mgr_film_grain", "FILM GRAIN", "", kBool},
 };
 
 constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, {"XBOX", "xbox"}, {"PLAYSTATION", "playstation"}};
 constexpr Choice kSensitivity[] = {{"0.5", "0.5"}, {"1.0", "1"}, {"2.0", "2"}, {"3.0", "3"}};
 const Option kMisc[] = {
-  {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the keyboard or controller used last.", kPrompts},
-  {"mnk_mouse", "MOUSE CAMERA", "Use the mouse for camera movement and free angle Blade Mode.", kBool},
-  {"mnk_sensitivity", "MOUSE SENSITIVITY", "Changes mouse camera and Blade Mode sensitivity.", kSensitivity},
-  {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Skips any remaining boot logos. Applies to the next launch.", kBool},
-  {"mgr_skip_credits", "SKIP CREDITS", "Press A to skip the credits.", kBool},
+  {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
+  {"mnk_mouse", "MOUSE CAMERA", "", kBool},
+  {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
+  {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Next launch.", kBool},
+  {"mgr_skip_credits", "SKIP CREDITS", "", kBool},
 };
 
 const Option kCheats[] = {
-  {"mgr_cheat_infinite_health", "INFINITE HEALTH", "Raiden takes no damage.", kBool},
-  {"mgr_cheat_one_hit_kill", "ONE HIT KILL", "Any hit kills an enemy.", kBool},
-  {"mgr_cheat_infinite_blade_mode", "INFINITE BLADE MODE", "Blade Mode never drains.", kBool},
-  {"mgr_cheat_infinite_items", "INFINITE ITEMS", "Grenades and recovery items are not used up.", kBool},
+  {"mgr_cheat_infinite_health", "INFINITE HEALTH", "", kBool},
+  {"mgr_cheat_one_hit_kill", "ONE HIT KILL", "", kBool},
+  {"mgr_cheat_infinite_blade_mode", "INFINITE BLADE MODE", "", kBool},
+  {"mgr_cheat_infinite_items", "INFINITE ITEMS", "", kBool},
 };
 
 // MSAA levels the GPU cannot run are left out.

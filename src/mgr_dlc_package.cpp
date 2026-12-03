@@ -202,22 +202,19 @@ TitleUpdatePackage CheckTitleUpdate(const fs::path& package) {
 const char* Describe(TitleUpdateCheck check) {
   switch (check) {
     case TitleUpdateCheck::kOk:
-      return "Title update 4 found. Jetstream Sam, Blade Wolf and the VR missions can be installed.";
+      return "Title update 4 found.";
     case TitleUpdateCheck::kNotPackage:
-      return "That's not an Xbox 360 content package. Title updates are files named like "
-             "tu00000004_00000000.";
+      return "Not a title update.";
     case TitleUpdateCheck::kOtherGame:
-      return "That title update is for a different game. MGR:R has title ID 4B4E080A.";
+      return "Title update for a different game.";
     case TitleUpdateCheck::kNotTitleUpdate:
-      return "That's MGR:R content, but not a title update (DLC, a save or a theme).";
+      return "Not a title update.";
     case TitleUpdateCheck::kOtherVersion:
-      return "That's an MGR:R title update, but not title update 4 for this disc release "
-             "(media ID 6CC18291, version 0.0.0.4).";
+      return "Not title update 4 for this disc.";
     case TitleUpdateCheck::kUnsupported:
-      return "That title update uses a package layout setup can't read yet.";
+      return "Title update format not supported yet.";
     case TitleUpdateCheck::kDamaged:
-      return "That title update is damaged. Some of it doesn't match its own checksums, so grab a "
-             "fresh copy.";
+      return "Title update is damaged.";
   }
   return "";
 }
@@ -252,18 +249,17 @@ const char* Describe(DlcCheck check) {
     case DlcCheck::kOk:
       return "Good to go.";
     case DlcCheck::kNotPackage:
-      return "That's not an Xbox Live download. DLC packages are files with long hex names.";
+      return "Not a DLC package.";
     case DlcCheck::kOtherGame:
-      return "That package is for a different game. MGR:R DLC has title ID 4B4E080A.";
+      return "DLC for a different game.";
     case DlcCheck::kNotDlc:
-      return "That's MGR:R content, but not DLC (probably a save or a theme).";
+      return "Not DLC.";
     case DlcCheck::kAvatarItem:
-      return "That's an Xbox avatar item (clothing for your dashboard avatar), not game content.";
+      return "Avatar item, not game content.";
     case DlcCheck::kUnsupported:
-      return "That package uses a layout setup can't read yet.";
+      return "Package format not supported yet.";
     case DlcCheck::kDamaged:
-      return "That package is damaged. Some of it doesn't match its own checksums, so grab a "
-             "fresh copy.";
+      return "Package is damaged.";
   }
   return "";
 }

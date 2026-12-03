@@ -20,8 +20,7 @@ void SetupWizard::PickDlc() {
     {
       std::lock_guard lock(dlc_mutex_);
       if (packages.empty())
-        dlc_notices_.push_back("No DLC or title update packages found there. They are files with "
-                               "long hex names, usually in a 00000002 folder.");
+        dlc_notices_.push_back("No DLC or title update found there.");
     }
     for (const auto& path : packages) {
       CheckPicked(path);
@@ -72,8 +71,7 @@ std::string SetupWizard::DlcNotes() {
   const bool story_dlc = std::any_of(dlc_.begin(), dlc_.end(),
                                      [](const Dlc& d) { return d.info.needs_title_update; });
   if (story_dlc && !title_update_ && !tu_installed_)
-    notes.push_back("Jetstream Sam, Blade Wolf and the VR missions only play with title update 4. "
-                    "Add it here too (a file named like tu00000004_00000000).");
+    notes.push_back("Jetstream Sam, Blade Wolf and VR need title update 4.");
   std::string joined;
   for (const auto& note : notes) joined += (joined.empty() ? "" : "\n") + note;
   return joined;
@@ -82,12 +80,12 @@ std::string SetupWizard::DlcNotes() {
 std::string SetupWizard::DlcInfo() {
   if (avatar_items_ == 0) return {};
   return "Skipped " + std::to_string(avatar_items_) + (avatar_items_ == 1 ? " avatar item" : " avatar items") +
-         " (dashboard clothing, not game content).";
+         ".";
 }
 
 void SetupWizard::ContentDlc(ui::Panel& p) {
   p.Heading("DLC and title update");
-  p.Help("Optional. Title update 4 unlocks Jetstream Sam, Blade Wolf and the VR missions.");
+  p.Help("Optional.");
   std::lock_guard lock(dlc_mutex_);
   std::vector<ui::CheckRow> rows;
   if (title_update_) rows.push_back({title_update_->info.name, GiB(title_update_->info.size), 1});
