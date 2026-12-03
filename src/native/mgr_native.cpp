@@ -49,6 +49,27 @@ void WritePpm(const std::string& path, const gpu::CapturedFrame& frame) {
 std::thread g_overlay_ticker;
 std::atomic<bool> g_overlay_stop{false};
 std::atomic<bool> g_overlay_tick_pending{false};
+
+// Game overlay gate, checked before its is_active callback on every present.
+std::atomic<bool> g_game_overlay_enabled{false};
+// Bounded like Video::Shutdown: a guest thread stopped inside Present must not
+// hang the UI thread.
+constexpr auto kOverlaySwapWait = std::chrono::milliseconds(250);
+constexpr auto kOverlaySwapPoll = std::chrono::milliseconds(2);
+
+// Presents run the overlay hook with the renderer mutex held; swapping it under
+// the same mutex keeps a present from calling a hook that is being replaced.
+bool SwapOverlayHook(gpu::Video::OverlayDrawHook hook) {
+  auto& s = gpu::state();
+  std::unique_lock lock(s.mutex, std::defer_lock);
+  const auto deadline = std::chrono::steady_clock::now() + kOverlaySwapWait;
+  while (!lock.try_lock()) {
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(kOverlaySwapPoll);
+  }
+  gpu::Video::SetOverlayDrawHook(std::move(hook));
+  return true;
+}
 }  // namespace
 
 bool NativeRendererActive() { return g_active.load(std::memory_order_relaxed); }
@@ -124,6 +145,25 @@ void MgrNativeStopOverlayOnly() {
   g_overlay_stop = true;
   if (g_overlay_ticker.joinable()) g_overlay_ticker.join();
   gpu::Video::SetOverlayDrawHook(nullptr);
+}
+
+void MgrNativeSetGameOverlay(rex::ui::ImGuiDrawer* drawer, std::function<bool()> is_active) {
+  if (!NativeRendererActive() || !drawer || !is_active) return;
+  g_game_overlay_enabled.store(true, std::memory_order_release);
+  const bool set = SwapOverlayHook(
+      [drawer, is_active = std::move(is_active)](plume::RenderCommandList* cmd,
+                                                 plume::RenderFramebuffer* fb, u32 w, u32 h) {
+        // Idle frames end here: no ImGui frame, nothing recorded.
+        if (!g_game_overlay_enabled.load(std::memory_order_acquire) || !is_active()) return;
+        gpu::OverlayUIDrawContext ctx(w, h, cmd, fb);
+        drawer->Draw(ctx);
+      });
+  if (!set) MGRN_WARN("Game overlay: renderer busy, overlay not installed");
+}
+
+bool MgrNativeClearGameOverlay() {
+  g_game_overlay_enabled.store(false, std::memory_order_release);
+  return SwapOverlayHook(nullptr);
 }
 
 bool MgrNativeUpscalerActive() { return gpu::UpscalerActiveForUi(); }

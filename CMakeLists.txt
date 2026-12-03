@@ -56,6 +56,8 @@ set(MGR_SOURCES
     src/mgr_options_sprite.cpp
     src/mgr_options_trace.cpp
     src/mgr_menu_fonts.cpp
+    src/mgr_toast.cpp
+    src/mgr_achievement_list.cpp
     src/mgr_test_script.cpp
     src/mgr_test_unlock.cpp
     src/mgr_test_window_mac.cpp
@@ -178,8 +180,9 @@ target_sources(mgr PRIVATE src/mgr_game_install.cpp src/mgr_disc_source.cpp src/
     src/mgr_setup_wizard_install.cpp src/mgr_setup_wizard_result.cpp
     src/mgr_mods.cpp src/mgr_mods_paths.cpp src/mgr_mods_report.cpp src/mgr_modtools.cpp src/mgr_uninstall.cpp src/mgr_safe_files.cpp
     src/mgr_image_mac.cpp
-    src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm)
-set_source_files_properties(src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm src/mgr_achievements_menu_mac.mm)
+set_source_files_properties(src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm
+    src/mgr_achievements_menu_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 target_link_libraries(mgr PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers"
                       "-framework ImageIO")
 # Auto-updates (src/mgr_updater.h). Off unless packaging points at an unpacked
