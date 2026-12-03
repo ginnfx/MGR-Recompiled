@@ -14,6 +14,7 @@
 #include "mgr_display_scale.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <string>
 
@@ -62,6 +63,14 @@ bool Settings::Vsync() const { return Flag("mgr_vsync") != "false"; }
 i32 Settings::AspectRatio() const {
   return static_cast<i32>(Flag("present_letterbox") == "false" ? AspectMode::Stretch
                                                                : AspectMode::Original);
+}
+
+bool Settings::PSOPrecache() const {
+  static const bool enabled = [] {
+    const char* value = std::getenv("MGR_PSO_PRECACHE");
+    return !(value && value[0] == '0');
+  }();
+  return enabled;
 }
 
 i32 Settings::ShadowDimension() const { return REXCVAR_GET(mgr_shadow_resolution); }

@@ -325,6 +325,11 @@ add_executable(mgr_game_install_checks EXCLUDE_FROM_ALL tests/game_install_test.
 target_include_directories(mgr_game_install_checks PRIVATE src)
 target_link_libraries(mgr_game_install_checks PRIVATE rex::xxhash)
 target_compile_options(mgr_game_install_checks PRIVATE -UNDEBUG)
+add_executable(mgr_pipeline_disk_format_checks EXCLUDE_FROM_ALL tests/pipeline_disk_format_test.cpp
+    src/native/gpu/pipeline/pipeline_disk_format.cpp)
+target_include_directories(mgr_pipeline_disk_format_checks PRIVATE src/native)
+target_link_libraries(mgr_pipeline_disk_format_checks PRIVATE rex::xxhash)
+target_compile_options(mgr_pipeline_disk_format_checks PRIVATE -UNDEBUG)
 add_executable(mgr_dlc_package_checks EXCLUDE_FROM_ALL tests/dlc_package_test.cpp
     src/mgr_dlc_package.cpp)
 target_include_directories(mgr_dlc_package_checks PRIVATE src)
@@ -375,7 +380,7 @@ set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_rat
     mgr_scaled_texture_address_checks
     mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_options_confirm_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_bundle_paths_checks mgr_game_install_checks
     mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks
-    mgr_timing_checks mgr_picture_codec_checks
+    mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
     mgr_native_math_checks mgr_native_memory_checks)
 if(TARGET mgr_rational_shader_gpu_checks)
   list(APPEND MGR_TEST_TARGETS mgr_rational_shader_gpu_checks)
@@ -404,6 +409,7 @@ add_test(NAME upscale_math COMMAND mgr_upscale_math_checks)
 add_test(NAME bundle_paths COMMAND mgr_bundle_paths_checks)
 add_test(NAME game_install COMMAND mgr_game_install_checks)
 add_test(NAME dlc_package COMMAND mgr_dlc_package_checks)
+add_test(NAME pipeline_disk_format COMMAND mgr_pipeline_disk_format_checks)
 foreach(_mode enabled disabled forced)
     add_test(NAME timing_${_mode} COMMAND mgr_timing_checks ${_mode})
 endforeach()

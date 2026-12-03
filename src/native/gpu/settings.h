@@ -52,7 +52,10 @@ public:
   // mgr_upscaler: the scene's input size per axis as a fraction of the
   // output, 1 when off.
   f32 UpscalerInputFraction() const;
-  bool PSOPrecache() const { return false; }
+  // Precompile the recorded pipeline list (cache/pipeline_state_cache.h) on
+  // the worker pool as each entry's shaders appear. MGR_PSO_PRECACHE=0 turns
+  // it off, for comparing render thread compiles.
+  bool PSOPrecache() const;
   bool GeometryGPUUpload() const { return false; }
   bool SceneColorR11G11B10() const { return false; }
 };
