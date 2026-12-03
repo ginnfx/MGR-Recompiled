@@ -1,6 +1,5 @@
 """Entry point: take any PC input, work out what it is, convert it and write the report."""
 import os
-import tempfile
 import zipfile
 
 from . import inputs
@@ -42,31 +41,20 @@ def _run_save(input_path, out_dir, data):
     return _finish(report, out_dir, outputs)
 
 
-def _run_texmod(input_path, out_dir, sources, registry, name):
+def _run_texmod(input_path, out_dir, sources, name):
     from .texmod.apply import apply
     from .texmod.index import build_index
     from .texmod.tpf import read_pack
 
-    if not sources.has_pc:
-        raise inputs.InputError("TexMod packs need the PC game installed (pass --pc-game)")
     entries = read_pack(input_path)
-    files, applied = apply(entries, build_index(sources.pc), sources.pc)
+    game = sources.x360_with_extras()  # title update and DLC included, like the game
+    files, applied = apply(entries, build_index(game), game)
     status = {"applied": rp.CONVERTED, "partial": rp.PARTIAL, "skipped": rp.FAILED}
     items = [rp.Item(item.name, status.get(item.status, rp.FAILED), "texmod", reason=item.reason)
              for item in applied]
-    with tempfile.TemporaryDirectory(prefix="modconv-texmod-") as tmp:
-        paths = {}
-        for rel, data in files.items():
-            host = os.path.join(tmp, *rel.split("/"))
-            os.makedirs(os.path.dirname(host), exist_ok=True)
-            with open(host, "wb") as handle:
-                handle.write(data)
-            paths[rel] = host
-        outputs, converted = Pipeline(sources, registry).convert(paths, _read)
-    items += converted
-    out_dir = out_dir or os.path.join(DEFAULT_MODS, name)
-    report = rp.Report(name, inputs.TEXMOD, sources.has_pc, tuple(sorted(items, key=lambda item: item.path)))
-    return _finish(report, out_dir, outputs)
+    items += [rp.Item(path, rp.CONVERTED, "dat") for path in sorted(files)]
+    report = rp.Report(name, inputs.TEXMOD, False, tuple(sorted(items, key=lambda item: item.path)))
+    return _finish(report, out_dir or os.path.join(DEFAULT_MODS, name), files)
 
 
 def run(input_path, out_dir=None, media_dir=None, pc_dir=None, registry=None):
@@ -86,7 +74,7 @@ def run(input_path, out_dir=None, media_dir=None, pc_dir=None, registry=None):
         if mod.kind == inputs.SAVE:
             return _run_save(input_path, out_dir, _read(next(iter(mod.files.values()))))
         if mod.kind == inputs.TEXMOD:
-            return _run_texmod(next(iter(mod.files.values())), out_dir, sources, registry, mod.name)
+            return _run_texmod(next(iter(mod.files.values())), out_dir, sources, mod.name)
         out_dir = out_dir or os.path.join(DEFAULT_MODS, mod.name)
         outputs, items = Pipeline(sources, registry).convert(mod.files, _read)
     report = rp.Report(os.path.basename(os.path.normpath(input_path)), mod.kind, sources.has_pc, tuple(items))
