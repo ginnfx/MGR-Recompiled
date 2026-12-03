@@ -48,11 +48,14 @@ std::filesystem::path NewModFolder(const std::filesystem::path& mods_root, const
   const auto trimmed = input.has_filename() ? input : input.parent_path();
   std::string name = std::filesystem::is_directory(trimmed) ? trimmed.filename().string() : trimmed.stem().string();
   if (name.empty() || name.front() == '.') name = "mod";
-  std::error_code ec;
-  auto folder = mods_root / name;
-  for (int n = 2; std::filesystem::exists(folder, ec) && n < kMaxFolderSuffix; ++n)
-    folder = mods_root / (name + " " + std::to_string(n));
-  return folder;
+  auto taken = [](const std::filesystem::path& folder) {
+    std::error_code ec;
+    return std::filesystem::exists(folder, ec) || ec;  // unreadable counts as taken
+  };
+  if (!taken(mods_root / name)) return mods_root / name;
+  for (int n = 2; n < kMaxFolderSuffix; ++n)
+    if (auto folder = mods_root / (name + " " + std::to_string(n)); !taken(folder)) return folder;
+  return {};
 }
 
 std::optional<std::string> Sha256Hex(const std::filesystem::path& file) {

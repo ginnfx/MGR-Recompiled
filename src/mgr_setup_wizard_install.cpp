@@ -22,15 +22,24 @@ void SetupWizard::StartInstall() {
     if (!add_content_)
       result = mgr_install::InstallFrom(
           *source_, data_root_, [this](uint64_t done, uint64_t) { done_bytes_ = done; }, cancel_);
+    // A cancel that skips DLC or the title update counts as cancelled, so the
+    // wizard goes back instead of saying everything went in.
+    bool stopped = false;
     for (const auto& d : dlc) {
-      if (!result.ok || cancel_) break;
+      if (!result.ok) break;
+      if (cancel_) { stopped = true; break; }
       result = mgr_install::QueueDlcPackage(d.path, data_root_);
       done_bytes_ += d.info.size;
     }
-    if (title_update && result.ok && !cancel_) {
-      result = mgr_install::InstallTitleUpdate(title_update->path, data_root_);
-      REXLOG_INFO("Setup: title update 4 install -> {}", result.ok ? "ok" : result.error);
+    if (title_update && result.ok && !stopped) {
+      if (cancel_) {
+        stopped = true;
+      } else {
+        result = mgr_install::InstallTitleUpdate(title_update->path, data_root_);
+        REXLOG_INFO("Setup: title update 4 install -> {}", result.ok ? "ok" : result.error);
+      }
     }
+    if (stopped) result = {false, true, {}};
     result_ = result;
     worker_done_ = true;
   });

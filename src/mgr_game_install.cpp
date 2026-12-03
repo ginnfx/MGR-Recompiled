@@ -1,6 +1,7 @@
 #include "mgr_game_install.h"
 
 #include "mgr_byte_order.h"
+#include "mgr_safe_files.h"
 
 #include <xxhash.h>
 
@@ -96,24 +97,8 @@ InstallResult CopyEntry(GameSource& source, const ManifestEntry& entry, const fs
 // Moves the finished copy into place, keeping the old game/ until it succeeds.
 InstallResult Commit(const fs::path& partial, const fs::path& game) {
   std::error_code ec;
-  const fs::path old = game.string() + ".old";
-  const bool had_game = fs::exists(game, ec);
-  // With no game/, game.old may be all that is left of an interrupted swap, so
-  // it stays until the new copy is in place.
-  if (had_game) {
-    fs::remove_all(old, ec);
-    fs::rename(game, old, ec);
-  } else {
-    ec.clear();
-  }
-  if (!ec) fs::rename(partial, game, ec);
-  if (ec) {
-    const std::string reason = ec.message();
-    std::error_code ignored;  // `reason` is what the player needs to see
-    if (had_game && !fs::exists(game, ignored)) fs::rename(old, game, ignored);
-    return Failure("Could not move the game files into place: " + reason);
-  }
-  fs::remove_all(old, ec);
+  if (!mgr_files::ReplaceDir(partial, game, ec))
+    return Failure("Could not move the game files into place: " + ec.message());
   return {true, false, {}};
 }
 

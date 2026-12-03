@@ -4,9 +4,11 @@
 // precision still reads at cache creation and needs a restart.
 #include "mgr_settings.h"
 
+#include "mgr_safe_files.h"
 #include "mgr_timing.h"
 
 #include <rex/cvar.h>
+#include <rex/logging.h>
 #include <rex/graphics/video_mode_util.h>
 #include <rex/ui/window.h>
 
@@ -265,9 +267,9 @@ void MgrSaveConfig(const std::filesystem::path& path) {
     for (std::string line; std::getline(before, line);)
       if (listed(kPerLaunch, ConfigKey(line))) user_lines.push_back(line);
   }
-  rex::cvar::SaveConfig(path);
-  std::ifstream in(path);
-  if (!in) return;
+  const std::string content = rex::cvar::SerializeToTOML();
+  if (content.empty()) return;  // nothing changed from the defaults: keep the file
+  std::istringstream in("# Auto-generated cvar configuration\n" + content);
   std::ostringstream kept;
   for (std::string line; std::getline(in, line);) {
     const std::string_view key = ConfigKey(line);
@@ -280,6 +282,9 @@ void MgrSaveConfig(const std::filesystem::path& path) {
     }
     kept << line << '\n';
   }
-  in.close();
-  std::ofstream(path, std::ios::trunc) << kept.str();
+  // Written aside and renamed over the file, so a full disk or a crash keeps
+  // the old settings instead of an empty file.
+  std::error_code ec;
+  if (!mgr_files::WriteTextAtomically(path, kept.str(), ec))
+    REXLOG_ERROR("Could not save settings to {}: {}", path.string(), ec.message());
 }

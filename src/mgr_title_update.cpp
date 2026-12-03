@@ -1,6 +1,8 @@
 // Title update 4 install: hard-link game tree + files extracted from the package.
 #include "mgr_title_update.h"
 
+#include "mgr_safe_files.h"
+
 #include <rex/filesystem.h>
 #include <rex/filesystem/devices/stfs_container_device.h>
 #include <rex/filesystem/entry.h>
@@ -52,6 +54,10 @@ bool CopyOut(rfs::Entry* entry, const fs::path& target, std::string& error) {
     error = "Could not open " + entry->path() + " in the title update";
     return false;
   }
+  // The tree is hard links into game/ (LinkTree): drop the link first, so a
+  // stray game/default.xexp is not overwritten through it.
+  std::error_code ec;
+  fs::remove(target, ec);
   std::ofstream out(target, std::ios::binary);
   std::vector<uint8_t> buffer(kCopyChunk);
   bool ok = bool(out);
@@ -128,11 +134,11 @@ InstallResult InstallTitleUpdate(const fs::path& package, const fs::path& data_r
     fs::remove_all(partial, ec);
     return Fail(error.empty() ? "The title update package has no default.xexp." : error);
   }
-  fs::remove_all(final_root, ec);
-  fs::rename(partial, final_root, ec);
-  if (ec) {
+  // The installed update stays until the new one is in place.
+  if (!mgr_files::ReplaceDir(partial, final_root, ec)) {
+    const std::string reason = ec.message();
     fs::remove_all(partial, ec);
-    return Fail("Could not finish the title update install: " + ec.message());
+    return Fail("Could not finish the title update install: " + reason);
   }
   return {true, false, {}};
 }
