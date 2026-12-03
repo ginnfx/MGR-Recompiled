@@ -11,6 +11,13 @@
 # Losing it means installed copies can no longer be updated.
 #
 # MGR_ED_KEY_FILE=<file> signs with a key file instead of the keychain.
+#
+# Notarized release (players get no "Apple could not verify" block):
+#   SIGN_IDENTITY="Developer ID Application: <name> (<team>)" MGR_VERSION=0.1.2 scripts/release.sh
+# Once per Mac, store the notary login in the keychain (asks for an
+# app-specific password from appleid.apple.com):
+#   xcrun notarytool store-credentials mgr-notary --apple-id <email> --team-id <team>
+# MGR_NOTARY_PROFILE names another stored profile.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${MGR_VERSION:?set MGR_VERSION, such as 0.1.0}"
@@ -23,9 +30,24 @@ FEED="$ROOT/dist/feed-$VERSION"
 # GitHub release. Short lines, one change per line (see CONTRIBUTING.md).
 NOTES="$ROOT/release-notes/$VERSION.md"
 [[ -f "$NOTES" ]] || { echo "release: write $NOTES first" >&2; exit 1; }
+# Checked before the long builds.
+[[ -n "${DMGBUILD:-$(command -v dmgbuild || true)}" ]] ||
+  { echo "release: dmgbuild not found: pip install dmgbuild==1.6.5, or set DMGBUILD" >&2; exit 1; }
+if [[ "${SIGN_IDENTITY:--}" != "-" ]]; then
+  xcrun notarytool history --keychain-profile "${MGR_NOTARY_PROFILE:-mgr-notary}" >/dev/null ||
+    { echo "release: no notary login stored (see the top of this script)" >&2; exit 1; }
+fi
 
 MGR_VERSION="$VERSION" "$ROOT/scripts/package-modtools.sh"
-MGR_REQUIRE_UPDATER=1 "$ROOT/scripts/package-macos.sh"
+MGR_REQUIRE_UPDATER=1 MGR_REQUIRE_DMGBUILD=1 "$ROOT/scripts/package-macos.sh"
+# Stapling changes the disk image, so it comes before the feed signs it.
+if [[ "${SIGN_IDENTITY:--}" != "-" ]]; then
+  xcrun notarytool submit "$ROOT/dist/$NAME" --keychain-profile "${MGR_NOTARY_PROFILE:-mgr-notary}" --wait
+  xcrun stapler staple "$ROOT/dist/$NAME"
+  spctl -a -t open --context context:primary-signature -v "$ROOT/dist/$NAME"
+else
+  echo "release: warning: ad-hoc signed, not notarized; players must use Open Anyway" >&2
+fi
 cmake --build "$ROOT/build-release" --target mgr_tests --parallel "${MGR_BUILD_JOBS:-4}"
 ctest --test-dir "$ROOT/build-release" --output-on-failure
 
