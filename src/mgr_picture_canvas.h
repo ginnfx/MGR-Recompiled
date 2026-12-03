@@ -16,6 +16,14 @@ class Canvas {
  public:
   Canvas(int width, int height) : width_(width), height_(height), px_(size_t(width) * height, Color{0, 0, 0, 0}) {}
 
+  // A canvas holding an RGBA8 image (straight alpha).
+  static Canvas FromRgba8(const uint8_t* rgba, int width, int height) {
+    Canvas out(width, height);
+    for (size_t i = 0; i < out.px_.size(); ++i)
+      out.px_[i] = {rgba[i * 4] / 255.0f, rgba[i * 4 + 1] / 255.0f, rgba[i * 4 + 2] / 255.0f, rgba[i * 4 + 3] / 255.0f};
+    return out;
+  }
+
   int Width() const { return width_; }
   int Height() const { return height_; }
 
