@@ -13,6 +13,7 @@
 
 #include "core/logging.h"
 #include "core/memory_helpers.h"
+#include "gpu/backend.h"
 #include "gpu/format.h"
 #include "gpu/frame.h"
 #include "gpu/metalfx.h"
@@ -71,6 +72,10 @@ Upscale &upscale() {
 }
 
 bool Enabled() { return UpscalerActive() && metalfx::Available(); }
+// Global illumination runs on the scene the same way, when not upscaling.
+bool GiWanted() { return !Enabled() && Settings::Get().GlobalIllumination().strength > 0.0f; }
+// The scene and its resolves are followed for either pass.
+bool Tracking() { return Enabled() || GiWanted(); }
 
 bool IsColorSurface(const GuestTexture *t) {
   return t && t->texture && t->type == ResourceType::RenderTarget && t->followsSceneScale &&
@@ -241,10 +246,75 @@ void RedirectCompositeLocked(VideoState &s, Upscale &u, GuestTexture *target) {
   s.dirtyStates.scissorRect = true;
 }
 
+// The lit scene's framebuffer, made once per output texture.
+plume::RenderFramebuffer *OutputFramebufferLocked(VideoState &s, GuestTexture *output) {
+  auto it = output->framebuffers.find(nullptr);
+  if (it != output->framebuffers.end())
+    return it->second.get();
+  const plume::RenderTexture *attachments[1] = {output->texture};
+  auto fb = s.device->createFramebuffer(plume::RenderFramebufferDesc(attachments, 1));
+  if (!fb)
+    return nullptr;
+  auto *raw = fb.get();
+  output->framebufferAttached = true;
+  output->framebuffers.emplace(nullptr, std::move(fb));
+  s.framebuffer_owners.insert(output);
+  return raw;
+}
+
+// Lights the finished scene (ssgi_ps) into u.output, which the composite then
+// samples in place of the scene textures. False leaves the scene as it is.
+bool GiSceneLocked(VideoState &s, Upscale &u) {
+  GuestTexture *color = u.scene_surface;
+  GuestTexture *depth = u.scene_depth;
+  if (!color || !depth || !depth->texture || color->sampleCount != plume::RenderSampleCount::COUNT_1 ||
+      depth->sampleCount != plume::RenderSampleCount::COUNT_1 || color->width != depth->width ||
+      color->height != depth->height)
+    return false;
+  for (GuestTexture *t : {color, depth})
+    if (t->descriptorIndex == kInvalidDescriptorIndex && BindTextureSRVLocked(s, t) == kInvalidDescriptorIndex)
+      return false;
+  GuestTexture *output =
+      EnsureOwnedLocked(s, u.output, color->width, color->height, color->format, false, "lit-scene");
+  plume::RenderPipeline *pipeline = GetOrCreateGiPipeline(s, color->format);
+  plume::RenderFramebuffer *fb = output ? OutputFramebufferLocked(s, output) : nullptr;
+  if (!pipeline || !fb)
+    return false;
+  Transition(s, color, plume::RenderTextureLayout::SHADER_READ);
+  Transition(s, depth, plume::RenderTextureLayout::SHADER_READ);
+  Transition(s, output, plume::RenderTextureLayout::COLOR_WRITE);
+  s.command_list->setFramebuffer(fb);
+  s.command_list->setViewports(plume::RenderViewport(0.0f, 0.0f, f32(output->width), f32(output->height)));
+  s.command_list->setScissors(plume::RenderRect(0, 0, i32(output->width), i32(output->height)));
+  s.command_list->setPipeline(pipeline);
+  const auto gi = Settings::Get().GlobalIllumination();
+  struct GiPushConstants {
+    u32 color_index, depth_index;
+    f32 strength, samples;
+  } push{color->descriptorIndex, depth->descriptorIndex, gi.strength, f32(gi.samples)};
+  s.command_list->setGraphicsPushConstants(kCopyPushConstantRangeIndex, &push,
+                                           kCopyPushConstantByteOffset, sizeof(push));
+  s.command_list->drawInstanced(3, 1, 0, 0);
+  s.command_list->setFramebuffer(nullptr);
+  // The game's next draw binds its own pipeline, target and viewport again.
+  s.current_pso = nullptr;
+  s.dirtyStates.pipelineState = true;
+  s.dirtyStates.viewport = true;
+  s.dirtyStates.scissorRect = true;
+  s.draw_framebuffer_bound = false;
+  Transition(s, output, plume::RenderTextureLayout::SHADER_READ);
+  return true;
+}
+
 void StartCompositeLocked(VideoState &s, Upscale &u, GuestTexture *target) {
   u.upscaled_this_frame = true;
   // Last frame's output stands in for nothing once this frame's scene exists.
   u.output_for.clear();
+  if (!Enabled()) {
+    if (GiSceneLocked(s, u))
+      u.output_for.assign(u.scene_textures.begin(), u.scene_textures.end());
+    return;
+  }
   // Without an upscaled scene the frame finishes at the input size.
   if (!UpscaleSceneLocked(s, u) || !s.command_list_open)
     return;
@@ -263,7 +333,7 @@ void InitDevice(VideoState &s) {
 void BeforeDrawLocked(VideoState &s, u32 device_guest) {
   auto &u = upscale();
   GuestTexture *rt = s.render_target;
-  if (!Enabled() || u.composite_source || !IsColorSurface(rt) || !device_guest)
+  if (!Tracking() || u.composite_source || !IsColorSurface(rt) || !device_guest)
     return;
   const auto *device = mem::at<const D3DDevice>(device_guest);
   const bool z_enable = ReadDeviceRegister(*device, kRegDepthControl) & kDepthControlZEnable;
@@ -283,7 +353,7 @@ void NoteResolveLocked(VideoState &s, GuestTexture *src, GuestTexture *dst) {
   auto &u = upscale();
   if (std::find(u.output_for.begin(), u.output_for.end(), dst) != u.output_for.end())
     u.output_for.clear();
-  if (Enabled() && src && src == u.scene_surface && dst && !IsDepthFormat(dst->format))
+  if (Tracking() && src && src == u.scene_surface && dst && !IsDepthFormat(dst->format))
     u.scene_textures.push_back(dst);
 }
 
@@ -354,9 +424,11 @@ void EndFrameLocked(VideoState &s) {
   }
   u.composite_source = nullptr;
   if (!Enabled()) {
-    RetireOwnedLocked(s, u.output);
+    if (!GiWanted()) {
+      RetireOwnedLocked(s, u.output);
+      u.output_for.clear();
+    }
     RetireOwnedLocked(s, u.composite);
-    u.output_for.clear();
     u.previous_valid = false;
   } else if (u.upscaled_this_frame && u.camera_captured) {
     u.previous_view_proj = u.view_proj;

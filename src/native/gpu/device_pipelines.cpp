@@ -25,6 +25,7 @@
 #include "src/gpu/shaders/hlsl/copy_depth_ps.hlsl.dxil.h"
 #include "src/gpu/shaders/hlsl/copy_vs.hlsl.dxil.h"
 #include "src/gpu/shaders/hlsl/gamma_correction_ps.hlsl.dxil.h"
+#include "src/gpu/shaders/hlsl/ssgi_ps.hlsl.dxil.h"
 #include "src/gpu/shaders/hlsl/pfx_occlusion_count_ps.hlsl.dxil.h"
 #include "src/gpu/shaders/hlsl/resolve_msaa_color_2x.hlsl.dxil.h"
 #include "src/gpu/shaders/hlsl/resolve_msaa_color_4x.hlsl.dxil.h"
@@ -37,6 +38,7 @@
 #include "src/gpu/shaders/hlsl/copy_depth_ps.hlsl.spirv.h"
 #include "src/gpu/shaders/hlsl/copy_vs.hlsl.spirv.h"
 #include "src/gpu/shaders/hlsl/gamma_correction_ps.hlsl.spirv.h"
+#include "src/gpu/shaders/hlsl/ssgi_ps.hlsl.spirv.h"
 #include "src/gpu/shaders/hlsl/pfx_occlusion_count_ps.hlsl.spirv.h"
 #include "src/gpu/shaders/hlsl/resolve_msaa_color_2x.hlsl.spirv.h"
 #include "src/gpu/shaders/hlsl/resolve_msaa_color_4x.hlsl.spirv.h"
@@ -246,8 +248,9 @@ bool BuildCopyPipeline(VideoState &s) {
       REBLUE_SHADER_BLOB(gamma_correction_ps), "main", kHostShaderFormat);
   s.occlusion_count_ps = s.device->createShader(
       REBLUE_SHADER_BLOB(pfx_occlusion_count_ps), "main", kHostShaderFormat);
+  s.ssgi_ps = s.device->createShader(REBLUE_SHADER_BLOB(ssgi_ps), "main", kHostShaderFormat);
   if (!s.copy_vs || !s.copy_color_ps || !s.copy_depth_ps ||
-      !s.gamma_correction_ps || !s.occlusion_count_ps) {
+      !s.gamma_correction_ps || !s.occlusion_count_ps || !s.ssgi_ps) {
     MGRN_ERROR("Plume createShader for copy helpers failed");
     return false;
   }
@@ -338,15 +341,19 @@ plume::RenderPipeline *GetOrCreateCopyDepthPipeline(VideoState &s,
 // Get-or-create a copy color pipeline whose RT format matches 'format'.
 // D3DDevice_Resolve targets can be any format, and one pipeline cannot cover
 // all of them, so the pipelines are cached per format.
-plume::RenderPipeline *GetOrCreateResolvePipeline(VideoState &s,
-                                                  plume::RenderFormat format) {
-  auto it = s.resolve_pipelines_by_format.find(format);
-  if (it != s.resolve_pipelines_by_format.end())
+namespace {
+// A full-screen triangle pass (copy_vs) writing one colour target of 'format'.
+plume::RenderPipeline *GetOrCreateFullscreenPipeline(
+    VideoState &s,
+    std::unordered_map<plume::RenderFormat, std::unique_ptr<plume::RenderPipeline>> &cache,
+    plume::RenderShader *pixel_shader, plume::RenderFormat format, const char *tag) {
+  auto it = cache.find(format);
+  if (it != cache.end())
     return it->second.get();
   plume::RenderGraphicsPipelineDesc desc;
   desc.pipelineLayout = s.pipeline_layout.get();
   desc.vertexShader = s.copy_vs.get();
-  desc.pixelShader = s.copy_color_ps.get();
+  desc.pixelShader = pixel_shader;
   desc.depthFunction = plume::RenderComparisonFunction::ALWAYS;
   desc.depthEnabled = false;
   desc.depthWriteEnabled = false;
@@ -356,12 +363,24 @@ plume::RenderPipeline *GetOrCreateResolvePipeline(VideoState &s,
   desc.renderTargetFormat[0] = format;
   desc.renderTargetBlend[0] = plume::RenderBlendDesc::Copy();
   desc.depthTargetFormat = plume::RenderFormat::UNKNOWN;
-  auto pipeline = CreateHostGraphicsPipeline(s.device.get(), desc, "resolve");
+  auto pipeline = CreateHostGraphicsPipeline(s.device.get(), desc, tag);
   if (!pipeline)
     return nullptr;
   auto *raw = pipeline.get();
-  s.resolve_pipelines_by_format.emplace(format, std::move(pipeline));
+  cache.emplace(format, std::move(pipeline));
   return raw;
+}
+} // namespace
+
+plume::RenderPipeline *GetOrCreateResolvePipeline(VideoState &s,
+                                                  plume::RenderFormat format) {
+  return GetOrCreateFullscreenPipeline(s, s.resolve_pipelines_by_format, s.copy_color_ps.get(),
+                                       format, "resolve");
+}
+
+plume::RenderPipeline *GetOrCreateGiPipeline(VideoState &s, plume::RenderFormat format) {
+  return GetOrCreateFullscreenPipeline(s, s.gi_pipelines_by_format, s.ssgi_ps.get(), format,
+                                       "global-illumination");
 }
 
 // Sample count (a power-of-two bit) -> resolve shader tier index, or -1.

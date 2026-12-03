@@ -493,6 +493,9 @@ void Labels(uint8_t* base) {
       wrapped = "Off: not available at this resolution.";
     if (OnRow("mgr_msaa") && mgrn::MgrNativeUpscalerActive())
       wrapped = "Off while upscaling is on.";
+    if (OnRow("mgr_global_illumination") && rex::cvar::GetFlagByName("mgr_global_illumination") != "off" &&
+        (mgrn::MgrNativeUpscalerActive() || rex::cvar::GetFlagByName("mgr_msaa") != "0"))
+      wrapped = "Off: needs anti-aliasing and upscaling off.";
   }
   if (menu.page == Page::Controls) wrapped = ControlsHelp(wrapped);
   if (menu.confirm.Pending())
