@@ -357,6 +357,9 @@ class MgrApp : public rex::ReXApp {
     game_options_dialog_.reset();
     options_dialog_.reset();
     MgrStopSessionLog();
+#if MGR_NATIVE_RENDERER
+    mgrn::MgrNativeShutdown();
+#endif
     capture_thread_.request_stop();
     if (capture_thread_.joinable()) capture_thread_.join();
   }

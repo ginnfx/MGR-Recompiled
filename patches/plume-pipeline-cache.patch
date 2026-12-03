@@ -1,0 +1,188 @@
+diff --git a/plume_render_interface.h b/plume_render_interface.h
+index 2048557..e759ff7 100644
+--- a/plume_render_interface.h
++++ b/plume_render_interface.h
+@@ -249,6 +249,14 @@ namespace plume {
+         virtual RenderSampleCounts getSampleCountsSupported(RenderFormat format) const = 0;
+         virtual bool beginCapture() = 0;
+         virtual bool endCapture() = 0;
++
++        // MGR: driver pipeline cache contents, kept on disk between runs so a
++        // pipeline built once loads instead of compiling again. Call
++        // setPipelineCacheData while no other thread creates pipelines; it
++        // returns false and keeps the current cache when the data belongs to
++        // another driver or device. Backends without a pipeline cache keep these.
++        virtual bool setPipelineCacheData(const void *data, size_t size) { (void)data; (void)size; return false; }
++        virtual bool getPipelineCacheData(std::vector<uint8_t> &data) { data.clear(); return false; }
+     };
+ 
+     struct RenderInterface {
+diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
+index 4dbaeb3..216ea4c 100644
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -1418,7 +1418,7 @@ namespace plume {
+         pipelineInfo.layout = pipelineLayout->vk;
+         pipelineInfo.stage = stageInfo;
+ 
+-        VkResult res = vkCreateComputePipelines(device->vk, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &vk);
++        VkResult res = vkCreateComputePipelines(device->vk, device->pipelineCache, 1, &pipelineInfo, nullptr, &vk);
+         if (res != VK_SUCCESS) {
+             fprintf(stderr, "vkCreateComputePipelines failed with error code 0x%X.\n", res);
+             return;
+@@ -1677,7 +1677,7 @@ namespace plume {
+         pipelineInfo.layout = pipelineLayout->vk;
+         pipelineInfo.renderPass = renderPass;
+ 
+-        VkResult res = vkCreateGraphicsPipelines(device->vk, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &vk);
++        VkResult res = vkCreateGraphicsPipelines(device->vk, device->pipelineCache, 1, &pipelineInfo, nullptr, &vk);
+         if (res != VK_SUCCESS) {
+             fprintf(stderr, "vkCreateGraphicsPipelines failed with error code 0x%X.\n", res);
+             return;
+@@ -4117,6 +4117,10 @@ namespace plume {
+             }
+         }
+ 
++        // MGR: an empty cache until setPipelineCacheData loads one from disk.
++        // Pipelines still build without it (VK_NULL_HANDLE) if this fails.
++        pipelineCache = createPipelineCache(nullptr, 0);
++
+         VmaVulkanFunctions vmaFunctions = {};
+         vmaFunctions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
+         vmaFunctions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
+@@ -4488,6 +4492,11 @@ namespace plume {
+     void VulkanDevice::release() {
+         nullBuffer = nullptr; // force destruction before destroying allocator
+ 
++        if (pipelineCache != VK_NULL_HANDLE) {
++            vkDestroyPipelineCache(vk, pipelineCache, nullptr);
++            pipelineCache = VK_NULL_HANDLE;
++        }
++
+         if (allocator != VK_NULL_HANDLE) {
+             vmaDestroyAllocator(allocator);
+             allocator = VK_NULL_HANDLE;
+@@ -4503,6 +4512,99 @@ namespace plume {
+         return vk != nullptr;
+     }
+ 
++    VkPipelineCache VulkanDevice::createPipelineCache(const void *data, size_t size) const {
++        VkPipelineCacheCreateInfo createInfo = {};
++        createInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
++        createInfo.initialDataSize = size;
++        createInfo.pInitialData = data;
++
++        VkPipelineCache cache = VK_NULL_HANDLE;
++        VkResult res = vkCreatePipelineCache(vk, &createInfo, nullptr, &cache);
++        if (res != VK_SUCCESS) {
++            fprintf(stderr, "vkCreatePipelineCache failed with error code 0x%X.\n", res);
++            return VK_NULL_HANDLE;
++        }
++
++        return cache;
++    }
++
++    // The header every Vulkan pipeline cache blob starts with (spec 10.6.4):
++    // data from another driver version or GPU is rejected here instead of
++    // being handed to the driver.
++    bool VulkanDevice::isPipelineCacheCompatible(const void *data, size_t size) const {
++        VkPipelineCacheHeaderVersionOne header = {};
++        if ((data == nullptr) || (size < sizeof(header))) {
++            return false;
++        }
++
++        memcpy(&header, data, sizeof(header));
++        return (header.headerSize >= sizeof(header)) &&
++            (header.headerSize <= size) &&
++            (header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE) &&
++            (header.vendorID == physicalDeviceProperties.vendorID) &&
++            (header.deviceID == physicalDeviceProperties.deviceID) &&
++            (memcmp(header.pipelineCacheUUID, physicalDeviceProperties.pipelineCacheUUID, VK_UUID_SIZE) == 0);
++    }
++
++    bool VulkanDevice::setPipelineCacheData(const void *data, size_t size) {
++        if (!isPipelineCacheCompatible(data, size)) {
++            return false;
++        }
++
++        VkPipelineCache loaded = createPipelineCache(data, size);
++        if (loaded == VK_NULL_HANDLE) {
++            return false;
++        }
++
++        // Keep whatever the device built before the data was loaded.
++        if (pipelineCache != VK_NULL_HANDLE) {
++            VkResult res = vkMergePipelineCaches(vk, loaded, 1, &pipelineCache);
++            if (res != VK_SUCCESS) {
++                fprintf(stderr, "vkMergePipelineCaches failed with error code 0x%X.\n", res);
++            }
++
++            vkDestroyPipelineCache(vk, pipelineCache, nullptr);
++        }
++
++        pipelineCache = loaded;
++        return true;
++    }
++
++    bool VulkanDevice::getPipelineCacheData(std::vector<uint8_t> &data) {
++        data.clear();
++        if (pipelineCache == VK_NULL_HANDLE) {
++            return false;
++        }
++
++        // Other threads can add pipelines between the size query and the copy,
++        // which returns VK_INCOMPLETE: query again with the larger size.
++        const int MaxAttempts = 4;
++        for (int attempt = 0; attempt < MaxAttempts; attempt++) {
++            size_t size = 0;
++            VkResult res = vkGetPipelineCacheData(vk, pipelineCache, &size, nullptr);
++            if (res != VK_SUCCESS) {
++                fprintf(stderr, "vkGetPipelineCacheData failed with error code 0x%X.\n", res);
++                return false;
++            }
++
++            data.resize(size);
++            res = vkGetPipelineCacheData(vk, pipelineCache, &size, data.data());
++            if (res == VK_SUCCESS) {
++                data.resize(size);
++                return true;
++            }
++
++            if (res != VK_INCOMPLETE) {
++                fprintf(stderr, "vkGetPipelineCacheData failed with error code 0x%X.\n", res);
++                data.clear();
++                return false;
++            }
++        }
++
++        data.clear();
++        return false;
++    }
++
+     bool VulkanDevice::beginCapture() {
+         assert(false && "Captures are not currently implemented in Vulkan.");
+         return false;
+diff --git a/plume_vulkan.h b/plume_vulkan.h
+index 589d0f9..ef6ef6e 100644
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -417,6 +417,8 @@ namespace plume {
+         std::unique_ptr<RenderBuffer> nullBuffer;
+         bool loadStoreOpNoneSupported = false;
+         bool nullDescriptorSupported = false;
++        // MGR: shared by every pipeline create call (internally synchronized).
++        VkPipelineCache pipelineCache = VK_NULL_HANDLE;
+ 
+         VulkanDevice(VulkanInterface *renderInterface, const std::string &preferredDeviceName);
+         ~VulkanDevice() override;
+@@ -446,6 +448,10 @@ namespace plume {
+         bool isValid() const;
+         bool beginCapture() override;
+         bool endCapture() override;
++        bool setPipelineCacheData(const void *data, size_t size) override;
++        bool getPipelineCacheData(std::vector<uint8_t> &data) override;
++        bool isPipelineCacheCompatible(const void *data, size_t size) const;
++        VkPipelineCache createPipelineCache(const void *data, size_t size) const;
+     };
+ 
+     struct VulkanInterface : RenderInterface {

@@ -52,6 +52,9 @@ int MgrNativeMaxMSAA();
 // once per present on the render thread; a read may lag one frame.
 bool MgrNativeUpscalerActive();
 
+// App quit: writes what the renderer keeps on disk (the pipeline cache).
+void MgrNativeShutdown();
+
 // Test harness capture: the next presented frame as R8G8B8X8. False when no
 // frame was presented within the timeout.
 bool MgrNativeCapture(rex::ui::RawImage& image);

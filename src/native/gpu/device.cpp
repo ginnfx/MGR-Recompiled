@@ -46,6 +46,7 @@
 #include "gpu/host_heap.h"
 #include "gpu/host_resource_heap.h"
 #include "gpu/output.h"
+#include "gpu/pipeline/pipeline_disk_cache.h"
 #include "gpu/pipeline/pso_recorder.h"
 #include "gpu/settings.h"
 #include "gpu/surface_registry.h"
@@ -426,6 +427,10 @@ bool Video::CreateHostDevice(rex::ui::Window *window) {
   if (!rex::Runtime::instance()) {
     return true; // guest tail waits for the post-Runtime call
   }
+
+  // The cache folder is known from here on. Only this thread has built
+  // pipelines so far (copy/present), and the precache pool starts below.
+  LoadPipelineDiskCache(s.device.get(), rex::Runtime::instance()->cache_root());
 
   // Must precede any HostResourceHeap::Alloc.
   if (!mgrn::gpu::HostHeap::Get().Init()) {
@@ -842,6 +847,7 @@ CreateHostGraphicsPipeline(plume::RenderDevice *device,
     CheckDeviceRemoved(tag ? tag : "pipeline");
     return nullptr;
   }
+  NotePipelineDiskCacheBuild();
   return pipeline;
 }
 
