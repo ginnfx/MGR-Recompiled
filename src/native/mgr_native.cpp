@@ -18,6 +18,7 @@
 #include "gpu/device.h"
 #include "gpu/imgui_overlay_drawer.h"
 #include "gpu/settings.h"
+#include "gpu/pipeline/pipeline_disk_cache.h"
 #include "platform/native_window.h"
 
 REXCVAR_DEFINE_STRING(mgr_renderer, "native", "MGR/Graphics",
@@ -126,6 +127,10 @@ void MgrNativeStopOverlayOnly() {
 }
 
 bool MgrNativeUpscalerActive() { return gpu::UpscalerActiveForUi(); }
+
+void MgrNativeShutdown() {
+  if (NativeRendererActive()) gpu::SavePipelineDiskCache();
+}
 
 int MgrNativeMaxMSAA() {
   const auto mask = gpu::state().supported_sample_mask;

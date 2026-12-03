@@ -7,6 +7,7 @@
  */
 #include "gpu/pipeline/pso_precache.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <exception>
@@ -42,6 +43,40 @@ std::mutex g_dedupMutex;
 std::unordered_set<u64> g_queuedOrDone;
 
 std::atomic<size_t> g_buildFailures{0};
+
+// Progress of the current burst of work (a boot or a load): reset when the
+// queues drain, reported once per burst.
+std::atomic<u32> g_burstQueued{0};
+std::atomic<u32> g_burstDone{0};
+std::atomic<i64> g_burstStartMs{0};
+std::atomic<u32> g_totalDone{0};
+
+i64 NowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+// Called after every item. The worker that finishes the last queued item of a
+// burst reports it, so a first launch shows how long the precompile took.
+void NoteItemDone() {
+  g_totalDone.fetch_add(1, std::memory_order_relaxed);
+  const u32 done = g_burstDone.fetch_add(1, std::memory_order_acq_rel) + 1;
+  if (done != g_burstQueued.load(std::memory_order_acquire))
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_queueMutex);
+    // Enqueues count under this lock, so equal counts here mean nothing is
+    // queued or still compiling.
+    if (g_burstQueued.load(std::memory_order_acquire) != done)
+      return;
+    g_burstQueued.store(0, std::memory_order_release);
+    g_burstDone.store(0, std::memory_order_release);
+  }
+  MGRN_INFO("pso_precache: {} pipeline(s) ready in {} ms ({} this run)", done,
+            NowMs() - g_burstStartMs.load(std::memory_order_relaxed),
+            g_totalDone.load(std::memory_order_relaxed));
+}
 
 std::once_flag g_startOnce;
 
@@ -97,6 +132,7 @@ void WorkerLoop() {
     } catch (...) {
       MGRN_ERROR("pso_precache worker unknown exception");
     }
+    NoteItemDone();
   }
 }
 
@@ -139,6 +175,8 @@ void EnqueueResolved(const PipelineState &state, TokenPtr token,
     token->AddPending();
   {
     std::lock_guard<std::mutex> lock(g_queueMutex);
+    if (g_burstQueued.fetch_add(1, std::memory_order_acq_rel) == 0)
+      g_burstStartMs.store(NowMs(), std::memory_order_relaxed);
     if (priority)
       g_priorityQueue.push_back(WorkItem{state, std::move(token)});
     else
