@@ -48,7 +48,8 @@ bool SDLCALL SetupWizard::WatchPad(void* self, SDL_Event* event) {
 
 void SetupWizard::Go(Screen screen) {
   screen_ = screen;
-  focus_ = 0;
+  // Nothing is picked while installing, so a stray Enter does not cancel.
+  focus_ = screen == Screen::kInstall ? kNoFocus : 0;
 }
 
 void SetupWizard::Finish(bool installed) {
@@ -70,10 +71,15 @@ void SetupWizard::Act(const std::string& id) {
   else if (id == "dlc-next") Go(Screen::kSpace);
   else if (id == "install") StartInstall();
   else if (id == "retry") Go(add_content_ ? Screen::kDlc : Screen::kGame);
-  else if (id == "cancel") { confirm_cancel_ = true; focus_ = 0; }
-  else if (id == "keep") { confirm_cancel_ = false; focus_ = 0; }
-  else if (id == "stop") { cancel_ = true; confirm_cancel_ = false; }
-  else if (id == "play") Finish(true);
+  else if (id == "cancel") { confirm_cancel_ = true; focus_ = 0;
+  } else if (id == "keep") {
+    confirm_cancel_ = false;
+    focus_ = kNoFocus;
+  } else if (id == "stop") {
+    cancel_ = true;
+    confirm_cancel_ = false;
+  } else if (id == "play")
+    Finish(true);
   else if (id == "quit") Finish(false);
 }
 
@@ -84,7 +90,7 @@ void SetupWizard::Back() {
     case Screen::kSpace: Go(Screen::kDlc); break;
     case Screen::kInstall:
       confirm_cancel_ = !confirm_cancel_;
-      focus_ = 0;
+      focus_ = confirm_cancel_ ? 0 : kNoFocus;  // the question opens on No
       break;
     default: break;
   }

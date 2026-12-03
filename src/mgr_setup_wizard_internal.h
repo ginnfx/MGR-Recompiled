@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <exception>
@@ -42,6 +43,12 @@ constexpr uint64_t kSpaceMargin = 256ull << 20;  // logs, cache and the install 
 std::string GiB(uint64_t bytes);
 std::string Tilde(const fs::path& path);
 std::string Shorten(const std::string& text, size_t max);
+// The key or click that opened a file picker is released inside the picker, so
+// ImGui would think it is still held after it closes.
+inline void ForgetHeldInput() {
+  ImGui::GetIO().ClearInputKeys();
+  ImGui::GetIO().ClearInputMouse();
+}
 
 // Controller buttons, latched by an SDL event watch and consumed per frame.
 enum PadBits : uint32_t { kPadUp = 1, kPadDown = 2, kPadA = 4, kPadB = 8, kPadAny = 16, kPadPlayStation = 32 };
@@ -126,6 +133,8 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   bool add_content_ = false;
   // Title update 4 already in data_root/game-tu4 (checked once, not every frame).
   bool tu_installed_ = false;
+  static constexpr int kNoFocus =
+      -1;  // no option highlighted until an arrow or the mouse picks one
   int focus_ = 0;
   bool pad_mode_ = false;
   bool pad_playstation_ = false;  // the last pad used was a PlayStation one
@@ -147,10 +156,11 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   // Title update 4 picked with the DLC files (installed to game-tu4 after the game).
   std::optional<Dlc> title_update_;
   std::atomic<int> dlc_checking_{0};
-  std::vector<std::string> dlc_notices_;
-  // Damaged packages by file name; a good copy with the same name replaces the notice.
-  std::map<std::string, std::string> damaged_;
-  int avatar_items_ = 0;
+  // Problems by file name, kept across picks; a good copy with the same name
+  // clears its note. kEmptyPickNote is the latest pick finding nothing.
+  static constexpr const char* kEmptyPickNote = "";
+  std::map<std::string, std::string> notes_;
+  std::set<std::string> avatar_files_;  // skipped, by file name
 
   // Install worker.
   std::thread worker_;
