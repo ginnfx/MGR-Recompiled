@@ -344,7 +344,7 @@ std::string Value(const Option& option) {
     }
     return {};
   }
-  if (menu.page == Page::Controls) {
+  if (menu.page == Page::Controls && mgr_options_rows::IsKeyRow(option)) {
     if (menu.binding_row >= 0 && Options()[menu.binding_row].key == option.key) return "PRESS A KEY";
     return mgr_keybind_text::Display(rex::cvar::GetFlagByName(option.key));
   }
@@ -409,16 +409,21 @@ void PlaceHelp(uint8_t* base, int lines) {
   W32(base, node + kNodeY, moved->second);
   menu.moved.erase(moved);
 }
-// Controls rows: what the keys do, and a key another action also uses.
+// Controls rows: what the keys do, and a key or button another action of the
+// same kind (keyboard or controller) also uses.
 std::string ControlsHelp(const std::string& help) {
   if (menu.binding_row >= 0) return "Press a key or mouse button. Esc cancels.";
   const auto rows = Options();
   if (menu.row >= int(rows.size())) return help;
+  const bool key_row = mgr_options_rows::IsKeyRow(rows[menu.row]);
   std::vector<std::string> values;
-  for (const auto& row : rows) values.push_back(rex::cvar::GetFlagByName(row.key));
+  for (const auto& row : rows)
+    values.push_back(mgr_options_rows::IsKeyRow(row) == key_row ? rex::cvar::GetFlagByName(row.key)
+                                                                : "");
   const int shared = mgr_keybind_text::SharedWith(values, size_t(menu.row));
   std::string text = shared >= 0 ? std::string("Also used by ") + rows[shared].label + ". " : help + (help.empty() ? "" : " ");
-  return text + "Enter: change. Right: add a key. Left: default.";
+  return text + (key_row ? "Enter: change. Right: add a key. Left: default."
+                         : "Controller button for this action.");
 }
 void Labels(uint8_t* base) {
   for (int i = 0; i < kVisibleRows; ++i) {
@@ -750,7 +755,8 @@ bool HandleBinding(PPCContext& ctx, uint8_t* base, uint32_t tapped) {
   return true;
 }
 void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
-  if (menu.page == Page::Controls) {
+  if (menu.page == Page::Controls && menu.row < int(Options().size()) &&
+      mgr_options_rows::IsKeyRow(Options()[menu.row])) {
     if (right) StartBinding(ctx, base, true);
     else ResetBinding(ctx, base);
     return;
@@ -839,8 +845,12 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
   if (tapped & kTapCancel) return HandleCancel(ctx, base);
   if (up || down) Navigate(ctx, base, down);
   else if (menu.page == Page::Categories && (tapped & kTapConfirm)) EnterCategory(ctx, base);
-  else if (menu.page == Page::Controls && (tapped & kTapConfirm)) StartBinding(ctx, base, false);
-  else if (menu.page != Page::Categories && (repeat & (kRepeatLeft | kRepeatRight)))
+  else if (menu.page == Page::Controls && (tapped & kTapConfirm)) {
+    if (menu.row < int(Options().size()) && !mgr_options_rows::IsKeyRow(Options()[menu.row]))
+      AdjustOption(ctx, base, true);
+    else
+      StartBinding(ctx, base, false);
+  } else if (menu.page != Page::Categories && (repeat & (kRepeatLeft | kRepeatRight)))
     AdjustOption(ctx, base, repeat & kRepeatRight);
   if (menu.page != Page::Retail) Labels(base);
   PlaceCursor(ctx, base);
