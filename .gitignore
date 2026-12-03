@@ -33,6 +33,7 @@ research/
 
 # Contributor docs (the *.md rule above hides other notes)
 !CONTRIBUTING.md
+!release-notes/*.md
 !.github/pull_request_template.md
 
 # Local tool state
