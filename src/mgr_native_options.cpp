@@ -6,6 +6,7 @@
 #include "mgr_image_mac.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
+#include "mgr_options_choice.h"
 #include "mgr_options_dump.h"
 #include "mgr_options_pictures.h"
 #include "mgr_options_guest.h"
@@ -51,6 +52,7 @@ REX_EXTERN(Game_UiSetNodeY);  // Ui::setNodeY(owner, node, f1 = y), rounded like
 namespace {
 using namespace mgr_options_guest;
 using mgr_options_rows::Choice;
+using mgr_options_rows::ChoiceIndex;
 using mgr_options_rows::Option;
 using mgr_options_rows::kInternalResolution;
 using mgr_options_rows::kScale;
@@ -220,6 +222,13 @@ void PlaceCursor(PPCContext& ctx, uint8_t* base) {
   call.f1.f64 = std::bit_cast<float>(U32(base, menu.object + kCursorTarget));
   Game_UiSetNodeY(call, base);
 }
+// Retail keeps only the group holding the cursor active; a selected row of an
+// inactive group draws in its dark style. Custom pages span all three groups,
+// so the active group follows the selected slot.
+void ActivateGroupOf(PPCContext& ctx, uint8_t* base, int slot) {
+  for (int i = 0; i < 3; ++i)
+    Call(ctx, base, Game_OptionGroupSetActive, menu.object + kGroupOffsets[i], i == SlotGroup(slot));
+}
 void Highlight(PPCContext& ctx, uint8_t* base, int slot, bool selected) {
   constexpr int kRetailFirstRow[] = {0, kDisplayFirstRow, kSoundFirstRow};
   const int group = SlotGroup(slot);
@@ -312,13 +321,6 @@ void ApplyPendingScale() {
   }
   menu.pending_scale.clear();
 }
-// Double cvars read back as "1.000000"; compare those to "1" numerically.
-bool IsChoice(const std::string& value, const char* choice) {
-  if (value == choice) return true;
-  char *value_end = nullptr, *choice_end = nullptr;
-  const double a = std::strtod(value.c_str(), &value_end), b = std::strtod(choice, &choice_end);
-  return value_end != value.c_str() && *value_end == '\0' && choice_end != choice && *choice_end == '\0' && a == b;
-}
 std::string Value(const Option& option) {
   if (menu.page == Page::Mods) {
     const std::string_view key(option.key);
@@ -330,8 +332,8 @@ std::string Value(const Option& option) {
     return {};
   }
   const auto value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
-  for (const Choice& c : option.choices) if (IsChoice(value, c.value)) return c.label;
-  return value;
+  const int index = ChoiceIndex(option.choices, value);
+  return index >= 0 ? option.choices[index].label : value;
 }
 // The retail controller diagram sprite (outer node 9) shows a diagram of the selected
 // option on custom pages. Its texture is swapped in guest memory; the blocks outside
@@ -343,9 +345,8 @@ constexpr mgr_pictures::Region kPictureRegion{0, 0, mgr_pictures::kRegionWidth, 
 constexpr float kPictureShiftX = 50.0f;
 // The in-game crop for the choice matching `value` (assets/options), if one ships.
 std::optional<mgr_pictures::Photo> LoadPhoto(const Option& option, const std::string& value) {
-  std::string_view choice = value;
-  for (const auto& c : option.choices)
-    if (IsChoice(value, c.value)) choice = c.value;
+  const int index = ChoiceIndex(option.choices, value);
+  const std::string_view choice = index >= 0 ? std::string_view(option.choices[index].value) : std::string_view(value);
   const std::string name = mgr_pictures::PhotoFileName(option.key, choice);
   if (name.empty()) return std::nullopt;
   static const std::filesystem::path dir = mgr_image::AssetDir("options");
@@ -455,6 +456,15 @@ void Labels(uint8_t* base) {
     wrapped = "Restart the game to apply this rendering quality.";
   if (OnRow("mgr_transparency_aa") && rex::cvar::GetFlagByName("mgr_msaa") == "0")
     wrapped += " Turn on anti-aliasing to use it.";
+  // The renderer drops MetalFX when it can't upscale to this resolution, and
+  // MSAA while it upscales; say so instead of showing a choice that is not used.
+  if (mgrn::NativeRendererActive()) {
+    const bool upscaler_wanted = rex::cvar::GetFlagByName("mgr_upscaler") != "off";
+    if (OnRow("mgr_upscaler") && upscaler_wanted && !mgrn::MgrNativeUpscalerActive())
+      wrapped = "Not available at this resolution, so upscaling is off.";
+    if (OnRow("mgr_msaa") && mgrn::MgrNativeUpscalerActive())
+      wrapped = "Off while upscaling is on.";
+  }
   size_t start = 0;
   while (wrapped.size() - start > kHelpWidth) {
     const size_t at = wrapped.rfind(' ', start + kHelpWidth);
@@ -515,8 +525,7 @@ void CustomPage(PPCContext& ctx, uint8_t* base, Page page, int row = 0) {
   ControllerDiagram(base, false);
   LayoutSlots(base);
   PlacePicture(base);
-  // A retail category leaves groups 1 and 2 active; custom pages use group 0.
-  for (int i = 0; i < 3; ++i) Call(ctx, base, Game_OptionGroupSetActive, menu.object + kGroupOffsets[i], i == 0);
+  ActivateGroupOf(ctx, base, Slot());
   for (int i = 0; i < kVisibleRows; ++i) Highlight(ctx, base, i, false);
   Highlight(ctx, base, Slot(), true);
   Labels(base);
@@ -627,10 +636,12 @@ bool HandleCancel(PPCContext& ctx, uint8_t* base) {
 }
 void Navigate(PPCContext& ctx, uint8_t* base, bool down) {
   const int count = RowCount();
-  Highlight(ctx, base, Slot(), false);
+  const int previous = Slot();
+  Highlight(ctx, base, previous, false);
   menu.row = (menu.row + (down ? 1 : count - 1)) % count;
   ScrollToRow();
   std::fprintf(stderr, "[mgr-native-options] select page=%d row=%d slot=%d\n", int(menu.page), menu.row, Slot());
+  if (SlotGroup(Slot()) != SlotGroup(previous)) ActivateGroupOf(ctx, base, Slot());
   Highlight(ctx, base, Slot(), true); base[menu.object + kRow] = uint8_t(Slot());
   MoveCursor(base, CustomCursorY(Slot()));
   Sound(ctx, base, kSoundMove);
@@ -663,8 +674,7 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   const auto& option = Options()[menu.row];
   const bool deferred = IsDeferred(option);
   const std::string current = deferred ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
-  size_t i = 0;
-  for (size_t n = 0; n < option.choices.size(); ++n) if (IsChoice(current, option.choices[n].value)) i = n;
+  const size_t i = size_t(std::max(0, ChoiceIndex(option.choices, current)));
   const size_t next = (i + (right ? 1 : option.choices.size() - 1)) % option.choices.size();
   if (deferred) {
     const std::string_view value = option.choices[next].value;

@@ -13,6 +13,7 @@
 #include <rex/ui/window.h>
 
 #include <array>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -153,6 +154,7 @@ void ApplyFrameRate(std::string_view value) {
     }
     overrides_active = false;
   }
+  std::fprintf(stderr, "[mgr-apply] frame_rate=%u\n", hz);
   MgrTimingSetMode(hz == 60    ? MgrTimingMode::kOriginal
                    : unlocked ? MgrTimingMode::kUnlocked
                               : MgrTimingMode::kCap120,
