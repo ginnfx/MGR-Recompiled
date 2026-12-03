@@ -18,7 +18,7 @@ struct PipelineDiskCacheHeader {
   uint32_t formatVersion;
   uint32_t headerSize;
   uint64_t dataSize;
-  uint64_t dataHash; // XXH3-64 of the blob
+  uint64_t dataHash;  // XXH3-64 of the blob
 };
 
 inline constexpr uint32_t kPipelineDiskCacheVersion = 1;
@@ -29,4 +29,4 @@ std::span<const uint8_t> UnwrapPipelineDiskCache(std::span<const uint8_t> file);
 
 std::vector<uint8_t> WrapPipelineDiskCache(std::span<const uint8_t> blob);
 
-} // namespace mgrn::gpu
+}  // namespace mgrn::gpu

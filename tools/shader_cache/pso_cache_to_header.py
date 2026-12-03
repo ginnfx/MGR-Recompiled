@@ -220,8 +220,10 @@ def main():
     existing = (read_existing_entries(args.output)
                 if args.output and not args.replace else set())
     entries = sorted(new_entries | existing)
+    # Generated data, one entry per line: CI's clang-format check skips it.
     header = (
         f"// {len(entries)} pipeline(s)\n"
+        "// clang-format off\n"
     )
     out = header + "".join(e + "\n" for e in entries)
 
