@@ -24,6 +24,7 @@
 
 #include "mgr_bundle_paths.h"
 #include "mgr_dlc.h"
+#include "mgr_first_run.h"
 #include "mgr_game_install.h"
 #include "mgr_options_dialog.h"
 #include "mgr_settings.h"
@@ -77,6 +78,7 @@ class MgrApp : public rex::ReXApp {
       if (rex::cvar::GetFlagSource("mgr_renderer") == rex::cvar::Source::kDefault)
         rex::cvar::SetFlagByName("mgr_renderer", "native");
       if (config.gpu_plugin.empty()) config.gpu_plugin = "xenos";
+      ApplyFirstRunGraphics();
     }
 #if MGR_NATIVE_RENDERER
     mgrn::MgrNativeConfigure(config);
@@ -91,6 +93,21 @@ class MgrApp : public rex::ReXApp {
     if (rex::cvar::GetFlagSource("license_mask") == rex::cvar::Source::kDefault)
       rex::cvar::SetFlagByName("license_mask", "4294967295");
     MgrApplySettings();
+  }
+
+  // First launch (no mgr.toml yet): resolution and anti-aliasing sized to the
+  // GPU instead of the game's 720p. Saved with the first Options change.
+  void ApplyFirstRunGraphics() {
+    std::error_code error;
+    if (std::filesystem::exists(config_path_, error)) return;
+    const int cores = mgr_first_run::GpuCoreCount();
+    const auto graphics = mgr_first_run::PickGraphics(cores);
+    if (rex::cvar::GetFlagSource("mgr_resolution_scale") == rex::cvar::Source::kDefault)
+      rex::cvar::SetFlagByName("mgr_resolution_scale", graphics.resolution_scale);
+    if (graphics.msaa > 0 && rex::cvar::GetFlagSource("mgr_msaa") == rex::cvar::Source::kDefault)
+      rex::cvar::SetFlagByName("mgr_msaa", std::to_string(graphics.msaa));
+    std::fprintf(stderr, "[mgr] first run: %d GPU cores, scale %s, msaa %d\n", cores,
+                 graphics.resolution_scale, graphics.msaa);
   }
 
   void OnConfigurePaths(rex::PathConfig& paths) override {
