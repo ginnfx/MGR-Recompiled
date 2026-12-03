@@ -376,6 +376,11 @@ struct VideoState {
   std::unordered_map<plume::RenderFormat,
                      std::unique_ptr<plume::RenderPipeline>>
       resolve_pipelines_by_format;
+  // Global illumination pass (upscale.cpp), keyed by scene colour format.
+  std::unique_ptr<plume::RenderShader> ssgi_ps;
+  std::unordered_map<plume::RenderFormat,
+                     std::unique_ptr<plume::RenderPipeline>>
+      gi_pipelines_by_format;
 
   std::string backend_info;
 
@@ -526,6 +531,7 @@ plume::RenderPipeline *GetOrCreateCopyDepthPipeline(VideoState &s,
                                                     plume::RenderFormat fmt);
 plume::RenderPipeline *GetOrCreateResolvePipeline(VideoState &s,
                                                   plume::RenderFormat format);
+plume::RenderPipeline *GetOrCreateGiPipeline(VideoState &s, plume::RenderFormat format);
 plume::RenderPipeline *
 GetOrCreateResolveMSAAPipeline(VideoState &s, plume::RenderFormat dst_format,
                                plume::RenderSampleCounts src_samples,
