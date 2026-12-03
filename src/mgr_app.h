@@ -62,6 +62,9 @@ class MgrApp : public rex::ReXApp {
   }
 
  protected:
+  // Same as the bundle's CFBundleName (scripts/package-macos.sh).
+  static constexpr const char* kWindowTitle = "MGR Recompiled";
+
   // MGR options feed the GPU/runtime cvars before the plugin loads.
   void OnPreSetup(rex::RuntimeConfig& config) override {
     // A fresh .app has no mgr.toml or run.sh flags: use the renderer the
@@ -153,6 +156,15 @@ class MgrApp : public rex::ReXApp {
 
   void OnConfigureFonts(ImFontAtlas* atlas) override {
     if (std::getenv("MGR_DEVELOPER_UI")) MgrConfigureMenuFonts(atlas, game_root_);
+  }
+
+  // The SDK titles the window "<app name> [rexglue-...]" right before opening it;
+  // players see the app's own name instead. GetName() stays "mgr" because it also
+  // names the config file, user folder and log.
+  bool SetupPresentation() override {
+    if (!ReXApp::SetupPresentation()) return false;
+    if (window()) window()->SetTitle(kWindowTitle);
+    return true;
   }
 
   // Native guest Options owns settings access; F2 is a developer fallback.

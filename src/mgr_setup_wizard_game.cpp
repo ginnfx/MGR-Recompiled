@@ -22,7 +22,7 @@ void SetupWizard::Pick(bool folder) {
 
 void SetupWizard::ContentGame(ui::Panel& p) {
   p.Heading("Game files");
-  p.Help("Choose the disc image, or the folder with default.xex and media.");
+  p.Help("Choose your disc image or game folder.");
   const bool ok = picked_ && xex_ == XexCheck::kOk;
   if (picked_) p.Checks({{"Game", Shorten(copy_name_, 40), ok ? 1 : 2}});
   if (picked_ && !ok) p.Alert(mgr_install::Describe(xex_));
