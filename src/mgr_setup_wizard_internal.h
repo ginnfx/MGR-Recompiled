@@ -121,6 +121,7 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   // The footer follows the last device used, or the BUTTON PROMPTS option when set.
   mgr_setup_ui::PromptKeys FooterKeys() const;
   void Act(const std::string& id);
+  void KeepInstalling();
   std::string AutoConfirm();
   void Back();
 
