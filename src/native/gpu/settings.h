@@ -92,6 +92,9 @@ u32 RenderTargetGeneration();
 // mgr_upscaler; call once per frame on the render thread, so a frame's
 // targets all agree.
 void RefreshRenderTargetSettings();
+// The swapchain's pixel size, for mgr_resolution_scale = "display"; set by
+// each present, read by the next RefreshRenderTargetSettings.
+void SetOutputSize(u32 width, u32 height);
 // mgr_msaa as of the last refresh.
 i32 ActiveMSAA();
 // True for render targets of these guest dimensions that follow the scale.
