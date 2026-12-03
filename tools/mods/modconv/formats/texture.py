@@ -115,6 +115,19 @@ def parse_dds(data, name):
     return Dds(width, height, fmt, max_level, tuple(levels))
 
 
+def opaque_if_undeclared(data, dds):
+    """dds, with alpha 255 when its DDS bytes declare no alpha channel: D3D reads those as
+    opaque, whatever the fourth byte holds."""
+    if dds.fmt != xenos.A8R8G8B8 or struct.unpack("<5I", data[88:108]) != DDS_BGRA_NO_ALPHA_MASKS:
+        return dds
+    levels = []
+    for level in dds.levels:
+        filled = bytearray(level)
+        filled[3::4] = b"\xff" * (len(filled) // 4)
+        levels.append(bytes(filled))
+    return Dds(dds.width, dds.height, dds.fmt, dds.max_level, tuple(levels))
+
+
 def xbox_header(dds, layout):
     fmt = dds.fmt
     words = (

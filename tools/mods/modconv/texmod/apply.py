@@ -5,12 +5,14 @@ their 360 versions, and the game only has memory for the 360 sizes. A pack entry
 one texture; when the pack only carries the top mip and the size and format match
 the vanilla texture, the vanilla lower mips are kept. A pack texture bigger than the game
 texture is used from the first of its mips that fits (the 360 game has no memory for more).
+A 32-bit or mip-less pack texture is turned into the game texture's format, downscaled and
+given mips as needed.
 """
 import struct
 from dataclasses import dataclass, field
 
 from .. import formats
-from ..formats import dat, texture, xenos
+from ..formats import dat, dxt, texture, xenos
 
 TEXTURE_ALIGN = texture.TEXTURE_ALIGN
 # A pack texture may use no more 360 memory than the game texture it replaces. The game has
@@ -71,10 +73,53 @@ def _fit(new, vanilla, name):
     return new
 
 
+def _needs_encoding(new, vanilla):
+    """True for a 32-bit pack texture over a DXT one, and for a mip-less one that has to
+    shrink or needs mips."""
+    if vanilla.fmt not in dxt.ENCODABLE or new.fmt not in dxt.ENCODABLE:
+        return False
+    if new.fmt == xenos.A8R8G8B8 and vanilla.fmt != xenos.A8R8G8B8:
+        return True
+    return len(new.levels) == 1 and (vanilla.max_level > 0 or _memory(new) > MEMORY_BUDGET * _memory(vanilla))
+
+
+def _encode(new, vanilla, name):
+    """The pack texture in the vanilla format, at the largest size within the memory budget.
+
+    Pack mips are the source where it has them (kept byte for byte when already in that
+    format); the rest are box filtered from the level above.
+    """
+    limit = MEMORY_BUDGET * _memory(vanilla)
+    width, height, skip = new.width, new.height, 0
+    while True:
+        max_level = min(vanilla.max_level, max(width, height).bit_length() - 1)
+        if xenos.texture_layout(width, height, vanilla.fmt, max_level).total_size <= limit:
+            break
+        if width == 1 and height == 1:
+            raise texture.TextureError(f"{name}: no size of the pack texture fits the 360 game")
+        width, height, skip = max(1, width >> 1), max(1, height >> 1), skip + 1
+    levels, image = [], None
+    for number in range(skip + max_level + 1):
+        if number < len(new.levels):
+            image = dxt.decode(new.levels[number], max(1, new.width >> number), max(1, new.height >> number),
+                               new.fmt)
+        else:
+            image = dxt.halve(image)
+        if number < skip:
+            continue
+        keep = number < len(new.levels) and new.fmt == vanilla.fmt
+        levels.append(new.levels[number] if keep else dxt.encode(image, vanilla.fmt))
+    return texture.Dds(width, height, vanilla.fmt, max_level, tuple(levels))
+
+
 def _xbox_replacement(entry_dds, info, original, name):
     """(360 header, tiled data) of the pack texture, keeping vanilla lower mips when they fit."""
     vanilla = texture.parse_xbox_texture(info, original, name)
-    new = _fit(_with_vanilla_mips(texture.parse_dds(entry_dds, name), vanilla), vanilla, name)
+    new = _with_vanilla_mips(texture.parse_dds(entry_dds, name), vanilla)
+    if _needs_encoding(new, vanilla):
+        new = _encode(texture.opaque_if_undeclared(entry_dds, new), vanilla, name)
+    else:
+        new = _fit(new, vanilla, name)
     layout = xenos.texture_layout(new.width, new.height, new.fmt, new.max_level)
     info, blob = texture.xbox_header(new, layout), xenos.tile_texture(list(new.levels), layout)
     if texture.parse_xbox_texture(info, blob, name).levels != new.levels:

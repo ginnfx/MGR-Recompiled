@@ -37,10 +37,9 @@ def test_shadow_pack_maps_and_applies():
     assert all(entry.hash_value in index for entry in entries)
 
     outputs, results = apply(entries, index, game)
-    # Every pack texture is uncompressed 32-bit without mips, 4-8x the memory of the DXT game
-    # texture it replaces: too big for the 360 game.
-    assert outputs == {}
-    assert all(result.status == "skipped" and "too big" in result.reason for result in results)
+    # Every pack texture is uncompressed 32-bit without mips: each is encoded to the game format.
+    assert outputs
+    assert all(result.status == "applied" for result in results)
 
 
 def _fake_apply(monkeypatch, failing):
@@ -297,3 +296,46 @@ def test_extra_low_mips_are_dropped_before_resolution():
         fitted = _fit(pack, vanilla, "t")
         assert (fitted.width, fitted.height, fitted.max_level) == (256, 256, 0)
         assert fitted.levels == (levels[0 if size == 256 else 1],)
+
+
+@pytest.mark.parametrize("pack_size", [64, 256, 1024])
+def test_a_32_bit_pack_texture_becomes_the_game_format_within_budget(pack_size):
+    from modconv.formats import texture, xenos
+    from modconv.texmod.apply import _memory, _xbox_replacement
+    vanilla = texture.Dds(256, 256, xenos.DXT1, 8, tuple(_levels(256, 256, 4)))
+    layout = xenos.texture_layout(256, 256, xenos.DXT1, 8)
+    info = texture.xbox_header(vanilla, layout)
+    original = xenos.tile_texture(list(vanilla.levels), layout)
+    from helpers import make_dds
+    dds = bytearray(make_dds(pack_size, pack_size, b"DXT1", [bytes((0, 0, 255, 255)) * pack_size ** 2]))
+    dds[84:88] = bytes(4)
+    dds[88:108] = __import__("struct").pack("<5I", *texture.DDS_A8R8G8B8_MASKS)
+    new_info, blob = _xbox_replacement(bytes(dds), info, original, "t")
+    out = texture.parse_xbox_texture(new_info, blob, "t")
+    size = min(pack_size, 256)
+    assert (out.fmt, out.width, out.height) == (xenos.DXT1, size, size)
+    assert out.max_level == min(8, size.bit_length() - 1)
+    assert _memory(out) <= _memory(vanilla)
+    assert out.levels[0][:4] == bytes((0x00, 0xF8, 0x00, 0xF8))  # solid red endpoints
+
+
+def test_a_mip_less_dxt_pack_keeps_its_top_blocks_and_gains_mips():
+    from modconv.formats import texture, xenos
+    from modconv.texmod.apply import _encode, _needs_encoding
+    vanilla = texture.Dds(256, 256, xenos.DXT1, 8, tuple(_levels(256, 256, 4)))
+    pack = texture.Dds(128, 128, xenos.DXT1, 0, (_levels(128, 128, 6)[0],))
+    assert _needs_encoding(pack, vanilla)
+    out = _encode(pack, vanilla, "t")
+    assert (out.width, out.max_level) == (128, 7)
+    assert out.levels[0] == pack.levels[0]
+
+
+def test_undeclared_alpha_is_opaque():
+    import struct
+    from helpers import make_dds
+    from modconv.formats import texture, xenos
+    data = bytearray(make_dds(4, 4, bytes(4), [bytes((1, 2, 3, 0)) * 16]))
+    data[88:108] = struct.pack("<5I", *texture.DDS_BGRA_NO_ALPHA_MASKS)
+    out = texture.opaque_if_undeclared(bytes(data), texture.parse_dds(bytes(data), "t"))
+    assert out.levels[0] == bytes((1, 2, 3, 255)) * 16
+    assert out.fmt == xenos.A8R8G8B8
