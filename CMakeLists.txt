@@ -180,12 +180,12 @@ target_sources(mgr PRIVATE src/mgr_game_install.cpp src/mgr_disc_source.cpp src/
     src/mgr_setup_wizard_intro.cpp src/mgr_setup_wizard_game.cpp src/mgr_setup_wizard_dlc.cpp src/mgr_setup_wizard_space.cpp
     src/mgr_setup_wizard_install.cpp src/mgr_setup_wizard_result.cpp
     src/mgr_mods.cpp src/mgr_mods_paths.cpp src/mgr_mods_report.cpp src/mgr_modtools.cpp src/mgr_uninstall.cpp src/mgr_safe_files.cpp
-    src/mgr_image_mac.cpp
+    src/mgr_image_mac.cpp src/mgr_first_run.cpp
     src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm src/mgr_achievements_menu_mac.mm src/mgr_display_mac.mm)
 set_source_files_properties(src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm
     src/mgr_achievements_menu_mac.mm src/mgr_display_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 target_link_libraries(mgr PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers"
-                      "-framework ImageIO")
+                      "-framework ImageIO" "-framework IOKit")
 # Auto-updates (src/mgr_updater.h). Off unless packaging points at an unpacked
 # Sparkle release (scripts/fetch-sparkle.sh).
 set(MGR_SPARKLE_DIR "" CACHE PATH "Folder holding Sparkle.framework; empty builds without updates")
@@ -373,6 +373,10 @@ target_compile_options(mgr_modtools_checks PRIVATE -UNDEBUG)
 add_executable(mgr_uninstall_checks EXCLUDE_FROM_ALL tests/uninstall_test.cpp src/mgr_uninstall.cpp)
 target_include_directories(mgr_uninstall_checks PRIVATE src)
 target_compile_options(mgr_uninstall_checks PRIVATE -UNDEBUG)
+add_executable(mgr_first_run_checks EXCLUDE_FROM_ALL tests/first_run_test.cpp src/mgr_first_run.cpp)
+target_include_directories(mgr_first_run_checks PRIVATE src)
+target_compile_options(mgr_first_run_checks PRIVATE -UNDEBUG)
+target_link_libraries(mgr_first_run_checks PRIVATE "-framework IOKit" "-framework CoreFoundation")
 add_executable(mgr_safe_files_checks EXCLUDE_FROM_ALL tests/safe_files_test.cpp src/mgr_safe_files.cpp)
 target_include_directories(mgr_safe_files_checks PRIVATE src)
 target_compile_options(mgr_safe_files_checks PRIVATE -UNDEBUG)
@@ -393,7 +397,7 @@ set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_rat
     mgr_scaled_texture_address_checks
     mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_bundle_paths_checks mgr_game_install_checks
     mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks
-    mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
+    mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
     mgr_native_math_checks mgr_native_memory_checks)
 if(TARGET mgr_rational_shader_gpu_checks)
   list(APPEND MGR_TEST_TARGETS mgr_rational_shader_gpu_checks)
@@ -404,6 +408,7 @@ add_test(NAME mods COMMAND mgr_mods_checks)
 add_test(NAME modtools COMMAND mgr_modtools_checks)
 add_test(NAME uninstall COMMAND mgr_uninstall_checks)
 add_test(NAME safe_files COMMAND mgr_safe_files_checks)
+add_test(NAME first_run COMMAND mgr_first_run_checks)
 add_test(NAME scale_ratio COMMAND mgr_scale_ratio_checks)
 add_test(NAME msaa_twin COMMAND mgr_msaa_twin_checks)
 add_test(NAME scaled_viewport COMMAND mgr_scaled_viewport_checks)
