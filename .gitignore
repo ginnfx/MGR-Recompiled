@@ -6,19 +6,19 @@ vendor/
 build/
 generated/
 *.log
-# Local documentation
+# Local notes 
 *.[mM][dD]
 build-tools/
 build-modtools/
 
-# downloaded/third-party tool trees (tools/analysis, tools/assets are ours)
+# downloaded/third-party tool trees
 tools/sdk/
 tools/rexglue-src/
 tools/extract-xiso/
 tools/rexglue-sdk.zip
 
 
-# Local experiment harnesses and their measurement notes.
+# Local experiments and their measurement notes.
 experiments/
 __pycache__/
 
@@ -28,5 +28,5 @@ build-release/
 /build-release-tu4
 dist/
 
-# Private research notes and handoffs.
+# research notes on game data
 research/
