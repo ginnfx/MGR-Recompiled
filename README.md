@@ -24,17 +24,14 @@ Saves, settings and logs: `~/Library/Application Support/MGR-Recompiled/`
 
 ## Bugs
 
-[Report a bug here](https://github.com/ginnfx/MGR-Recompiled/issues/new?template=bug.yml), you need a free GitHub account
-The form says where to find everything it asks for
-**Report a Bug…** in the app menu opens the same form and your logs folder
-A damaged DLC package won't install, add a clean copy instead
+[Report a bug here](https://github.com/ginnfx/MGR-Recompiled/issues/new?template=bug.yml),
+
 
 ## Mods
 
 1 folder per mod in `~/Library/Application Support/MGR-Recompiled/mods/`
 Same paths as inside the game archives (`pl/pl1010.dat`, `ui/ui_title_us.dtt`)
 Turn mods on or off in Options > MODS
-Open the folder with **Reveal Mods Folder** in the app menu
 
 Convert PC mods first with **Convert PC Mod…** in the app menu
 The first time it downloads the mod tools 
