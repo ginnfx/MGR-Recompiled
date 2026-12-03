@@ -153,6 +153,12 @@ void EnqueueSceneMSAATwin(const PipelineState &resolved) {
     return;
   PipelineState ms = resolved;
   ms.sampleCount = msaa;
+  // Alpha-tested draws switch to coverage under MSAA (mgr_transparency_aa),
+  // as OnMSAAChanged does for the pipelines built at run time.
+  const AlphaTestVariant alpha = AlphaTestVariantFor(ms.specConstants, ms.alphaBlendEnable,
+                                                     Settings::Get().TransparencyAA(), true);
+  ms.specConstants = alpha.specConstants;
+  ms.enableAlphaToCoverage = alpha.alphaToCoverage;
   EnqueuePipelinePriority(ms);
 }
 
@@ -388,9 +394,13 @@ void CaptureMiss(const PipelineState &state, u32 renderPassId, u64 vsHash,
   e.declHash = declHash;
   e.renderPassId = renderPassId;
   e.state = state;
-  // Mask config-dependent fields so captures are user-config-independent.
+  // Mask config-dependent fields so captures are user-config-independent:
+  // one sample, and the one-sample form of the alpha-test state.
   e.state.sampleCount = 1;
-  e.state.enableAlphaToCoverage = false;
+  const AlphaTestVariant oneSample =
+      AlphaTestVariantFor(e.state.specConstants, e.state.alphaBlendEnable, false, false);
+  e.state.specConstants = oneSample.specConstants;
+  e.state.enableAlphaToCoverage = oneSample.alphaToCoverage;
   {
     std::lock_guard<std::mutex> lock(g_capMutex);
     if (!g_entries.try_emplace(StableKey(e), e).second)
@@ -581,10 +591,10 @@ void CompileAll(const std::vector<PipelineState> &states) {
 
 // Runs synchronously on the guest thread: from RefreshRenderTargetSettings in
 // the D3DDevice_Swap hook (draw_hooks.cpp) and at device creation (device.cpp).
-// PSOPrecache is off in the shipped renderer, so there is no background twin
-// queue: the scene pipelines seen so far are re-built at the new sample count
-// right here (parallel, joined before returning), before the first multisampled
-// frame, instead of one render thread compile per draw.
+// The scene pipelines seen so far are re-built at the new sample count right
+// here (parallel, joined before returning), before the first multisampled
+// frame, instead of one render thread compile per draw. Recorded entries not
+// yet built get their twin from the replay (EnqueueSceneMSAATwin).
 void OnMSAAChanged() {
   const plume::RenderSampleCounts msaa = Video::CvarMSAASampleCount();
   std::vector<PipelineState> twins;
