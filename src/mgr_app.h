@@ -196,7 +196,13 @@ class MgrApp : public rex::ReXApp {
       override {
     if (!mgrn::NativeRendererActive()) return rex::ReXApp::CreateAchievementNotificationDialog();
     auto host = MgrCreateToastHost(window());
-    if (host) MgrAddAchievementsMenuItem();
+    if (!host) return host;
+    MgrAddAchievementsMenuItem();
+    // An update found during play shows as a toast, since Sparkle's window
+    // would steal focus from a fullscreen game.
+    MgrSetUpdateNotice([](const std::string& version) {
+      MgrShowToast({"Update available", "Version " + version + ", install it from the app menu"});
+    });
     return host;
   }
 #endif
