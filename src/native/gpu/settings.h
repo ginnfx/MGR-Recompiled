@@ -49,6 +49,12 @@ public:
   f32 Brightness() const;
   // mgr_sharpening: contrast adaptive sharpening in the present pass, 0..1.
   f32 Sharpness() const;
+  // mgr_global_illumination: strength 0 (off) to 1 and samples per pixel.
+  struct Gi {
+    f32 strength = 0.0f;
+    u32 samples = 0;
+  };
+  Gi GlobalIllumination() const;
   // mgr_upscaler: the scene's input size per axis as a fraction of the
   // output, 1 when off.
   f32 UpscalerInputFraction() const;
