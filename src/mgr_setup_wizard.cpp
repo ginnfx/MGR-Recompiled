@@ -144,6 +144,20 @@ void SetupWizard::OnDraw(ImGuiIO& io) {
   else if (const std::string automatic = AutoConfirm(); !automatic.empty()) Act(automatic);
 }
 
+void SetupWizard::OpenScreenForTest() {
+  const char* name = std::getenv("MGR_SETUP_SCREEN");
+  if (!name) return;
+  const std::string_view screen = name;
+  if (screen == "game") Go(Screen::kGame);
+  else if (screen == "dlc") Go(Screen::kDlc);
+  else if (screen == "space") Go(Screen::kSpace);
+  else if (screen == "done") Go(Screen::kDone);
+  else if (screen == "failed") {
+    result_ = {false, false, "Could not write ~/Library/Application Support/MGR-Recompiled/game.partial."};
+    Go(Screen::kFailed);
+  }
+}
+
 // Dev/test: MGR_SETUP_AUTO_CONFIRM=1 takes the default button of the content,
 // space and done pages, so a hidden run covers pick -> install -> play.
 std::string SetupWizard::AutoConfirm() {

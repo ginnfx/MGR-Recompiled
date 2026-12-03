@@ -87,8 +87,7 @@ std::string SetupWizard::DlcInfo() {
 
 void SetupWizard::ContentDlc(ui::Panel& p) {
   p.Heading("DLC and title update");
-  p.Paragraph("Optional. Add the files or folders; title update 4 unlocks Sam, Wolf and the VR "
-              "missions.");
+  p.Help("Optional. Title update 4 unlocks Jetstream Sam, Blade Wolf and the VR missions.");
   std::lock_guard lock(dlc_mutex_);
   std::vector<ui::CheckRow> rows;
   if (title_update_) rows.push_back({title_update_->info.name, GiB(title_update_->info.size), 1});
