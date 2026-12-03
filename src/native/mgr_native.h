@@ -5,6 +5,7 @@
 // interrupts), and the hooks in src/native/hooks draw through plume.
 #pragma once
 
+#include <functional>
 #include <memory>
 
 namespace rex {
@@ -42,6 +43,14 @@ std::unique_ptr<rex::ui::ImmediateDrawer> MgrNativeCreateOverlayDrawer();
 bool MgrNativeStartOverlayOnly(rex::ui::Window* window, rex::ui::ImGuiDrawer* drawer,
                                rex::ui::WindowedAppContext& context);
 void MgrNativeStopOverlayOnly();
+
+// During play: draws `drawer` over every game present while `is_active()` is
+// true. is_active runs on the presenting thread for every frame, so keep it to
+// an atomic load. UI thread, once setup's overlay has stopped.
+void MgrNativeSetGameOverlay(rex::ui::ImGuiDrawer* drawer, std::function<bool()> is_active);
+// Removes the game overlay. False when a present held the renderer past a short
+// wait (a stopped guest thread at shutdown): the overlay is then only gated off.
+bool MgrNativeClearGameOverlay();
 
 // Highest MSAA sample count the device supports for the scene targets; 1
 // before the device is up.
