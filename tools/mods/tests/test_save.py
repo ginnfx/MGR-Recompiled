@@ -16,6 +16,8 @@ SAMPLE_ZIPS = [os.path.join(SAMPLES, name) for name in ("MGR_NGPlus_BaseFile.zip
 TEST_HEADER = os.path.join(REPO, "private", "user-test", save.PROFILE, save.TITLE,
                            "Headers", "00000001", "SaveData.header")
 PAIR = os.path.join(REPO, "private", "save-pair")
+needs_samples = pytest.mark.skipif(not all(os.path.exists(path) for path in SAMPLE_ZIPS),
+                                   reason="PC save samples not found")
 
 
 def pc_offset(x_offset):
@@ -83,6 +85,7 @@ def test_complete_file_writes_nonempty_slots_and_header(tmp_path):
     assert json.loads((tmp_path / "import" / rp.REPORT_NAME).read_text())["input"]["kind"] == inputs.SAVE
 
 
+@needs_samples
 def test_save_zip_is_detected(tmp_path):
     with zipfile.ZipFile(SAMPLE_ZIPS[0]) as source, zipfile.ZipFile(tmp_path / "save.zip", "w") as target:
         target.writestr("MGR.sav", source.read("MGR.sav"))
@@ -103,6 +106,7 @@ def test_save_zip_is_detected(tmp_path):
         assert sorted(found.files) == ["MGR.sav", "ReadMe.txt", "pl/pl0010.dat"]
 
 
+@needs_samples
 def test_save_zip_needs_no_game_data(tmp_path):
     with zipfile.ZipFile(SAMPLE_ZIPS[0]) as source, zipfile.ZipFile(tmp_path / "MGR_NGPlus_BaseFile.zip", "w") as target:
         target.writestr("MGR.sav", source.read("MGR.sav"))
@@ -129,7 +133,7 @@ def test_pc_only_fields_are_zeroed():
     assert out[16 + 0x4B9C:16 + 0x4BD4] == bytes(0x38)
 
 
-@pytest.mark.skipif(not all(os.path.exists(path) for path in SAMPLE_ZIPS), reason="PC save samples not found")
+@needs_samples
 def test_real_samples_round_trip_every_shared_byte():
     for path in SAMPLE_ZIPS:
         with zipfile.ZipFile(path) as archive:

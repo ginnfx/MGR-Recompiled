@@ -1,0 +1,11 @@
+name: Idea
+description: Something you'd like added or changed
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      placeholder: A setting to turn off motion blur
+    validations:
+      required: true
