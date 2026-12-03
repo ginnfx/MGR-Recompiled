@@ -210,10 +210,9 @@ float CursorY(int absolute_row) {
 int RowCount();
 bool Compact() { return RowCount() > kRetailSlots; }
 float SlotPitch() { return Compact() ? kCompactPitch : kCursorRowStep; }
-float CustomCursorY(int slot) {
-  return (Compact() ? kCompactShift : 0.0f) + slot * SlotPitch() + (slot >= kGroupFirstRow[1] ? kCursorGroupGap : 0) +
-         (slot >= kGroupFirstRow[2] ? kCursorGroupGap : 0);
-}
+// Custom pages stack the three groups without the retail header gap, so every
+// row is one pitch below the last (CONTROLS to CHEATS included).
+float CustomCursorY(int slot) { return (Compact() ? kCompactShift : 0.0f) + slot * SlotPitch(); }
 // Fits the selection band to the row pitch so it does not overlap its neighbours.
 void ScaleCursor(uint8_t* base) {
   const uint32_t node = Node(base, menu.object, U32(base, menu.object + kCursorNode));
