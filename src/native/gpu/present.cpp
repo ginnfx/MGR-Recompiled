@@ -175,10 +175,9 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
   s.command_list->setFramebuffer(back_fb);
 
   // Movies are 16:9 pictures the camera hooks cannot widen.
-  const double present_aspect =
-      Output::StretchToFill()            ? Output::RenderAspect()
-      : mgrn::engine::SofdecPlayer::Playing() ? kDesignCanvasAspect
-                                              : MgrAspect();
+  const double present_aspect = Output::StretchToFill()                 ? Output::RenderAspect()
+                                : mgrn::engine::SofdecPlayer::Playing() ? kDesignCanvasAspect
+                                                                        : MgrAspect();
   u32 fit_w = swap_w, fit_h = swap_h;
   i32 off_x = 0, off_y = 0;
   Output::ComputeFit(swap_w, swap_h, present_aspect, fit_w, fit_h, off_x,

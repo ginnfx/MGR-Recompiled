@@ -8,7 +8,8 @@ namespace mgr_options_confirm {
 Settings Changed(const Settings& before, const Settings& after) {
   Settings changed;
   for (const Setting& old : before) {
-    const auto now = std::find_if(after.begin(), after.end(), [&](const Setting& s) { return s.key == old.key; });
+    const auto now = std::find_if(after.begin(), after.end(),
+                                  [&](const Setting& s) { return s.key == old.key; });
     if (now != after.end() && now->value != old.value) changed.push_back(old);
   }
   return changed;
