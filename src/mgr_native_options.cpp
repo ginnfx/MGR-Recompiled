@@ -502,7 +502,8 @@ void Labels(uint8_t* base) {
       wrapped = "Off: not available at this resolution.";
     if (OnRow("mgr_msaa") && mgrn::MgrNativeUpscalerActive())
       wrapped = "Off while upscaling is on.";
-    if (OnRow("mgr_global_illumination") && rex::cvar::GetFlagByName("mgr_global_illumination") != "off" &&
+    if (OnRow("mgr_global_illumination") &&
+        rex::cvar::GetFlagByName("mgr_global_illumination") != "off" &&
         !mgrn::MgrNativeUpscalerActive() && rex::cvar::GetFlagByName("mgr_msaa") != "0")
       wrapped = "Off: needs upscaling, or no anti-aliasing.";
   }
@@ -673,7 +674,8 @@ bool Enabled() {
 mgr_options_confirm::Settings VideoValues() {
   mgr_options_confirm::Settings values;
   for (const auto& option : mgr_options_rows::VideoRows())
-    values.push_back({option.key, IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key)});
+    values.push_back(
+        {option.key, IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key)});
   return values;
 }
 void Undo(const mgr_options_confirm::Settings& changes) {
@@ -683,7 +685,8 @@ void Undo(const mgr_options_confirm::Settings& changes) {
     } else if (rex::cvar::SetFlagByName(change.key, change.value)) {
       menu.dirty = true;
     }
-    std::fprintf(stderr, "[mgr-native-options] reverted %s=%s\n", change.key.c_str(), change.value.c_str());
+    std::fprintf(stderr, "[mgr-native-options] reverted %s=%s\n", change.key.c_str(),
+                 change.value.c_str());
   }
 }
 void ShowPopup() {
@@ -692,17 +695,23 @@ void ShowPopup() {
   MgrSetConfirmPopup(&view);
 }
 void Save() {
-  if (menu.dirty) { MgrSaveConfig(menu.config); menu.dirty = false; }
+  if (menu.dirty) {
+    MgrSaveConfig(menu.config);
+    menu.dirty = false;
+  }
 }
 void LeavePage(PPCContext& ctx, uint8_t* base) {
-  Save(); CustomPage(ctx, base, Page::Categories, menu.category); Sound(ctx, base, kSoundBack);
+  Save();
+  CustomPage(ctx, base, Page::Categories, menu.category);
+  Sound(ctx, base, kSoundBack);
 }
 // Leaving Video with changes: asks first. Without a host to draw the window
 // (Xenos renderer) the changes are simply kept.
 bool AskToKeep() {
   if (menu.page != Page::Video) return false;
   auto changes = mgr_options_confirm::Changed(menu.video_entry, VideoValues());
-  if (changes.empty() || !menu.confirm.Open(std::move(changes), mgr_options_confirm::Confirm::Clock::now()))
+  if (changes.empty() ||
+      !menu.confirm.Open(std::move(changes), mgr_options_confirm::Confirm::Clock::now()))
     return false;
   const MgrConfirmView view{mgr_options_confirm::kConfirmSeconds, true};
   if (MgrSetConfirmPopup(&view)) return true;
@@ -835,7 +844,8 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
     std::fprintf(stderr, "[mgr-native-options] pending %s=%s\n", option.key, option.choices[next].value);
   } else if (rex::cvar::SetFlagByName(option.key, option.choices[next].value)) {
     menu.dirty = true; Sound(ctx, base, kSoundMove);
-    std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", option.key, option.choices[next].value);
+    std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", option.key,
+                 option.choices[next].value);
   }
 }
 } // namespace

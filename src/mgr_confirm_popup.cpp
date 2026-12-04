@@ -23,12 +23,14 @@ constexpr ImU32 kButton = IM_COL32(24, 52, 66, 255);
 constexpr ImU32 kSelected = IM_COL32(120, 236, 250, 255);
 constexpr ImU32 kSelectedText = IM_COL32(4, 18, 24, 255);
 
-void Button(ImDrawList* dl, ImFont* font, float s, ImVec2 at, float width, const char* label, bool selected) {
+void Button(ImDrawList* dl, ImFont* font, float s, ImVec2 at, float width, const char* label,
+            bool selected) {
   const ImVec2 end(at.x + width, at.y + kButtonHeight * s);
   dl->AddRectFilled(at, end, selected ? kSelected : kButton, 4 * s);
   const float size = kButtonTextSize * s;
   const ImVec2 text = font->CalcTextSizeA(size, FLT_MAX, 0.0f, label);
-  dl->AddText(font, size, ImVec2(at.x + (width - text.x) * 0.5f, at.y + (kButtonHeight * s - text.y) * 0.5f),
+  dl->AddText(font, size,
+              ImVec2(at.x + (width - text.x) * 0.5f, at.y + (kButtonHeight * s - text.y) * 0.5f),
               selected ? kSelectedText : kText, label);
 }
 }  // namespace
@@ -44,7 +46,8 @@ void MgrDrawConfirmPopup(ImDrawList* dl, ImVec2 display, const MgrOverlayFonts& 
 
   dl->AddText(fonts.strong, kTitleSize * s, ImVec2(p0.x + kPad * s, p0.y + kTitleTop * s), kTitle,
               "Keep these video settings?");
-  const std::string countdown = "Reverting to previous settings in " + std::to_string(view.seconds_left) +
+  const std::string countdown = "Reverting to previous settings in " +
+                                std::to_string(view.seconds_left) +
                                 (view.seconds_left == 1 ? " second." : " seconds.");
   dl->AddText(fonts.plain, kTextSize * s, ImVec2(p0.x + kPad * s, p0.y + kTextTop * s), kText,
               countdown.c_str());
