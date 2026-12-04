@@ -27,3 +27,12 @@ uint32_t MgrDisplayRefreshHz() {
   const uint32_t hz = DisplayModeHz();
   return hz ? hz : kFallbackHz;
 }
+
+bool MgrDisplayPixelSize(uint32_t& width, uint32_t& height) {
+  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+  if (!mode) return false;
+  width = uint32_t(CGDisplayModeGetPixelWidth(mode));
+  height = uint32_t(CGDisplayModeGetPixelHeight(mode));
+  CGDisplayModeRelease(mode);
+  return width && height;
+}
