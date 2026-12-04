@@ -19,6 +19,8 @@
 #import <MetalFX/MetalFX.h>
 #include <simd/simd.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -105,6 +107,13 @@ struct ScalerKey {
   bool operator==(const ScalerKey &) const = default;
 };
 
+constexpr size_t kCachedScalers = 2;
+
+struct CachedScaler {
+  ScalerKey key{};
+  id<MTLFXTemporalScaler> scaler = nil;
+};
+
 struct State {
   VkDevice vk_device = VK_NULL_HANDLE;
   PFN_vkExportMetalObjectsEXT export_objects = nullptr;
@@ -113,10 +122,10 @@ struct State {
   id<MTLComputePipelineState> motion_pipeline = nil;
   id<MTLComputePipelineState> alpha_pipeline = nil;
   id<MTLTexture> motion = nil;
-  id<MTLFXTemporalScaler> scaler = nil;
-  ScalerKey scaler_key{};
+  // Most recently used first. The game switches its scene width mid-fight
+  // (1280 and 1152) and building a scaler stalls for about 0.4 s, so both stay.
+  std::array<CachedScaler, kCachedScalers> scalers{};
   float max_scale = 1.0f;
-  bool scaler_failed = false;
 };
 
 State &state() {
@@ -183,16 +192,25 @@ bool EnsureMotionTexture(State &s, u32 width, u32 height) {
   return s.motion != nil;
 }
 
-// Rebuilds the scaler when a size or format changes. A new scaler starts
-// without history, so the caller resets.
-bool EnsureScaler(State &s, const ScalerKey &key, bool &rebuilt) {
-  rebuilt = false;
-  if (s.scaler && s.scaler_key == key)
-    return true;
-  if (s.scaler_failed && s.scaler_key == key)
-    return false;
-  s.scaler = nil;
-  s.scaler_key = key;
+// Moves the scaler for `key` to the front, building it in place of the least
+// recently used one when it is not cached. `switched` is set when the front
+// changed: that scaler has no history for the last frame, so the caller resets.
+bool EnsureScaler(State &s, const ScalerKey &key, bool &switched) {
+  auto &front = s.scalers.front();
+  switched = false;
+  if (front.key == key)
+    return front.scaler != nil;
+  auto found = std::find_if(s.scalers.begin(), s.scalers.end(),
+                            [&](const CachedScaler &c) { return c.key == key; });
+  const bool cached = found != s.scalers.end();
+  if (!cached)
+    found = std::prev(s.scalers.end());
+  std::rotate(s.scalers.begin(), found, std::next(found));
+  switched = true;
+  if (cached)
+    return front.scaler != nil;
+
+  front = CachedScaler{key};
   MTLFXTemporalScalerDescriptor *desc = [MTLFXTemporalScalerDescriptor new];
   desc.colorTextureFormat = key.color;
   desc.depthTextureFormat = key.depth;
@@ -203,9 +221,8 @@ bool EnsureScaler(State &s, const ScalerKey &key, bool &rebuilt) {
   desc.outputWidth = key.out_w;
   desc.outputHeight = key.out_h;
   desc.autoExposureEnabled = NO;
-  s.scaler = [desc newTemporalScalerWithDevice:s.device];
-  s.scaler_failed = s.scaler == nil;
-  if (s.scaler_failed) {
+  front.scaler = [desc newTemporalScalerWithDevice:s.device];
+  if (!front.scaler) {
     MGRN_ERROR("[metalfx] temporal scaler {}x{} -> {}x{} (colour {} depth {} output {}) "
                "was not created",
                key.in_w, key.in_h, key.out_w, key.out_h, u32(key.color), u32(key.depth),
@@ -214,7 +231,6 @@ bool EnsureScaler(State &s, const ScalerKey &key, bool &rebuilt) {
   }
   MGRN_INFO("[metalfx] temporal scaler {}x{} -> {}x{} (colour {} depth {} output {})", key.in_w,
             key.in_h, key.out_w, key.out_h, u32(key.color), u32(key.depth), u32(key.output));
-  rebuilt = true;
   return true;
 }
 
@@ -364,34 +380,35 @@ bool Encode(const Frame &f) {
     const ScalerKey key{color.pixelFormat, depth.pixelFormat, output.pixelFormat,
                         f.input_width,     f.input_height,    output.width,
                         output.height};
-    bool rebuilt = false;
-    if (!EnsureScaler(s, key, rebuilt) || !EnsureMotionTexture(s, f.input_width, f.input_height))
+    bool switched = false;
+    if (!EnsureScaler(s, key, switched) || !EnsureMotionTexture(s, f.input_width, f.input_height))
       return false;
-    if (!HasUsage(color, s.scaler.colorTextureUsage, "colour") ||
-        !HasUsage(depth, s.scaler.depthTextureUsage, "depth") ||
-        !HasUsage(output, s.scaler.outputTextureUsage, "output"))
+    id<MTLFXTemporalScaler> scaler = s.scalers.front().scaler;
+    if (!HasUsage(color, scaler.colorTextureUsage, "colour") ||
+        !HasUsage(depth, scaler.depthTextureUsage, "depth") ||
+        !HasUsage(output, scaler.outputTextureUsage, "output"))
       return false;
 
     id<MTLCommandBuffer> cb = [s.queue commandBuffer];
     cb.label = @"MGR MetalFX";
     EncodeMotion(s, cb, depth, f);
 
-    s.scaler.colorTexture = color;
-    s.scaler.depthTexture = depth;
-    s.scaler.motionTexture = s.motion;
-    s.scaler.outputTexture = output;
-    s.scaler.inputContentWidth = f.input_width;
-    s.scaler.inputContentHeight = f.input_height;
+    scaler.colorTexture = color;
+    scaler.depthTexture = depth;
+    scaler.motionTexture = s.motion;
+    scaler.outputTexture = output;
+    scaler.inputContentWidth = f.input_width;
+    scaler.inputContentHeight = f.input_height;
     // The scaler takes the sample position within the pixel, the opposite of
     // the shift applied to the geometry (of the four sign combinations, this
     // one keeps the most detail on a still scene).
-    s.scaler.jitterOffsetX = -f.jitter_x;
-    s.scaler.jitterOffsetY = -f.jitter_y;
-    s.scaler.motionVectorScaleX = 1.0f;
-    s.scaler.motionVectorScaleY = 1.0f;
-    s.scaler.depthReversed = f.depth_reversed;
-    s.scaler.reset = f.reset || rebuilt;
-    [s.scaler encodeToCommandBuffer:cb];
+    scaler.jitterOffsetX = -f.jitter_x;
+    scaler.jitterOffsetY = -f.jitter_y;
+    scaler.motionVectorScaleX = 1.0f;
+    scaler.motionVectorScaleY = 1.0f;
+    scaler.depthReversed = f.depth_reversed;
+    scaler.reset = f.reset || switched;
+    [scaler encodeToCommandBuffer:cb];
     EncodeAlpha(s, cb, color, output, f);
     [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
       if (done.status == MTLCommandBufferStatusError && ShouldLogError())
