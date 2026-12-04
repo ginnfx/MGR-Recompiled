@@ -42,6 +42,10 @@
 // Chapter menu (mgr_test_unlock.cpp).
 #define Game_IsChapterCleared sub_82C35600  // (stage, category)
 
+// Camera (mgr_aspect.cpp).
+#define Game_PerspectiveFov sub_828C2E58  // (matrix, f1 = fov, f2 = aspect)
+#define Game_FrustumFov sub_82EFC228      // (frustum, f1 = fov, r7 = width, r8 = height)
+
 // Options menu (mgr_game_options.cpp, mgr_native_options.cpp).
 #define Game_OptionsMenuInit sub_82C5CC00
 #define Game_OptionsMenuUpdate sub_82C71448

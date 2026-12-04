@@ -9,6 +9,8 @@
 
 #define Game_LogoSequenceUpdate sub_82BFCB68  // v4 82BC9920
 #define Game_PlayerAddDamage sub_82A61AC0     // v4 82A326A8: same shape, flag at +14712
+#define Game_PerspectiveFov sub_828E0CB8  // v4 828C2E58
+#define Game_FrustumFov sub_83267D80      // v4 82EFC228
 #define Game_BehaviorAddDamage sub_82BBD078   // v4 82B90130: same instructions
 #define Game_PlayerUseFuel sub_82A617F0       // v4 82A323D8: same fuel-cell loop
 #define Game_ItemUse sub_82CD9CC8             // v4 82C99F38: same instructions

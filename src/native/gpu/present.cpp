@@ -13,6 +13,7 @@
 #include "gpu/capture.h"
 #include "gpu/depth_probe.h"
 
+#include "mgr_aspect.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -173,10 +174,11 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
                                back, plume::RenderTextureLayout::COLOR_WRITE));
   s.command_list->setFramebuffer(back_fb);
 
+  // Movies are 16:9 pictures the camera hooks cannot widen.
   const double present_aspect =
-      (mgrn::engine::SofdecPlayer::Playing() && !Output::StretchToFill())
-          ? kDesignCanvasAspect
-          : Output::RenderAspect();
+      Output::StretchToFill()            ? Output::RenderAspect()
+      : mgrn::engine::SofdecPlayer::Playing() ? kDesignCanvasAspect
+                                              : MgrAspect();
   u32 fit_w = swap_w, fit_h = swap_h;
   i32 off_x = 0, off_y = 0;
   Output::ComputeFit(swap_w, swap_h, present_aspect, fit_w, fit_h, off_x,
