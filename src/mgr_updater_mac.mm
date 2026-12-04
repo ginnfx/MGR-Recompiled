@@ -92,5 +92,9 @@ void MgrStartUpdater() {
                                                                updaterDelegate:nil
                                                             userDriverDelegate:g_driver];
   AddMenuItem();
+  // Sparkle's own schedule asks once a day, so a release out since the last
+  // launch could go unseen until tomorrow: ask at every launch as well.
+  if (g_controller.updater.automaticallyChecksForUpdates)
+    [g_controller.updater checkForUpdatesInBackground];
   REXLOG_INFO("Updater: started");
 }

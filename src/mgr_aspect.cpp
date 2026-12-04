@@ -15,8 +15,8 @@
 #include <atomic>
 #include <string>
 
-REXCVAR_DEFINE_STRING(mgr_aspect_ratio, "auto", "MGR/Graphics",
-                      "Picture shape: auto (16:10 on a 16:10 main display), 16:9 or 16:10.");
+REXCVAR_DEFINE_STRING(mgr_aspect_ratio, "16:9", "MGR/Graphics",
+                      "Picture shape: 16:9, 16:10 or auto (16:10 on a 16:10 main display).");
 
 REX_EXTERN(MGR_IMP(Game_PerspectiveFov));
 REX_EXTERN(MGR_IMP(Game_FrustumFov));
