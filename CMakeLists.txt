@@ -49,6 +49,7 @@ set(MGR_SOURCES
     src/mgr_native_options.cpp
     src/mgr_options_dump.cpp
     src/mgr_options_confirm.cpp
+    src/mgr_confirm_popup.cpp
     src/mgr_key_capture.cpp
     src/mgr_options_rows.cpp
     src/mgr_options_text.cpp

@@ -1,42 +1,40 @@
-// Checks for mgr_options_confirm::Confirm (src/mgr_options_confirm.h).
+// Checks for mgr_options_confirm (src/mgr_options_confirm.h).
 #include "mgr_options_confirm.h"
 
 #include <cassert>
 #include <chrono>
 #include <cstdio>
 
+using mgr_options_confirm::Changed;
 using mgr_options_confirm::Confirm;
-using mgr_options_confirm::NeedsConfirm;
+using mgr_options_confirm::Settings;
 using namespace std::chrono_literals;
 
 int main() {
   const auto t0 = Confirm::Clock::time_point{} + 100s;
+  const Settings before{{"mgr_vsync", "true"}, {"mgr_msaa", "4"}};
 
-  // Which rows ask for confirmation.
-  assert(NeedsConfirm("fullscreen") && NeedsConfirm("mgr_frame_rate") && NeedsConfirm("mgr_msaa"));
-  assert(!NeedsConfirm("mgr_bloom") && !NeedsConfirm(""));
+  // Only values that differ are reported, with the old value.
+  assert(Changed(before, before).empty());
+  const Settings changed = Changed(before, {{"mgr_vsync", "false"}, {"mgr_msaa", "4"}});
+  assert((changed == Settings{{"mgr_vsync", "true"}}));
 
-  // Countdown and timeout revert.
+  // Nothing changed: no prompt.
   Confirm c;
-  assert(!c.Pending() && c.SecondsLeft(t0) == 0);
-  c.Begin("mgr_vsync", "true", t0);
-  assert(c.Pending() && c.SecondsLeft(t0) == 15);
+  assert(!c.Open({}, t0) && !c.Pending() && c.SecondsLeft(t0) == 0 && !c.Expired(t0 + 60s));
+
+  // Countdown, with Keep selected at first.
+  assert(c.Open(changed, t0) && c.KeepSelected() && c.SecondsLeft(t0) == 15);
   assert(c.SecondsLeft(t0 + 500ms) == 15 && c.SecondsLeft(t0 + 14100ms) == 1);
-  assert(!c.Expired(t0 + 14s));
-  const auto expired = c.Expired(t0 + 15s);
-  assert(expired && expired->key == "mgr_vsync" && expired->old_value == "true" && !c.Pending());
+  assert(!c.Expired(t0 + 14s) && c.Expired(t0 + 15s));
+  c.Select(false);
+  assert(!c.KeepSelected());
+  assert(c.Revert() == changed && !c.Pending() && c.Revert().empty());
 
-  // Changing the same row again restarts the clock but keeps the first value.
-  c.Begin("mgr_frame_rate", "60", t0);
-  c.Begin("mgr_frame_rate", "120", t0 + 10s);
-  assert(!c.Expired(t0 + 20s) && c.SecondsLeft(t0 + 20s) == 5);
-  const auto reverted = c.Revert();
-  assert(reverted && reverted->old_value == "60" && !c.Pending());
-
-  // Keep ends the countdown with nothing to undo.
-  c.Begin("fullscreen", "false", t0);
+  // A new prompt starts with Keep selected again; Keep leaves nothing to undo.
+  assert(c.Open(changed, t0) && c.KeepSelected());
   c.Keep();
-  assert(!c.Pending() && !c.Expired(t0 + 60s) && !c.Revert());
+  assert(!c.Pending() && c.Revert().empty());
   std::puts("options_confirm: ok");
   return 0;
 }
