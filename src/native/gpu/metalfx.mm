@@ -195,20 +195,17 @@ bool EnsureMotionTexture(State &s, u32 width, u32 height) {
 // Moves the scaler for `key` to the front, building it in place of the least
 // recently used one when it is not cached. `switched` is set when the front
 // changed: that scaler has no history for the last frame, so the caller resets.
-bool EnsureScaler(State &s, const ScalerKey &key, bool &switched) {
-  auto &front = s.scalers.front();
+bool EnsureScaler(State& s, const ScalerKey& key, bool& switched) {
+  auto& front = s.scalers.front();
   switched = false;
-  if (front.key == key)
-    return front.scaler != nil;
+  if (front.key == key) return front.scaler != nil;
   auto found = std::find_if(s.scalers.begin(), s.scalers.end(),
-                            [&](const CachedScaler &c) { return c.key == key; });
+                            [&](const CachedScaler& c) { return c.key == key; });
   const bool cached = found != s.scalers.end();
-  if (!cached)
-    found = std::prev(s.scalers.end());
+  if (!cached) found = std::prev(s.scalers.end());
   std::rotate(s.scalers.begin(), found, std::next(found));
   switched = true;
-  if (cached)
-    return front.scaler != nil;
+  if (cached) return front.scaler != nil;
 
   front = CachedScaler{key};
   MTLFXTemporalScalerDescriptor *desc = [MTLFXTemporalScalerDescriptor new];

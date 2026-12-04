@@ -222,7 +222,7 @@ plume::RenderFramebuffer *OutputFramebufferLocked(VideoState &s, GuestTexture *o
 // 'target', made like the scene. With a temporal pass to follow, 'phase' turns
 // the sample pattern each frame and half the samples are enough; without one,
 // pass nothing. Null leaves the scene unlit.
-GuestTexture *LightSceneLocked(VideoState &s, Upscale &u, std::unique_ptr<GuestTexture> &target,
+GuestTexture* LightSceneLocked(VideoState& s, Upscale& u, std::unique_ptr<GuestTexture>& target,
                                std::optional<u32> phase = std::nullopt) {
   GuestTexture *color = u.scene_surface;
   GuestTexture *depth = u.scene_depth;
@@ -233,12 +233,11 @@ GuestTexture *LightSceneLocked(VideoState &s, Upscale &u, std::unique_ptr<GuestT
   for (GuestTexture *t : {color, depth})
     if (t->descriptorIndex == kInvalidDescriptorIndex && BindTextureSRVLocked(s, t) == kInvalidDescriptorIndex)
       return nullptr;
-  GuestTexture *output =
+  GuestTexture* output =
       EnsureOwnedLocked(s, target, color->width, color->height, color->format, false, "lit-scene");
   plume::RenderPipeline *pipeline = GetOrCreateGiPipeline(s, color->format);
   plume::RenderFramebuffer *fb = output ? OutputFramebufferLocked(s, output) : nullptr;
-  if (!pipeline || !fb)
-    return nullptr;
+  if (!pipeline || !fb) return nullptr;
   Transition(s, color, plume::RenderTextureLayout::SHADER_READ);
   Transition(s, depth, plume::RenderTextureLayout::SHADER_READ);
   Transition(s, output, plume::RenderTextureLayout::COLOR_WRITE);
@@ -252,7 +251,8 @@ GuestTexture *LightSceneLocked(VideoState &s, Upscale &u, std::unique_ptr<GuestT
   struct GiPushConstants {
     u32 color_index, depth_index;
     f32 strength, samples;
-  } push{color->descriptorIndex, depth->descriptorIndex, gi.strength, f32((phase ? gi.samples / 2 : gi.samples) + kPhaseStep * phase.value_or(0))};
+  } push{color->descriptorIndex, depth->descriptorIndex, gi.strength,
+         f32((phase ? gi.samples / 2 : gi.samples) + kPhaseStep * phase.value_or(0))};
   s.command_list->setGraphicsPushConstants(kCopyPushConstantRangeIndex, &push,
                                            kCopyPushConstantByteOffset, sizeof(push));
   s.command_list->drawInstanced(3, 1, 0, 0);
@@ -269,31 +269,27 @@ GuestTexture *LightSceneLocked(VideoState &s, Upscale &u, std::unique_ptr<GuestT
 
 // Splits the frame around the MetalFX pass. False leaves the scene textures
 // to be sampled as they are (the input-size scene, stretched).
-bool UpscaleSceneLocked(VideoState &s, Upscale &u) {
-  GuestTexture *color = u.scene_surface;
-  GuestTexture *depth = u.scene_depth;
+bool UpscaleSceneLocked(VideoState& s, Upscale& u) {
+  GuestTexture* color = u.scene_surface;
+  GuestTexture* depth = u.scene_depth;
   if (!depth || !depth->texture || color->sampleCount != plume::RenderSampleCount::COUNT_1)
     return false;
-  GuestTexture *output = EnsureOwnedLocked(
+  GuestTexture* output = EnsureOwnedLocked(
       s, u.output, ScaleExtent(color->guestWidth, SceneRenderScale()),
       ScaleExtent(color->guestHeight, SceneRenderScale()), color->format, true, "upscaled-scene");
-  if (!output)
-    return false;
+  if (!output) return false;
   if (Settings::Get().GlobalIllumination().strength > 0.0f) {
     constexpr u32 kNoisePhases = 8;
-    if (GuestTexture *lit = LightSceneLocked(s, u, u.lit, u32(u.frame % kNoisePhases)))
-      color = lit;
+    if (GuestTexture* lit = LightSceneLocked(s, u, u.lit, u32(u.frame % kNoisePhases))) color = lit;
   }
   Transition(s, color, plume::RenderTextureLayout::SHADER_READ);
   Transition(s, depth, plume::RenderTextureLayout::SHADER_READ);
   Transition(s, output, plume::RenderTextureLayout::GENERAL);
-  if (!SubmitSplitLocked(s))
-    return false;
+  if (!SubmitSplitLocked(s)) return false;
   const metalfx::Frame frame = BuildFrame(u, color, depth, output);
   const bool encoded = metalfx::Encode(frame);
   BeginCommandList(s);
-  if (!encoded || !s.command_list_open)
-    return false;
+  if (!encoded || !s.command_list_open) return false;
   Transition(s, output, plume::RenderTextureLayout::SHADER_READ);
   LogFrame(u, frame, output);
   return true;
@@ -301,13 +297,12 @@ bool UpscaleSceneLocked(VideoState &s, Upscale &u) {
 
 // Points the composite at an output-size copy of its target for the rest of
 // the frame.
-void RedirectCompositeLocked(VideoState &s, Upscale &u, GuestTexture *target) {
-  GuestTexture *composite =
+void RedirectCompositeLocked(VideoState& s, Upscale& u, GuestTexture* target) {
+  GuestTexture* composite =
       EnsureOwnedLocked(s, u.composite, ScaleExtent(target->guestWidth, SceneRenderScale()),
-                        ScaleExtent(target->guestHeight, SceneRenderScale()), target->format,
-                        false, "upscaled-composite");
-  if (!composite)
-    return;
+                        ScaleExtent(target->guestHeight, SceneRenderScale()), target->format, false,
+                        "upscaled-composite");
+  if (!composite) return;
   composite->followsSceneScale = true;
   composite->guestWidth = target->guestWidth;
   composite->guestHeight = target->guestHeight;
