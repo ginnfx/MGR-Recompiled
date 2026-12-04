@@ -22,6 +22,11 @@ struct MgrToast {
 // (Xenos renderer, or the game has not launched yet).
 bool MgrShowToast(MgrToast toast);
 
+// Shows the "Keep these settings?" window, or hides it (nullopt). Any thread.
+// False when there is no host to draw it.
+struct MgrConfirmView;
+bool MgrSetConfirmPopup(const MgrConfirmView* view);
+
 // Opens or closes the achievements list (also bound to F7). UI thread.
 void MgrToggleAchievementList();
 // Adds "Achievements (F7)" to the application menu (mgr_achievements_menu_mac.mm).

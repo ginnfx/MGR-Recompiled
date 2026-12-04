@@ -6,8 +6,8 @@ and checks that each one changed and came back.
   experiments/lock.sh bash experiments/res1080/run-script.sh opts options_apply.txt 900
   options_apply.py check private/prof/test-opts build/mgr.toml
 
-The script moves each row right and back left, pressing A after each move to
-keep a change that asks for confirmation. FULLSCREEN is skipped so a hidden
+The script moves each row right and back left, so every page ends as it
+started and leaving VIDEO asks nothing. FULLSCREEN is skipped so a hidden
 test window never goes fullscreen. The rows are read from
 src/mgr_options_rows.cpp, as the default renderer shows them.
 """
@@ -69,18 +69,14 @@ class Script:
         self.add(f"press {button} 6", times)
 
 
-def cycle_page(script: Script, keys: list[str], keep: bool) -> None:
+def cycle_page(script: Script, keys: list[str]) -> None:
     for key in keys:
         if key in SKIPPED:
             script.press("DOWN")
             continue
         script.add(f"mark row {key}")
         script.press("RIGHT")
-        if keep:
-            script.press("A")
         script.press("LEFT")
-        if keep:
-            script.press("A")
         script.press("DOWN")
 
 
@@ -92,19 +88,18 @@ def make_script() -> str:
     script.press("DOWN", VIDEO_CATEGORY)
     script.press("A")
     script.add("capture video")
-    cycle_page(script, rows("kVideo"), keep=True)
+    cycle_page(script, rows("kVideo"))
     script.press("B")
     script.press("DOWN")
     script.press("A")
     script.add("capture misc")
-    cycle_page(script, rows("kMisc"), keep=False)
+    cycle_page(script, rows("kMisc"))
     script.press("B")
     script.press("DOWN")
     script.press("A")
     script.press("DOWN", key_row_count())
     script.add("capture pad")
-    # A on a controller row also changes it, so no A here.
-    cycle_page(script, pad_rows(), keep=False)
+    cycle_page(script, pad_rows())
     script.press("B")
     script.add("capture end")
     script.add("mark done")
@@ -137,7 +132,6 @@ def check(run_dir: Path, before_config: Path) -> int:
             failures.append(f"{key}: ended as {after.get(key)!r}, started as {before.get(key)!r}")
     applies = sorted(set(re.findall(r"\[mgr-apply\] ([a-z_]+)", log)))
     print(f"rows: {len(keys)}, apply lines: {', '.join(applies) or 'none'}")
-    print(f"kept changes: {log.count('[mgr-native-options] kept change')}")
     for failure in failures:
         print(f"FAIL {failure}")
     print("ok" if not failures else f"{len(failures)} failures")

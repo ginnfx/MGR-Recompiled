@@ -1,42 +1,46 @@
-// Keep-or-revert for display changes made in Options (fullscreen, frame rate,
-// vsync, upscaling, anti-aliasing): a change applies at once, and goes back to
-// the old value unless it is kept within kConfirmSeconds.
+// Keep-or-revert for the Video page: the values are noted on entering the page,
+// and leaving it with any of them changed asks once. Revert, cancel or the
+// timeout puts every changed value back.
 #pragma once
 
 #include <chrono>
-#include <optional>
 #include <string>
-#include <string_view>
+#include <vector>
 
 namespace mgr_options_confirm {
 
 inline constexpr int kConfirmSeconds = 15;
 
-// True for the cvars whose change can leave the screen unusable.
-bool NeedsConfirm(std::string_view key);
+struct Setting {
+  std::string key, value;
+  bool operator==(const Setting&) const = default;
+};
+using Settings = std::vector<Setting>;
+
+// The entries of `before` whose value differs in `after`, with their old values.
+Settings Changed(const Settings& before, const Settings& after);
 
 class Confirm {
  public:
   using Clock = std::chrono::steady_clock;
-  struct Change {
-    std::string key, old_value;
-  };
 
-  // Starts (or restarts) the countdown for `key`; the first old value of a key
-  // is kept, so changing the same row twice still reverts to the original.
-  void Begin(std::string_view key, std::string_view old_value, Clock::time_point now);
-  bool Pending() const { return change_.has_value(); }
+  // Opens the prompt for `changes` (old values), with Keep selected. Does
+  // nothing when there are none. Returns whether the prompt is open.
+  bool Open(Settings changes, Clock::time_point now);
+  bool Pending() const { return !changes_.empty(); }
   // Whole seconds left, counted up (15 .. 1); 0 when nothing is pending.
   int SecondsLeft(Clock::time_point now) const;
-  // The change to undo once the countdown has run out, else nothing.
-  std::optional<Change> Expired(Clock::time_point now);
-  // Ends the countdown; Revert returns the change to undo.
-  void Keep() { change_.reset(); }
-  std::optional<Change> Revert();
+  bool Expired(Clock::time_point now) const { return Pending() && now >= deadline_; }
+  bool KeepSelected() const { return keep_selected_; }
+  void Select(bool keep) { keep_selected_ = keep; }
+  // Both close the prompt; Revert returns the values to put back.
+  void Keep() { changes_.clear(); }
+  Settings Revert();
 
  private:
-  std::optional<Change> change_;
+  Settings changes_;
   Clock::time_point deadline_{};
+  bool keep_selected_ = true;
 };
 
 }  // namespace mgr_options_confirm
