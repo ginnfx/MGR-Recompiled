@@ -48,7 +48,7 @@ const Option kVideo[] = {
   {"mgr_msaa", "ANTI-ALIASING", "Smooths jagged edges.", kMsaa, Renderer::Native},
   {"mgr_transparency_aa", "TRANSPARENCY AA", "Smooths hair, fences and foliage.", kBool, Renderer::Native},
   {"mgr_shadow_resolution", "SHADOW RESOLUTION", "Sharper shadows.", kShadow, Renderer::Native},
-  {"mgr_global_illumination", "GLOBAL ILLUMINATION", "Light bounces off nearby surfaces.", kGi, Renderer::Native},
+  {"mgr_global_illumination", "GLOBAL ILLUMINATION", "Soft shadows and bounced light.", kGi, Renderer::Native},
   {"mgr_aspect_ratio", "ASPECT RATIO", "16:10 shows more above and below.", kAspect, Renderer::Native},
   {"present_letterbox", "PRESERVE ASPECT RATIO", "Black bars instead of stretching.", kBool},
   {"mgr_vsync", "VSYNC", "Stops tearing.", kBool},
