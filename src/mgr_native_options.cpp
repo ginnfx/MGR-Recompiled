@@ -8,6 +8,7 @@
 #include "mgr_keybind_text.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
+#include "mgr_confirm_popup.h"
 #include "mgr_display.h"
 #include "mgr_display_scale.h"
 #include "mgr_options_choice.h"
@@ -19,6 +20,7 @@
 #include "mgr_options_sprite.h"
 #include "mgr_options_text.h"
 #include "mgr_settings.h"
+#include "mgr_toast.h"
 #include "native/mgr_native.h"
 #include "mgr_pch.h"
 
@@ -162,7 +164,9 @@ struct Menu {
   mgr_options_sprite::SpriteTexture picture;
   std::string shown_key, shown_value;
   std::filesystem::path config;
-  // Display changes waiting to be kept (mgr_options_confirm.h).
+  // Video values on entering the page, and the prompt shown when leaving it
+  // with any of them changed (mgr_options_confirm.h).
+  mgr_options_confirm::Settings video_entry;
   mgr_options_confirm::Confirm confirm;
   // Controls page: the row waiting for a key press (-1 when none), and whether
   // the key replaces the row's keys or is added to them.
@@ -372,7 +376,8 @@ std::optional<mgr_pictures::Photo> LoadPhoto(const Option& option, const std::st
   return photo;
 }
 void UpdatePicture(uint8_t* base) {
-  if (menu.page == Page::Mods) {
+  // Mods have nothing to picture, and the cheats need none.
+  if (menu.page == Page::Mods || menu.page == Page::Cheats) {
     Visible(base, menu.object, kPictureNode, false);
     return;
   }
@@ -502,16 +507,15 @@ void Labels(uint8_t* base) {
       wrapped = "Off: needs anti-aliasing and upscaling off.";
   }
   if (menu.page == Page::Controls) wrapped = ControlsHelp(wrapped);
-  if (menu.confirm.Pending())
-    wrapped = "Keep this change? Undoing in " +
-              std::to_string(menu.confirm.SecondsLeft(mgr_options_confirm::Confirm::Clock::now())) + ".";
   size_t start = 0;
   while (wrapped.size() - start > kHelpWidth) {
     const size_t at = wrapped.rfind(' ', start + kHelpWidth);
     if (at == std::string::npos || at < start) break;
     wrapped[at] = '\n'; start = at + 1;
   }
-  menu.text.Set(base, menu.object, menu.object, U32(base, menu.object + kDescriptionNode), wrapped);
+  const uint32_t description = U32(base, menu.object + kDescriptionNode);
+  Visible(base, menu.object, description, !wrapped.empty());
+  if (!wrapped.empty()) menu.text.Set(base, menu.object, menu.object, description, wrapped);
   PlaceHelp(base, 1 + int(std::count(wrapped.begin(), wrapped.end(), '\n')));
   UpdatePicture(base);
 }
@@ -656,9 +660,6 @@ void FreeSession() {
   menu.lifted_node = 0; menu.cursor_bias = 0;
   menu.picture.Forget(); menu.shown_key.clear(); menu.shown_value.clear();
 }
-void Save() {
-  if (menu.dirty) { MgrSaveConfig(menu.config); menu.dirty = false; }
-}
 // MGR_NATIVE_OPTIONS=0 (diagnostic): leave the retail Options menu untouched.
 bool Enabled() {
   static const bool enabled = [] {
@@ -667,32 +668,75 @@ bool Enabled() {
   }();
   return enabled;
 }
-// Puts back the value a display change replaced (timeout, cancel, or leaving Options).
-void Undo(const std::optional<mgr_options_confirm::Confirm::Change>& change) {
-  if (!change) return;
-  if (rex::cvar::SetFlagByName(change->key, change->old_value)) menu.dirty = true;
-  std::fprintf(stderr, "[mgr-native-options] reverted %s=%s\n", change->key.c_str(), change->old_value.c_str());
+// The Video page's current values; the deferred internal resolution counts as
+// the one that will apply.
+mgr_options_confirm::Settings VideoValues() {
+  mgr_options_confirm::Settings values;
+  for (const auto& option : mgr_options_rows::VideoRows())
+    values.push_back({option.key, IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key)});
+  return values;
 }
-// While a display change waits: confirm keeps it, cancel or the timeout undoes it,
-// and other input is ignored so the countdown stays on screen. True when handled.
-bool HandleConfirm(PPCContext& ctx, uint8_t* base, uint32_t tapped) {
+void Undo(const mgr_options_confirm::Settings& changes) {
+  for (const auto& change : changes) {
+    if (change.key == mgr_options_rows::kInternalResolution.key) {
+      menu.pending_scale = change.value == rex::cvar::GetFlagByName(change.key) ? "" : change.value;
+    } else if (rex::cvar::SetFlagByName(change.key, change.value)) {
+      menu.dirty = true;
+    }
+    std::fprintf(stderr, "[mgr-native-options] reverted %s=%s\n", change.key.c_str(), change.value.c_str());
+  }
+}
+void ShowPopup() {
+  const MgrConfirmView view{menu.confirm.SecondsLeft(mgr_options_confirm::Confirm::Clock::now()),
+                            menu.confirm.KeepSelected()};
+  MgrSetConfirmPopup(&view);
+}
+void Save() {
+  if (menu.dirty) { MgrSaveConfig(menu.config); menu.dirty = false; }
+}
+void LeavePage(PPCContext& ctx, uint8_t* base) {
+  Save(); CustomPage(ctx, base, Page::Categories, menu.category); Sound(ctx, base, kSoundBack);
+}
+// Leaving Video with changes: asks first. Without a host to draw the window
+// (Xenos renderer) the changes are simply kept.
+bool AskToKeep() {
+  if (menu.page != Page::Video) return false;
+  auto changes = mgr_options_confirm::Changed(menu.video_entry, VideoValues());
+  if (changes.empty() || !menu.confirm.Open(std::move(changes), mgr_options_confirm::Confirm::Clock::now()))
+    return false;
+  const MgrConfirmView view{mgr_options_confirm::kConfirmSeconds, true};
+  if (MgrSetConfirmPopup(&view)) return true;
+  menu.confirm.Keep();
+  return false;
+}
+// While the window is up: left/right choose, confirm takes the choice, cancel or
+// the timeout reverts. Either way the page is then left. True when handled.
+bool HandleConfirm(PPCContext& ctx, uint8_t* base, uint32_t tapped, uint32_t repeat) {
   if (!menu.confirm.Pending()) return false;
-  if (tapped & kTapConfirm) {
-    menu.confirm.Keep();
-    Sound(ctx, base, kSoundSelect);
-    std::fprintf(stderr, "[mgr-native-options] kept change\n");
+  if (repeat & (kRepeatLeft | kRepeatRight)) {
+    menu.confirm.Select(repeat & kRepeatLeft);
+    Sound(ctx, base, kSoundMove);
+  }
+  const bool expired = menu.confirm.Expired(mgr_options_confirm::Confirm::Clock::now());
+  if (!expired && !(tapped & (kTapConfirm | kTapCancel))) {
+    ShowPopup();
     return true;
   }
-  const auto undo = (tapped & kTapCancel) ? menu.confirm.Revert()
-                                          : menu.confirm.Expired(mgr_options_confirm::Confirm::Clock::now());
-  if (undo) { Undo(undo); Sound(ctx, base, kSoundBack); }
+  if (!expired && !(tapped & kTapCancel) && menu.confirm.KeepSelected()) {
+    menu.confirm.Keep();
+    std::fprintf(stderr, "[mgr-native-options] kept changes\n");
+  } else {
+    Undo(menu.confirm.Revert());
+  }
+  MgrSetConfirmPopup(nullptr);
+  LeavePage(ctx, base);
   return true;
 }
 // Retail B (82C40728(obj, 0), phase 4 -> 5) then fades out over the Categories page;
 // End() restores the retail text before the destructor runs.
 bool HandleCancel(PPCContext& ctx, uint8_t* base) {
   if (menu.page == Page::Categories) { CommitRetailOptions(ctx, base); return false; }
-  Save(); CustomPage(ctx, base, Page::Categories, menu.category); Sound(ctx, base, kSoundBack);
+  if (!AskToKeep()) LeavePage(ctx, base);
   return true;
 }
 void Navigate(PPCContext& ctx, uint8_t* base, bool down) {
@@ -711,6 +755,7 @@ void EnterCategory(PPCContext& ctx, uint8_t* base) {
   menu.category = menu.row;
   if (menu.row < kFirstCustomCategory) RetailPage(ctx, base, menu.row);
   else CustomPage(ctx, base, kCustomPages[menu.row - kFirstCustomCategory]);
+  if (menu.page == Page::Video) menu.video_entry = VideoValues();
   Sound(ctx, base, kSoundSelect);
 }
 // Controls page: Enter replaces the row's keys with the next press, Right adds
@@ -791,8 +836,6 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   } else if (rex::cvar::SetFlagByName(option.key, option.choices[next].value)) {
     menu.dirty = true; Sound(ctx, base, kSoundMove);
     std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", option.key, option.choices[next].value);
-    if (mgr_options_confirm::NeedsConfirm(option.key))
-      menu.confirm.Begin(option.key, current, mgr_options_confirm::Confirm::Clock::now());
   }
 }
 } // namespace
@@ -812,6 +855,7 @@ void MgrNativeOptionsBegin(PPCContext&, uint8_t* base, uint32_t object) {
   menu.object = object; menu.ready = false; menu.dirty = false; menu.page = Page::Categories; menu.row = menu.category = menu.scroll = 0;
   menu.pending_scale.clear();
   menu.confirm.Keep();  // nothing carries over from an earlier menu
+  MgrSetConfirmPopup(nullptr);
   StopBinding();
 }
 
@@ -836,7 +880,7 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
     std::fprintf(stderr, "[mgr-native-input] tap=%08X repeat=%08X\n", tapped, repeat);
   const bool up = repeat & kRepeatUp, down = repeat & kRepeatDown;
   if (menu.page == Page::Retail) return RetailWrap(ctx, base, up, down);
-  if (HandleConfirm(ctx, base, tapped) || HandleBinding(ctx, base, tapped)) {
+  if (HandleConfirm(ctx, base, tapped, repeat) || HandleBinding(ctx, base, tapped)) {
     Labels(base);
     PlaceCursor(ctx, base);
     return true;
@@ -871,6 +915,7 @@ void MgrNativeOptionsAfterUpdate(PPCContext& ctx, uint8_t* base, uint32_t object
 void MgrNativeOptionsEnd(uint8_t* base, uint32_t object) {
   if (!Enabled() || object != menu.object) return;
   Undo(menu.confirm.Revert());  // a change nobody kept does not outlive the menu
+  MgrSetConfirmPopup(nullptr);
   StopBinding();
   ApplyPendingScale(); Save(); Restore(base);
   FreeSession();
