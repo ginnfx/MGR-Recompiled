@@ -349,6 +349,15 @@ void SkipCredits(Canvas& c, std::string_view value) {
   Toggle(c, 200, 270, skip);
 }
 
+void PictureShape(Canvas& c, std::string_view value) {
+  // The screen outline, and the picture inside it.
+  c.Frame(80, 60, 240, 150, 4, kDim);
+  const float inset = value == "16:9" ? 12.0f : 0.0f;
+  c.Rect(86, 66 + inset, 228, 138 - 2 * inset, Tint(kInk, 0.35f));
+  if (value == "auto") c.Disc(200, 250, 12, kInk);
+  c.Disc(200, 135, 38, kInk);
+}
+
 struct Scene { std::string_view key; void (*draw)(Canvas&, std::string_view); };
 constexpr Scene kScenes[] = {
     {"fullscreen", Fullscreen},
@@ -358,6 +367,7 @@ constexpr Scene kScenes[] = {
     {"mgr_msaa", AntiAliasing},
     {"mgr_transparency_aa", TransparencyAa},
     {"mgr_shadow_resolution", ShadowResolution},
+    {"mgr_aspect_ratio", PictureShape},
     {"present_letterbox", AspectRatio},
     {"mgr_vsync", Vsync},
     {"mgr_frame_rate", FrameRate},
