@@ -34,8 +34,8 @@ REXCVAR_DEFINE_DOUBLE(mgr_brightness, 1.0, "MGR/Graphics",
                       "Image brightness, 0.5 to 1.5. 1 keeps the game's own output; higher "
                       "values lift dark and mid tones");
 REXCVAR_DEFINE_STRING(mgr_global_illumination, "off", "MGR/Graphics",
-                      "Screen-space global illumination of the 3D scene: off, low or high. "
-                      "Needs anti-aliasing and upscaling off")
+                      "Screen-space ambient occlusion and bounced light: off, low or high. "
+                      "Works with upscaling, or with anti-aliasing off")
     .allowed({"off", "low", "high"});
 REXCVAR_DEFINE_STRING(mgr_upscaler, "off", "MGR/Graphics",
                       "Temporal upscaling of the 3D scene to the internal resolution: off, "
