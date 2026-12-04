@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "mgr_achievement_list.h"
+#include "mgr_confirm_popup.h"
 #include "mgr_image_mac.h"
 #if MGR_NATIVE_RENDERER
 #include "native/mgr_native.h"
@@ -125,6 +126,12 @@ class ToastHost final : private ToastDrawers,
 
   void Show(MgrToast toast) { Queue({std::move(toast), std::nullopt}); }
 
+  void SetConfirm(const MgrConfirmView* view) {
+    std::lock_guard lock(mutex_);
+    confirm_ = view ? std::optional<MgrConfirmView>(*view) : std::nullopt;
+    UpdateGateLocked();
+  }
+
   // UI thread.
   void ToggleList() {
     bool open = false;
@@ -146,6 +153,7 @@ class ToastHost final : private ToastDrawers,
   void OnDraw(ImGuiIO& io) override {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     if (IsListOpen()) DrawList(dl, io.DisplaySize);
+    if (const auto confirm = Confirm()) MgrDrawConfirmPopup(dl, io.DisplaySize, fonts, *confirm);
     DrawToast(dl, io.DisplaySize);
   }
 
@@ -167,7 +175,12 @@ class ToastHost final : private ToastDrawers,
   }
 
   void UpdateGateLocked() {
-    gate_->store(list_open_ || !queue_.empty(), std::memory_order_release);
+    gate_->store(list_open_ || confirm_ || !queue_.empty(), std::memory_order_release);
+  }
+
+  std::optional<MgrConfirmView> Confirm() {
+    std::lock_guard lock(mutex_);
+    return confirm_;
   }
 
   bool IsListOpen() {
@@ -263,6 +276,7 @@ class ToastHost final : private ToastDrawers,
   std::mutex mutex_;
   std::deque<Pending> queue_;  // guarded by mutex_
   bool list_open_ = false;     // guarded by mutex_
+  std::optional<MgrConfirmView> confirm_;  // guarded by mutex_
   float scroll_ = 0.0f;        // guarded by mutex_
   float max_scroll_ = 0.0f;    // guarded by mutex_
   // Read by the overlay gate on every present; shared so the gate never
@@ -281,6 +295,18 @@ bool MgrShowToast(MgrToast toast) {
   return true;
 #else
   (void)toast;
+  return false;
+#endif
+}
+
+bool MgrSetConfirmPopup(const MgrConfirmView* view) {
+#if MGR_NATIVE_RENDERER
+  std::lock_guard lock(g_host_mutex);
+  if (!g_host) return false;
+  g_host->SetConfirm(view);
+  return true;
+#else
+  (void)view;
   return false;
 #endif
 }

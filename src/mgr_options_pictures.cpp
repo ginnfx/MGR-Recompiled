@@ -349,13 +349,6 @@ void SkipCredits(Canvas& c, std::string_view value) {
   Toggle(c, 200, 270, skip);
 }
 
-void Cheat(Canvas& c, std::string_view value) {
-  const bool on = IsOn(value);
-  c.Ring(200, 140, 60, 6, on ? kWarm : kDim);
-  c.Disc(200, 140, 18, on ? kWarm : kDim);
-  Toggle(c, 200, 260, on);
-}
-
 struct Scene { std::string_view key; void (*draw)(Canvas&, std::string_view); };
 constexpr Scene kScenes[] = {
     {"fullscreen", Fullscreen},
@@ -379,10 +372,6 @@ constexpr Scene kScenes[] = {
     {"mnk_sensitivity", MouseSensitivity},
     {"mgr_skip_intro_logos", SkipLogos},
     {"mgr_skip_credits", SkipCredits},
-    {"mgr_cheat_infinite_health", Cheat},
-    {"mgr_cheat_one_hit_kill", Cheat},
-    {"mgr_cheat_infinite_blade_mode", Cheat},
-    {"mgr_cheat_infinite_items", Cheat},
 };
 
 }  // namespace
