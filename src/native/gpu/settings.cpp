@@ -7,6 +7,7 @@
  *
  * Adapted for MGR (see settings.h).
  */
+#include "mgr_aspect.h"
 #include <algorithm>
 #include <atomic>
 #include "gpu/settings.h"
@@ -162,6 +163,7 @@ void PublishResolutionStatus(f32 scene) {
 void SetOutputSize(u32 width, u32 height) {
   g_output_width.store(width, std::memory_order_relaxed);
   g_output_height.store(height, std::memory_order_relaxed);
+  MgrAspectRefresh();
 }
 
 f32 SceneRenderScale() { return g_scene_scale; }

@@ -28,6 +28,7 @@ constexpr Choice kMsaa[] = {{"OFF", "0"}, {"2X", "2"}, {"4X", "4"}, {"8X", "8"}}
 constexpr Choice kUpscaler[] = {{"OFF", "off"}, {"METALFX QUALITY", "metalfx_quality"}, {"METALFX BALANCED", "metalfx_balanced"},
                                 {"METALFX PERFORMANCE", "metalfx_performance"}};
 constexpr Choice kShadow[] = {{"ORIGINAL (1024)", "0"}, {"2048", "2048"}, {"4096", "4096"}};
+constexpr Choice kAspect[] = {{"AUTOMATIC", "auto"}, {"16:9", "16:9"}, {"16:10", "16:10"}};
 constexpr Choice kGi[] = {{"OFF", "off"}, {"LOW", "low"}, {"HIGH", "high"}};
 constexpr Choice kSharpening[] = {{"OFF", "0"}, {"LOW", "0.3"}, {"MEDIUM", "0.6"}, {"HIGH", "1"}};
 constexpr Choice kBrightness[] = {{"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}, {"1.0 (DEFAULT)", "1"},
@@ -48,7 +49,8 @@ const Option kVideo[] = {
   {"mgr_transparency_aa", "TRANSPARENCY AA", "Smooths hair, fences and foliage.", kBool, Renderer::Native},
   {"mgr_shadow_resolution", "SHADOW RESOLUTION", "Sharper shadows.", kShadow, Renderer::Native},
   {"mgr_global_illumination", "GLOBAL ILLUMINATION", "Light bounces off nearby surfaces.", kGi, Renderer::Native},
-  {"present_letterbox", "PRESERVE ASPECT RATIO", "Keeps the 16:9 picture.", kBool},
+  {"mgr_aspect_ratio", "ASPECT RATIO", "16:10 shows more above and below.", kAspect, Renderer::Native},
+  {"present_letterbox", "PRESERVE ASPECT RATIO", "Black bars instead of stretching.", kBool},
   {"mgr_vsync", "VSYNC", "Stops tearing.", kBool},
   {"mgr_frame_rate", "FRAME RATE", "60 is the original.", kRate},
   {"vulkan_nonblocking_guest_present", "FRAME PACING", "", kPacing, Renderer::Xenos},
