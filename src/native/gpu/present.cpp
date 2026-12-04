@@ -174,14 +174,15 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
                                back, plume::RenderTextureLayout::COLOR_WRITE));
   s.command_list->setFramebuffer(back_fb);
 
-  // Movies are 16:9 pictures the camera hooks cannot widen.
-  const double present_aspect = Output::StretchToFill()                 ? Output::RenderAspect()
-                                : mgrn::engine::SofdecPlayer::Playing() ? kDesignCanvasAspect
-                                                                        : MgrAspect();
+  // Stretch to fill covers the whole drawable: no fit, so no bars. Otherwise the
+  // picture keeps its shape; movies are 16:9, which the camera hooks cannot widen.
   u32 fit_w = swap_w, fit_h = swap_h;
   i32 off_x = 0, off_y = 0;
-  Output::ComputeFit(swap_w, swap_h, present_aspect, fit_w, fit_h, off_x,
-                          off_y);
+  if (!Output::StretchToFill()) {
+    const double present_aspect =
+        mgrn::engine::SofdecPlayer::Playing() ? kDesignCanvasAspect : MgrAspect();
+    Output::ComputeFit(swap_w, swap_h, present_aspect, fit_w, fit_h, off_x, off_y);
+  }
   if (fit_w != swap_w || fit_h != swap_h) {
     s.command_list->clearColor(0, plume::RenderColor(0.0f, 0.0f, 0.0f, 1.0f));
   }
