@@ -319,6 +319,9 @@ target_compile_options(mgr_display_scale_checks PRIVATE -UNDEBUG)
 add_executable(mgr_frame_pace_checks EXCLUDE_FROM_ALL tests/frame_pace_test.cpp)
 target_include_directories(mgr_frame_pace_checks PRIVATE src)
 target_compile_options(mgr_frame_pace_checks PRIVATE -UNDEBUG)
+add_executable(mgr_window_mode_checks EXCLUDE_FROM_ALL tests/window_mode_test.cpp)
+target_include_directories(mgr_window_mode_checks PRIVATE src)
+target_compile_options(mgr_window_mode_checks PRIVATE -UNDEBUG)
 add_executable(mgr_aa_choice_checks EXCLUDE_FROM_ALL tests/aa_choice_test.cpp)
 target_include_directories(mgr_aa_choice_checks PRIVATE src)
 target_compile_options(mgr_aa_choice_checks PRIVATE -UNDEBUG)
@@ -398,7 +401,7 @@ target_compile_options(mgr_safe_files_checks PRIVATE -UNDEBUG)
 option(MGR_SANITIZE "Sanitize the self-contained test programs" OFF)
 if(MGR_SANITIZE)
     foreach(_target mgr_game_install_checks mgr_dlc_package_checks mgr_picture_codec_checks
-                    mgr_bundle_paths_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_ot_key_checks mgr_mods_checks
+                    mgr_bundle_paths_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_window_mode_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_ot_key_checks mgr_mods_checks
                     mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks)
         target_compile_options(${_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all)
@@ -407,7 +410,7 @@ if(MGR_SANITIZE)
 endif()
 set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_ratio_checks mgr_scaled_viewport_checks
     mgr_scaled_texture_address_checks
-    mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_scaled_extent_checks mgr_bundle_paths_checks mgr_game_install_checks
+    mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_window_mode_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_scaled_extent_checks mgr_bundle_paths_checks mgr_game_install_checks
     mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks
     mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
     mgr_native_math_checks mgr_native_memory_checks)
@@ -434,6 +437,7 @@ add_test(NAME ot_key COMMAND mgr_ot_key_checks)
 add_test(NAME lod_bias COMMAND mgr_lod_bias_checks)
 add_test(NAME options_choice COMMAND mgr_options_choice_checks)
 add_test(NAME aa_choice COMMAND mgr_aa_choice_checks)
+add_test(NAME window_mode COMMAND mgr_window_mode_checks)
 add_test(NAME keybind_text COMMAND mgr_keybind_text_checks)
 add_test(NAME pad_remap COMMAND mgr_pad_remap_checks)
 add_test(NAME frame_pace COMMAND mgr_frame_pace_checks)

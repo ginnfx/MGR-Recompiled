@@ -22,6 +22,7 @@
 #include "mgr_options_text.h"
 #include "mgr_settings.h"
 #include "mgr_toast.h"
+#include "mgr_window_mode.h"
 #include "native/mgr_native.h"
 #include "mgr_pch.h"
 
@@ -354,10 +355,21 @@ std::string OptionValue(const Option& option) {
   if (option.key == mgr_aa_choice::kKey)
     return mgr_aa_choice::ValueOf(rex::cvar::GetFlagByName("mgr_msaa"),
                                   rex::cvar::GetFlagByName("mgr_upscaler"));
+  if (option.key == mgr_window_mode::kKey)
+    return mgr_window_mode::ValueOf(rex::cvar::GetFlagByName("fullscreen"),
+                                    rex::cvar::GetFlagByName("mgr_fullscreen_spaces"));
   return rex::cvar::GetFlagByName(option.key);
 }
 // Sets a row's cvar (both cvars for ANTI-ALIASING). True when anything changed.
 bool SetOptionValue(std::string_view key, std::string_view value) {
+  if (key == mgr_window_mode::kKey) {
+    const auto mode = mgr_window_mode::SettingsFor(value);
+    // The Space choice first, so entering fullscreen already sees it.
+    const bool spaces =
+        !mode.spaces.empty() && rex::cvar::SetFlagByName("mgr_fullscreen_spaces", mode.spaces);
+    const bool fullscreen = rex::cvar::SetFlagByName("fullscreen", mode.fullscreen);
+    return spaces || fullscreen;
+  }
   if (key != mgr_aa_choice::kKey)
     return rex::cvar::SetFlagByName(std::string(key), std::string(value));
   const auto settings = mgr_aa_choice::SettingsFor(value);
