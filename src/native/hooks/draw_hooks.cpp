@@ -746,8 +746,8 @@ MGRN_HOOK_RAW(D3DDevice_Resolve) {
   auto& state = gpu::state();
   auto* src = (flags & gpu::kResolveDepthStencil) ? state.depth_stencil : state.render_target;
   if (src) {
-    plume::RenderRect rect(0, 0, i32(src->width / src->renderScale),
-                                i32(src->height / src->renderScale));
+    plume::RenderRect rect(0, 0, i32(gpu::GuestExtentOf(src->width, src->renderScale)),
+                           i32(gpu::GuestExtentOf(src->height, src->renderScale)));
     if (ctx.r5.u32) {
       const auto* r = mgrn::mem::try_at<const be_u32>(ctx.r5.u32);
       if (!r) return;
