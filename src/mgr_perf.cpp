@@ -11,6 +11,7 @@
 #include <rex/ppc/func.h>
 
 #include "perf_logger.h"
+#include <rex/cvar.h>
 #include "mgr_input_prompts.h"
 #include "mgr_test_script.h"
 #include "mgr_timing.h"
@@ -21,6 +22,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <ctime>
 #include <mach/mach.h>
 
@@ -156,9 +158,16 @@ extern "C" REX_FUNC(__imp__VdSwap) {
   capture.VdSwapDone();
 }
 
-void MgrStartSessionLog(const char* build) {
+REXCVAR_DEFINE_BOOL(
+    mgr_frametime_log, false, "MGR/Debug",
+    "Write per-frame times (frames.csv, summary with 1%/0.1% lows) to the logs folder");
+
+bool MgrFrametimeLogEnabled() { return REXCVAR_GET(mgr_frametime_log); }
+
+void MgrStartSessionLog(const char* build, const std::filesystem::path& directory) {
   mgrr_perf::Config cfg;
   cfg.build = build;
+  cfg.directory_override = directory;
   if (!mgrr_perf::Profiler::Get().Start(cfg)) {
     std::fprintf(stderr, "[mgr-perf] session logging disabled: cannot create directory\n");
     return;

@@ -49,7 +49,9 @@
 #include <string>
 #include <thread>
 
-void MgrStartSessionLog(const char* build);  // mgr_perf.cpp
+// Per-frame timing log (mgr_perf.cpp); an empty directory means the profiler's default.
+void MgrStartSessionLog(const char* build, const std::filesystem::path& directory = {});
+bool MgrFrametimeLogEnabled();
 void MgrPromptDeviceInstall();               // mgr_prompt_device.cpp
 void MgrPromptDeviceUninstall();
 void MgrApplySettings();                     // mgr_settings.cpp
@@ -395,7 +397,12 @@ class MgrApp : public rex::ReXApp {
     MgrModsSetup(runtime()->file_system(), game_root_, ModsRoot());
     MgrPromptDeviceInstall();
     const char* perf_log = std::getenv("MGR_PERF_LOG");
-    if (perf_log && perf_log[0] == '1') MgrStartSessionLog(MGR_BUILD_ID);
+    if (perf_log && perf_log[0] == '1')
+      MgrStartSessionLog(MGR_BUILD_ID);
+    else if (MgrFrametimeLogEnabled())
+      MgrStartSessionLog(MGR_BUILD_ID, (bundle_layout_ ? bundle_layout_->logs
+                                                       : rex::filesystem::GetExecutableFolder()) /
+                                           "frametimes");
     const char* dir = std::getenv("MGR_CAPTURE_DIR");
     if (!dir || !*dir) return;
     capture_thread_ = std::jthread(
