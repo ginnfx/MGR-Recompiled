@@ -27,6 +27,16 @@ int main() {
   assert(SharedWith(binds, 0) == 3 && SharedWith(binds, 3) == 0);
   assert(SharedWith(binds, 1) == -1 && SharedWith(binds, 4) == -1 && SharedWith(binds, 9) == -1);
 
+  // A key already used elsewhere swaps: the other row gets the replaced key.
+  const std::vector<std::string> pads = {"Shift", "Control", "", "C"};
+  assert((Bind(pads, 1, "Shift", false) == std::vector<std::string>{"Control", "Shift", "", "C"}));
+  // Adding moves the key; the other row keeps its remaining keys.
+  const std::vector<std::string> multi = {"Space,Return", "F", ""};
+  assert((Bind(multi, 1, "return", true) == std::vector<std::string>{"Space", "F,return", ""}));
+  // Adding the only key of another row would leave it unbound: refused.
+  assert(Bind(pads, 3, "Shift", true).empty());
+  // Rows that are not key rows (empty) and unrelated rows are untouched.
+  assert((Bind(pads, 0, "X", false) == std::vector<std::string>{"X", "Control", "", "C"}));
   assert(Chord("A", true, true, false) == "Control+Shift+A" && Chord("Space", false, false, false) == "Space");
   std::puts("keybind_text: ok");
   return 0;
