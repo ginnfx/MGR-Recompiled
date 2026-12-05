@@ -6,8 +6,10 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace mgr_options_text {
 namespace {
@@ -21,6 +23,7 @@ constexpr uint32_t kLegendNode = 12;
 constexpr uint32_t kSharedFontBank = mgr::game::kSharedFontBank;
 constexpr uint16_t kSharedBankFlag = 0x4000;
 constexpr uint16_t kMaxAscii = 128;
+constexpr std::string_view kDigits = "0123456789";
 constexpr size_t kMaxText = 180;
 constexpr uint32_t kMaxLines = 3;
 constexpr uint32_t kMcdMinSize = 40, kMcdMaxSize = 0x40000;
@@ -48,11 +51,19 @@ void LoadGlyphs(uint8_t* base, NativeText& t, uint32_t source, uint16_t font) {
       t.glyphs[char(U16(base, symbol + 2))] = uint16_t(U32(base, symbol + 4) | kSharedBankFlag);
   }
   if (font == 8) return;
+  std::unordered_map<char, uint16_t> own;
   for (uint32_t i = 0; i < U32(base, source + 12); ++i) {
     const uint32_t symbol = source + U32(base, source + 8) + i * 8;
     if (U16(base, symbol) == font && U16(base, symbol + 2) < kMaxAscii)
-      t.glyphs[char(U16(base, symbol + 2))] = uint16_t(U32(base, symbol + 4));
+      own[char(U16(base, symbol + 2))] = uint16_t(U32(base, symbol + 4));
   }
+  // The value font only holds the letters retail messages use (no 6 or 9), so
+  // a number would mix two faces. Digits come from one face: the value font
+  // when it has all ten, the shared label font otherwise.
+  const bool all_digits =
+      std::all_of(kDigits.begin(), kDigits.end(), [&](char c) { return own.count(c); });
+  for (const auto& [c, glyph] : own)
+    if (all_digits || c < '0' || c > '9') t.glyphs[c] = glyph;
 }
 
 // One paragraph with one line, rewritten by Fill for every new value.

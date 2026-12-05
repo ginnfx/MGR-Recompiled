@@ -306,6 +306,15 @@ std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view 
   return panel.Scaled(kPictureSize, kPictureSize).ToRgba8(kTextureSize, kTextureSize);
 }
 
+bool HasDiagram(std::string_view key) {
+  return std::any_of(std::begin(kScenes), std::end(kScenes),
+                     [&](const Scene& scene) { return scene.key == key; });
+}
+
+std::vector<uint8_t> BlankPicture() {
+  return std::vector<uint8_t>(size_t(kTextureSize) * kTextureSize * 4, 0);
+}
+
 bool HasPicture(std::string_view key) {
   // Rows whose effect a still picture cannot show.
   constexpr std::string_view kNone[] = {

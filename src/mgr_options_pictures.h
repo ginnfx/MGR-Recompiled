@@ -33,6 +33,12 @@ struct Photo {
 std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view value,
                                          const Photo* photo = nullptr);
 
+// True when `key` has a drawn diagram (rows without one need a photo).
+bool HasDiagram(std::string_view key);
+
+// A fully clear kTextureSize^2 image: the sprite draws nothing, frame included.
+std::vector<uint8_t> BlankPicture();
+
 // False for rows a picture cannot show (fullscreen, frame rate, mouse, skips...):
 // the Options page hides the side picture on them.
 bool HasPicture(std::string_view key);
