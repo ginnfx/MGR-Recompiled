@@ -74,11 +74,13 @@ constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, 
                                {"PLAYSTATION 4/5", "playstation"}, {"PLAYSTATION 3", "ps3"}};
 constexpr Choice kSensitivity[] = {{"0.5", "0.5"}, {"1.0", "1"}, {"2.0", "2"}, {"3.0", "3"}};
 const Option kMisc[] = {
-  {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
-  {"mnk_mouse", "MOUSE CAMERA", "", kBool},
-  {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
-  {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Next launch.", kBool},
-  {"mgr_skip_credits", "SKIP CREDITS", "", kBool},
+    {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
+    {"mnk_mouse", "MOUSE CAMERA", "", kBool},
+    {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
+    {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Next launch.", kBool},
+    {"mgr_skip_credits", "SKIP CREDITS", "", kBool},
+    {"mgr_frametime_log", "FRAMETIME LOG", "Writes frame times to the logs folder. Next launch.",
+     kBool},
 };
 
 // Keyboard and mouse binds, named after the PC release's actions. The values
