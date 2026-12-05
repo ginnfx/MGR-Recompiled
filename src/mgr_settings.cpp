@@ -30,10 +30,11 @@
 #include <vector>
 
 REXCVAR_DEFINE_STRING(mgr_frame_rate, "60", "MGR/Display",
-                      "Frame rate: 30, 60 (original), 120, display (the screen's refresh) or "
-                      "unlocked. Other than 60 the game runs on fractional frame timing. "
-                      "Applies immediately")
-    .allowed({"30", "60", "120", "display", "unlocked"});
+                      "Frame rate: 30, 40, 50, 60 (original), 90, 120, 144, display (the "
+                      "screen's refresh) or unlocked. Above 60 the game runs on fractional "
+                      "frame timing; below 60 it keeps its own timing with a cap. Applies "
+                      "immediately")
+    .allowed({"30", "40", "50", "60", "90", "120", "144", "display", "unlocked"});
 // The SDK's `vsync` cvar is the guest retrace clock, not display sync: the
 // presenter picks IMMEDIATE (tearing) whenever it is allowed. This is the real
 // display option; it maps to the swapchain present mode (FIFO when on).
