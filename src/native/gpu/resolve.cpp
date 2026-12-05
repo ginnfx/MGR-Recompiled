@@ -220,9 +220,10 @@ bool CopySurfaceToTextureLocked(VideoState &s, GuestTexture *src,
     // The hook supplies guest coordinates; source/destination scales can differ.
     const float ds = dst->renderScale;
     const float ss = src->renderScale;
-    const plume::RenderRect region = depth_rect ? *depth_rect
-        : plume::RenderRect(0, 0, i32(GuestExtentOf(src->width, ss)),
-                            i32(GuestExtentOf(src->height, ss)));
+    const plume::RenderRect region =
+        depth_rect ? *depth_rect
+                   : plume::RenderRect(0, 0, i32(GuestExtentOf(src->width, ss)),
+                                       i32(GuestExtentOf(src->height, ss)));
     if (depth_rect) {
       const i32 x = i32(dest_x * ds), y = i32(dest_y * ds);
       i32 w = region.right > region.left ? i32(ScaledExtent(region.right - region.left, ds)) : 0;
@@ -234,8 +235,8 @@ bool CopySurfaceToTextureLocked(VideoState &s, GuestTexture *src,
       }
       if (region.isEmpty() || w <= 0 || h <= 0 || region.left < 0 || region.top < 0 ||
           !GuestSpanFits(region.right, ss, src->width) ||
-          !GuestSpanFits(region.bottom, ss, src->height) ||
-          x < 0 || y < 0 || u64(x) + w > dst->width || u64(y) + h > dst->height)
+          !GuestSpanFits(region.bottom, ss, src->height) || x < 0 || y < 0 ||
+          u64(x) + w > dst->width || u64(y) + h > dst->height)
         return false;
       s.command_list->setViewports(plume::RenderViewport(float(x), float(y), float(w), float(h)));
       s.command_list->setScissors(plume::RenderRect(x, y, x + w, y + h));
@@ -471,8 +472,7 @@ void Video::ResolveRtToTexture(GuestTexture *dst,
 
   // Preserve the existing lazy fast path for a complete, one-to-one resolve.
   // Atlas tiles must materialize immediately, before the source is cleared.
-  if (depth_rect && dest_x == 0 && dest_y == 0 &&
-      depth_rect->left == 0 && depth_rect->top == 0 &&
+  if (depth_rect && dest_x == 0 && dest_y == 0 && depth_rect->left == 0 && depth_rect->top == 0 &&
       depth_rect->right > 0 && depth_rect->bottom > 0 &&
       GuestSpanMatches(depth_rect->right, src->renderScale, src->width) &&
       GuestSpanMatches(depth_rect->bottom, src->renderScale, src->height) &&
