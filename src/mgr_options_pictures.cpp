@@ -332,8 +332,13 @@ bool HasPicture(std::string_view key) {
 std::string PhotoFileName(std::string_view key, std::string_view value) {
   const auto plain = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '-'; };
   if (key.empty() || value.empty() || value.find("..") != std::string_view::npos) return {};
-  if (!std::all_of(key.begin(), key.end(), plain) || !std::all_of(value.begin(), value.end(), plain)) return {};
-  return std::string(key) + "_" + std::string(value) + ".jpg";
+  const auto in_value = [&](char c) { return plain(c) || c == ':'; };
+  if (!std::all_of(key.begin(), key.end(), plain) ||
+      !std::all_of(value.begin(), value.end(), in_value))
+    return {};
+  std::string name = std::string(key) + "_" + std::string(value) + ".jpg";
+  std::replace(name.begin(), name.end(), ':', 'x');  // "16:9" -> "16x9"
+  return name;
 }
 
 }  // namespace mgr_pictures
