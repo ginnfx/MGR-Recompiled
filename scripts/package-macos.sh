@@ -101,6 +101,8 @@ cp -R "$BUILD/vulkan" "$APP/Contents/Resources/vulkan"
 find "$APP/Contents/Resources/vulkan" -name .DS_Store -delete
 cp "$BUILD/mgr_native_shaders.xrnb" "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES" \
    "$APP/Contents/Resources/"
+# The standard About panel shows Credits.rtf.
+textutil -convert rtf -output "$APP/Contents/Resources/Credits.rtf" "$ROOT/assets/Credits.txt"
 # Setup screen fonts and art. The art lives outside git (private/), so a
 # release without it fails here instead of shipping the fallback.
 BACKGROUND="${MGR_SETUP_BACKGROUND:-$ROOT/private/setup_background.jpg}"

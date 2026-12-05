@@ -318,6 +318,7 @@ std::vector<uint8_t> BlankPicture() {
 bool HasPicture(std::string_view key) {
   // Rows whose effect a still picture cannot show.
   constexpr std::string_view kNone[] = {"fullscreen",
+                                        "mgr_window_mode",
                                         "mgr_output_resolution",
                                         "mgr_vsync",
                                         "mgr_frame_rate",
