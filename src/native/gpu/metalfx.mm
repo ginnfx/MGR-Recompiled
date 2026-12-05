@@ -34,6 +34,10 @@ namespace {
 // camera_motion: motion vectors from depth, each pixel's unjittered position
 // this frame reprojected into the previous frame, in input pixels (current to
 // previous, MetalFX's convention).
+// It also writes the reactive mask: where the previous frame's depth at the
+// reprojected position disagrees with the depth this pixel should have had,
+// the pixel moved on its own (characters have no motion vectors) or was just
+// uncovered, so MetalFX takes the current frame there instead of a trail.
 // restore_alpha: MetalFX rebuilds colour only, but MGR's composite reads the
 // scene's alpha (its glare weight), so the output takes the input's alpha.
 constexpr const char *kKernels = R"(
@@ -46,10 +50,15 @@ struct MotionParams {
   float2 jitter_ndc;
   float2 jitter_px;
   uint depth_reversed;
+  uint has_previous;
+  float tolerance;
 };
 
 kernel void camera_motion(depth2d<float, access::read> depth [[texture(0)]],
                           texture2d<float, access::write> motion [[texture(1)]],
+                          texture2d<float, access::sample> prev_depth [[texture(2)]],
+                          texture2d<float, access::write> next_depth [[texture(3)]],
+                          texture2d<float, access::write> reactive [[texture(4)]],
                           constant MotionParams &p [[buffer(0)]],
                           uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= uint(p.size.x) || gid.y >= uint(p.size.y))
@@ -61,13 +70,27 @@ kernel void camera_motion(depth2d<float, access::read> depth [[texture(0)]],
                      p.jitter_ndc;
   const float4 prev = p.reproject * float4(ndc, z, 1.0);
   float2 mv = float2(0.0);
+  float moved = 0.0;
   if (prev.w > 1e-6) {
     const float2 prev_ndc = prev.xy / prev.w;
     const float2 prev_pix = float2((prev_ndc.x + 1.0) * 0.5 * p.size.x,
                                    (1.0 - prev_ndc.y) * 0.5 * p.size.y);
     mv = prev_pix - (pix - p.jitter_px);
+    if (p.has_previous != 0) {
+      constexpr sampler nearest(filter::nearest, address::clamp_to_edge, coord::pixel);
+      // 1 - z grows roughly with 1/distance, so a relative gap in it is a
+      // relative gap in distance.
+      const float expected = 1.0 - prev.z / prev.w;
+      const float seen = 1.0 - prev_depth.sample(nearest, prev_pix).r;
+      // Sky and the far plane sit at about 0: no distance to compare.
+      const float nearest_side = max(expected, seen);
+      const float gap = abs(expected - seen) / max(nearest_side, 1e-6);
+      moved = nearest_side > 1e-4 && gap > p.tolerance ? 1.0 : 0.0;
+    }
   }
   motion.write(float4(mv, 0.0, 0.0), gid);
+  next_depth.write(float4(z, 0.0, 0.0, 0.0), gid);
+  reactive.write(float4(moved, 0.0, 0.0, 0.0), gid);
 }
 
 kernel void restore_alpha(texture2d<float, access::sample> color [[texture(0)]],
@@ -92,9 +115,15 @@ struct MotionParams {
   simd_float2 jitter_ndc;
   simd_float2 jitter_px;
   uint32_t depth_reversed;
+  uint32_t has_previous;
+  float tolerance;
 };
 
 constexpr MTLPixelFormat kMotionFormat = MTLPixelFormatRG16Float;
+constexpr MTLPixelFormat kDepthCopyFormat = MTLPixelFormatR32Float;
+constexpr MTLPixelFormat kReactiveFormat = MTLPixelFormatR8Unorm;
+// Relative distance change above which a pixel counts as moved on its own.
+constexpr float kMovedTolerance = 0.03f;
 constexpr NSUInteger kMotionGroupSize = 16;
 // Fallback when the device does not report its range (pre-macOS 14 API).
 constexpr float kDefaultMaxScale = 2.0f;
@@ -122,6 +151,12 @@ struct State {
   id<MTLComputePipelineState> motion_pipeline = nil;
   id<MTLComputePipelineState> alpha_pipeline = nil;
   id<MTLTexture> motion = nil;
+  // This frame's and the previous frame's depth (swapped each frame), and the
+  // reactive mask built from them.
+  std::array<id<MTLTexture>, 2> depth_copies{};
+  id<MTLTexture> reactive = nil;
+  bool has_previous = false;
+  bool reactive_supported = false;
   // Most recently used first. The game switches its scene width mid-fight
   // (1280 and 1152) and building a scaler stalls for about 0.4 s, so both stay.
   std::array<CachedScaler, kCachedScalers> scalers{};
@@ -178,18 +213,26 @@ bool BuildPipelines(State &s) {
   return s.motion_pipeline && s.alpha_pipeline;
 }
 
-bool EnsureMotionTexture(State &s, u32 width, u32 height) {
-  if (s.motion && s.motion.width == width && s.motion.height == height)
-    return true;
-  MTLTextureDescriptor *desc =
-      [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kMotionFormat
-                                                         width:width
-                                                        height:height
-                                                     mipmapped:NO];
+id<MTLTexture> NewWorkTexture(State &s, MTLPixelFormat format, u32 width, u32 height) {
+  MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+                                                                                  width:width
+                                                                                 height:height
+                                                                              mipmapped:NO];
   desc.storageMode = MTLStorageModePrivate;
   desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
-  s.motion = [s.device newTextureWithDescriptor:desc];
-  return s.motion != nil;
+  return [s.device newTextureWithDescriptor:desc];
+}
+
+// The motion texture, both depth copies and the reactive mask at the input size.
+bool EnsureWorkTextures(State &s, u32 width, u32 height) {
+  if (s.motion && s.motion.width == width && s.motion.height == height)
+    return true;
+  s.motion = NewWorkTexture(s, kMotionFormat, width, height);
+  s.depth_copies = {NewWorkTexture(s, kDepthCopyFormat, width, height),
+                    NewWorkTexture(s, kDepthCopyFormat, width, height)};
+  s.reactive = NewWorkTexture(s, kReactiveFormat, width, height);
+  s.has_previous = false;
+  return s.motion && s.depth_copies[0] && s.depth_copies[1] && s.reactive;
 }
 
 // Moves the scaler for `key` to the front, building it in place of the least
@@ -218,6 +261,12 @@ bool EnsureScaler(State& s, const ScalerKey& key, bool& switched) {
   desc.outputWidth = key.out_w;
   desc.outputHeight = key.out_h;
   desc.autoExposureEnabled = NO;
+  if (s.reactive_supported) {
+    if (@available(macOS 14.4, *)) {
+      desc.reactiveMaskTextureEnabled = YES;
+      desc.reactiveMaskTextureFormat = kReactiveFormat;
+    }
+  }
   front.scaler = [desc newTemporalScalerWithDevice:s.device];
   if (!front.scaler) {
     MGRN_ERROR("[metalfx] temporal scaler {}x{} -> {}x{} (colour {} depth {} output {}) "
@@ -247,7 +296,8 @@ simd_float4x4 ColumnMajor(const f32 (&rows)[16]) {
   return m;
 }
 
-void EncodeMotion(State &s, id<MTLCommandBuffer> cb, id<MTLTexture> depth, const Frame &f) {
+void EncodeMotion(State &s, id<MTLCommandBuffer> cb, id<MTLTexture> depth, const Frame &f,
+                  bool reset) {
   MotionParams params;
   params.reproject = ColumnMajor(f.reproject);
   params.size = simd_make_float2(f.input_width, f.input_height);
@@ -255,10 +305,16 @@ void EncodeMotion(State &s, id<MTLCommandBuffer> cb, id<MTLTexture> depth, const
       simd_make_float2(2.0f * f.jitter_x / f.input_width, -2.0f * f.jitter_y / f.input_height);
   params.jitter_px = simd_make_float2(f.jitter_x, f.jitter_y);
   params.depth_reversed = f.depth_reversed ? 1u : 0u;
+  // Off (mgr_metalfx_reactive) or without history the mask stays 0.
+  params.has_previous = s.has_previous && !reset && f.reactive ? 1u : 0u;
+  params.tolerance = kMovedTolerance;
   id<MTLComputeCommandEncoder> encoder = [cb computeCommandEncoder];
   [encoder setComputePipelineState:s.motion_pipeline];
   [encoder setTexture:depth atIndex:0];
   [encoder setTexture:s.motion atIndex:1];
+  [encoder setTexture:s.depth_copies[1] atIndex:2];
+  [encoder setTexture:s.depth_copies[0] atIndex:3];
+  [encoder setTexture:s.reactive atIndex:4];
   [encoder setBytes:&params length:sizeof(params) atIndex:0];
   [encoder dispatchThreads:MTLSizeMake(f.input_width, f.input_height, 1)
       threadsPerThreadgroup:MTLSizeMake(kMotionGroupSize, kMotionGroupSize, 1)];
@@ -328,6 +384,8 @@ bool Init(plume::RenderDevice *device, plume::RenderCommandQueue *queue) {
       s.max_scale = [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:s.device];
     if (!(s.max_scale > 1.0f))
       s.max_scale = kDefaultMaxScale;
+    if (@available(macOS 14.4, *))
+      s.reactive_supported = true;
     // restore_alpha reads and writes the RGBA8 output in place.
     if (s.device.readWriteTextureSupport < MTLReadWriteTextureTier2) {
       MGRN_INFO("[metalfx] unavailable: {} cannot read and write RGBA8 textures",
@@ -378,7 +436,7 @@ bool Encode(const Frame &f) {
                         f.input_width,     f.input_height,    output.width,
                         output.height};
     bool switched = false;
-    if (!EnsureScaler(s, key, switched) || !EnsureMotionTexture(s, f.input_width, f.input_height))
+    if (!EnsureScaler(s, key, switched) || !EnsureWorkTextures(s, f.input_width, f.input_height))
       return false;
     id<MTLFXTemporalScaler> scaler = s.scalers.front().scaler;
     if (!HasUsage(color, scaler.colorTextureUsage, "colour") ||
@@ -388,7 +446,8 @@ bool Encode(const Frame &f) {
 
     id<MTLCommandBuffer> cb = [s.queue commandBuffer];
     cb.label = @"MGR MetalFX";
-    EncodeMotion(s, cb, depth, f);
+    const bool reset = f.reset || switched;
+    EncodeMotion(s, cb, depth, f, reset);
 
     scaler.colorTexture = color;
     scaler.depthTexture = depth;
@@ -404,8 +463,15 @@ bool Encode(const Frame &f) {
     scaler.motionVectorScaleX = 1.0f;
     scaler.motionVectorScaleY = 1.0f;
     scaler.depthReversed = f.depth_reversed;
-    scaler.reset = f.reset || switched;
+    scaler.reset = reset;
+    if (s.reactive_supported) {
+      if (@available(macOS 14.4, *))
+        scaler.reactiveMaskTexture = s.reactive;
+    }
     [scaler encodeToCommandBuffer:cb];
+    // This frame's depth copy is the next frame's previous one.
+    std::swap(s.depth_copies[0], s.depth_copies[1]);
+    s.has_previous = true;
     EncodeAlpha(s, cb, color, output, f);
     [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
       if (done.status == MTLCommandBufferStatusError && ShouldLogError())
