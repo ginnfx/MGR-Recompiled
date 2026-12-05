@@ -131,10 +131,14 @@ void RetireOwnedLocked(VideoState &s, std::unique_ptr<GuestTexture> &t) {
 
 // Keeps 't' a 'width' x 'height' texture of 'format', rebuilding it (as a
 // render target, plus a shader-writable one when 'storage') when that changes.
+// The output is shared: lit by GI alone it is a plain render target, which
+// MetalFX cannot write, so a storage request rebuilds a plain one.
 GuestTexture *EnsureOwnedLocked(VideoState &s, std::unique_ptr<GuestTexture> &t, u32 width,
                                 u32 height, plume::RenderFormat format, bool storage,
                                 const char *tag) {
-  if (t && t->width == width && t->height == height && t->format == format)
+  const ResourceType type = storage ? ResourceType::Texture : ResourceType::RenderTarget;
+  const bool usable = !storage || (t && t->type == ResourceType::Texture);
+  if (t && t->width == width && t->height == height && t->format == format && usable)
     return t.get();
   RetireOwnedLocked(s, t);
   plume::RenderTextureDesc desc;
@@ -148,8 +152,7 @@ GuestTexture *EnsureOwnedLocked(VideoState &s, std::unique_ptr<GuestTexture> &t,
   desc.flags = plume::RenderTextureFlag::RENDER_TARGET;
   if (storage)
     desc.flags |= plume::RenderTextureFlag::STORAGE;
-  auto texture = std::make_unique<GuestTexture>(storage ? ResourceType::Texture
-                                                        : ResourceType::RenderTarget);
+  auto texture = std::make_unique<GuestTexture>(type);
   texture->textureHolder = CreateHostTexture(s.device.get(), desc, tag);
   texture->texture = texture->textureHolder.get();
   if (!texture->texture)
