@@ -175,6 +175,7 @@ static void PhotoFileNamesFollowTheCvarValue() {
   assert(mgr_pictures::PhotoFileName("mgr_lod", "../x").empty());
   assert(mgr_pictures::PhotoFileName("mgr_lod", "a/b").empty());
   assert(mgr_pictures::PhotoFileName("mgr_lod", "").empty());
+  assert(mgr_pictures::PhotoFileName("mgr_aspect_ratio", "16:9") == "mgr_aspect_ratio_16x9.jpg");
 }
 
 static void RowsWithNothingToShowHaveNoPicture() {
