@@ -102,6 +102,7 @@ constexpr Choice kSensitivity[] = {{"0.25", "0.25"}, {"0.5", "0.5"},   {"0.75", 
                                    {"1.0", "1"},     {"1.25", "1.25"}, {"1.5", "1.5"},
                                    {"1.75", "1.75"}, {"2.0", "2"},     {"2.5", "2.5"},
                                    {"3.0", "3"},     {"4.0", "4"},     {"5.0", "5"}};
+constexpr Choice kRumbleStrength[] = {{"25", "25"}, {"50", "50"}, {"75", "75"}, {"100", "100"}};
 const Option kGame[] = {
     {"retail_controller", "CONTROLLER", "", kController, Renderer::Any, 0},
     {"retail_vibration", "VIBRATION", "", kOnIsOne, Renderer::Any, 5},
@@ -110,6 +111,7 @@ const Option kGame[] = {
     {"retail_sensitivity_vertical", "VERTICAL SENSITIVITY", "", kSteps, Renderer::Any, 3},
     {"retail_sensitivity_horizontal", "HORIZONTAL SENSITIVITY", "", kSteps, Renderer::Any, 4},
     {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
+    {"mgr_rumble_strength", "RUMBLE STRENGTH", "", kRumbleStrength},
     {"mnk_mouse", "MOUSE CAMERA", "", kBool},
     {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
     {"mgr_pause_in_background", "PAUSE IN BACKGROUND", "", kBool},
