@@ -94,7 +94,10 @@ const Option kVideo[] = {
 
 constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, {"XBOX", "xbox"},
                                {"PLAYSTATION 4/5", "playstation"}, {"PLAYSTATION 3", "ps3"}};
-constexpr Choice kSensitivity[] = {{"0.5", "0.5"}, {"1.0", "1"}, {"2.0", "2"}, {"3.0", "3"}};
+constexpr Choice kSensitivity[] = {{"0.25", "0.25"}, {"0.5", "0.5"}, {"0.75", "0.75"},
+                                   {"1.0", "1"},     {"1.25", "1.25"}, {"1.5", "1.5"},
+                                   {"1.75", "1.75"}, {"2.0", "2"},     {"2.5", "2.5"},
+                                   {"3.0", "3"},     {"4.0", "4"},     {"5.0", "5"}};
 const Option kGame[] = {
     {"retail_controller", "CONTROLLER", "", kController, Renderer::Any, 0},
     {"retail_vibration", "VIBRATION", "", kOnIsOne, Renderer::Any, 5},
