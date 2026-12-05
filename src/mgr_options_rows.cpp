@@ -94,7 +94,7 @@ const Option kVideo[] = {
 
 constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, {"XBOX", "xbox"},
                                {"PLAYSTATION 4/5", "playstation"}, {"PLAYSTATION 3", "ps3"}};
-constexpr Choice kSensitivity[] = {{"0.25", "0.25"}, {"0.5", "0.5"}, {"0.75", "0.75"},
+constexpr Choice kSensitivity[] = {{"0.25", "0.25"}, {"0.5", "0.5"},   {"0.75", "0.75"},
                                    {"1.0", "1"},     {"1.25", "1.25"}, {"1.5", "1.5"},
                                    {"1.75", "1.75"}, {"2.0", "2"},     {"2.5", "2.5"},
                                    {"3.0", "3"},     {"4.0", "4"},     {"5.0", "5"}};
@@ -108,6 +108,8 @@ const Option kGame[] = {
     {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
     {"mnk_mouse", "MOUSE CAMERA", "", kBool},
     {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
+    {"mgr_pause_in_background", "PAUSE IN BACKGROUND", "", kBool},
+    {"mgr_mute_in_background", "MUTE IN BACKGROUND", "", kBool},
     {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Next launch.", kBool},
     {"mgr_skip_credits", "SKIP CREDITS", "", kBool},
     {"mgr_frametime_log", "FRAMETIME LOG", "Writes frame times to the logs folder. Next launch.",
