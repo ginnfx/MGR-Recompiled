@@ -39,7 +39,8 @@ public:
   i32 Anisotropy() const;
   // mgr_vsync.
   bool Vsync() const;
-  // present_letterbox: letterbox (Original) or Stretch.
+  // Always letterbox (Original): the picture keeps its shape, with bars where
+  // the window differs (mgr_aspect_ratio picks the shape).
   i32 AspectRatio() const;
   // mgr_shadow_resolution: 0 keeps the game's shadow map size.
   i32 ShadowDimension() const;
