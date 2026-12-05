@@ -18,6 +18,12 @@ ImGui drawer in src/native/gpu/imgui_overlay_drawer.*)
   zstd decoder: BSD, Copyright (c) Meta Platforms, Inc. and affiliates.
   volk: MIT, Copyright (c) Arseny Kapoulkine.
 
+XenosRecomp (shader translation, vendor/reblue/thirdparty/XenosRecomp)
+  MIT. Copyright (c) 2025 hedge-dev and contributors.
+  https://github.com/hedge-dev/XenosRecomp
+  smol-v: MIT, Copyright (c) 2016-2018 Aras Pranckevicius.
+  miniz: public domain (unlicense), Rich Geldreich and contributors.
+
 MoltenVK and the Vulkan Loader
   Apache License 2.0. Copyright (c) The Brenwill Workshop Ltd. and
   The Khronos Group Inc.
