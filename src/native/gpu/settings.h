@@ -15,6 +15,8 @@
 
 #include <rex/types.h>
 
+#include "gpu/scaled_extent.h"
+
 namespace mgrn::gpu {
 
 // How the finished frame fits the window. MGR offers letterboxed (Original)

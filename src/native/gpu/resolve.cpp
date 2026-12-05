@@ -25,6 +25,7 @@
 #include "core/logging.h"
 #include "gpu/backend.h"
 #include "gpu/format.h"
+#include "gpu/scaled_extent.h"
 #include "gpu/upscale.h"
 
 namespace mgrn::gpu {
@@ -220,18 +221,20 @@ bool CopySurfaceToTextureLocked(VideoState &s, GuestTexture *src,
     const float ds = dst->renderScale;
     const float ss = src->renderScale;
     const plume::RenderRect region = depth_rect ? *depth_rect
-        : plume::RenderRect(0, 0, i32(src->width / ss), i32(src->height / ss));
+        : plume::RenderRect(0, 0, i32(GuestExtentOf(src->width, ss)),
+                            i32(GuestExtentOf(src->height, ss)));
     if (depth_rect) {
       const i32 x = i32(dest_x * ds), y = i32(dest_y * ds);
-      i32 w = i32((region.right - region.left) * ds);
-      i32 h = i32((region.bottom - region.top) * ds);
+      i32 w = region.right > region.left ? i32(ScaledExtent(region.right - region.left, ds)) : 0;
+      i32 h = region.bottom > region.top ? i32(ScaledExtent(region.bottom - region.top, ds)) : 0;
       // A colour resolve larger than its destination writes only what fits.
       if (!depth_dst && x >= 0 && y >= 0) {
         w = std::min(w, i32(dst->width) - x);
         h = std::min(h, i32(dst->height) - y);
       }
       if (region.isEmpty() || w <= 0 || h <= 0 || region.left < 0 || region.top < 0 ||
-          region.right * ss > src->width || region.bottom * ss > src->height ||
+          !GuestSpanFits(region.right, ss, src->width) ||
+          !GuestSpanFits(region.bottom, ss, src->height) ||
           x < 0 || y < 0 || u64(x) + w > dst->width || u64(y) + h > dst->height)
         return false;
       s.command_list->setViewports(plume::RenderViewport(float(x), float(y), float(w), float(h)));
@@ -470,10 +473,11 @@ void Video::ResolveRtToTexture(GuestTexture *dst,
   // Atlas tiles must materialize immediately, before the source is cleared.
   if (depth_rect && dest_x == 0 && dest_y == 0 &&
       depth_rect->left == 0 && depth_rect->top == 0 &&
-      depth_rect->right * src->renderScale == src->width &&
-      depth_rect->bottom * src->renderScale == src->height &&
-      depth_rect->right * dst->renderScale == dst->width &&
-      depth_rect->bottom * dst->renderScale == dst->height &&
+      depth_rect->right > 0 && depth_rect->bottom > 0 &&
+      GuestSpanMatches(depth_rect->right, src->renderScale, src->width) &&
+      GuestSpanMatches(depth_rect->bottom, src->renderScale, src->height) &&
+      GuestSpanMatches(depth_rect->right, dst->renderScale, dst->width) &&
+      GuestSpanMatches(depth_rect->bottom, dst->renderScale, dst->height) &&
       src->width == dst->width && src->height == dst->height)
     depth_rect = nullptr;
   if (!depth_rect && CanAliasResolveLocked(src, dst)) {

@@ -243,8 +243,6 @@ bool IsUpscaledShape(u32 width, u32 height) {
   return u64(width) * kGameHeight == u64(height) * kGameWidth;
 }
 
-u32 ScaleExtent(u32 extent, f32 scale) {
-  return std::max(1u, u32(f32(extent) * scale + 0.5f));
-}
+u32 ScaleExtent(u32 extent, f32 scale) { return ScaledExtent(extent, scale); }
 
 } // namespace mgrn::gpu
