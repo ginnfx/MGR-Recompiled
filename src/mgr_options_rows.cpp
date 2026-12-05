@@ -17,8 +17,10 @@ constexpr Choice kScaleChoices[] = {{"1280X720", "1"},   {"1920X1080", "1.5"}, {
 // The Xenos renderer's scales (mgr_display_scale::XenosScale).
 constexpr std::string_view kXenosScales[] = {"1", "1.5", "2", "3"};
 constexpr Choice kBool[] = {{"ON", "true"}, {"OFF", "false"}};
-constexpr Choice kRate[] = {{"30 FPS", "30"}, {"60 FPS", "60"}, {"120 FPS", "120"}, {"MATCH DISPLAY", "display"},
-                            {"UNLOCKED", "unlocked"}};
+constexpr Choice kRate[] = {
+    {"30 FPS", "30"},        {"40 FPS", "40"},   {"50 FPS", "50"},   {"60 FPS", "60"},
+    {"90 FPS", "90"},        {"120 FPS", "120"}, {"144 FPS", "144"}, {"MATCH DISPLAY", "display"},
+    {"UNLOCKED", "unlocked"}};
 constexpr Choice kPacing[] = {{"LOW LATENCY", "true"}, {"COMPATIBILITY", "false"}};
 constexpr Choice kFilter[] = {{"GAME DEFAULT", "game"}, {"OFF", "off"}, {"2X", "2x"}, {"4X", "4x"}, {"8X", "8x"}, {"16X", "16x"}};
 constexpr Choice kPrecision[] = {{"HIGH (ACCURATE)", "high"}, {"FAST (RESTART REQUIRED)", "fast"}};

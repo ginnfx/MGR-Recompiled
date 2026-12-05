@@ -87,8 +87,13 @@ struct Option {
 };
 
 constexpr Choice kOnOff[] = {{"On", "true"}, {"Off", "false"}};
-constexpr Choice kFrameRate[] = {{"60 FPS (original)", "60"},
+constexpr Choice kFrameRate[] = {{"30 FPS", "30"},
+                                 {"40 FPS (even on a 120 Hz display)", "40"},
+                                 {"50 FPS", "50"},
+                                 {"60 FPS (original)", "60"},
+                                 {"90 FPS (experimental)", "90"},
                                  {"120 FPS (experimental)", "120"},
+                                 {"144 FPS (experimental)", "144"},
                                  {"Unlocked (240 Hz ceiling)", "unlocked"}};
 constexpr Choice kResolution[] = {
     {"1280x720 (original)", "1"}, {"1920x1080", "1.5"}, {"2560x1440", "2"},

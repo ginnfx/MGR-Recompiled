@@ -21,13 +21,26 @@ inline constexpr uint32_t kOriginalHz = 60;
 // Highest guest refresh the runtime accepts (video_mode_refresh_rate range).
 inline constexpr uint32_t kMaxRefreshHz = 240;
 
-// "30", "60", "120", "display" (the screen's refresh, display_hz) or "unlocked".
+inline constexpr uint32_t kMinCapHz = 30;
+
+// A whole number of frames per second in [kMinCapHz, kMaxRefreshHz], else 0.
+inline uint32_t ParseHz(std::string_view value) {
+  if (value.empty() || value.size() > 3) return 0;
+  uint32_t hz = 0;
+  for (const char c : value) {
+    if (c < '0' || c > '9') return 0;
+    hz = hz * 10 + uint32_t(c - '0');
+  }
+  return hz >= kMinCapHz && hz <= kMaxRefreshHz ? hz : 0;
+}
+
+// A number of frames per second (30-240), "display" (the screen's refresh,
+// display_hz) or "unlocked". Below 60 the game keeps its own 60 Hz timing and
+// the host caps frames; above 60 the guest runs at that rate.
 inline Rate RateFor(std::string_view value, uint32_t display_hz) {
   if (value == "unlocked") return {kMaxRefreshHz, 0, false};
-  uint32_t hz = kOriginalHz;
-  if (value == "30") return {kOriginalHz, 30, false};
-  if (value == "120") hz = 120;
-  if (value == "display") hz = display_hz;
+  uint32_t hz = value == "display" ? display_hz : ParseHz(value);
+  if (hz != 0 && hz < kOriginalHz && value != "display") return {kOriginalHz, hz, false};
   if (hz <= kOriginalHz) return {};
   if (hz > kMaxRefreshHz) hz = kMaxRefreshHz;
   return {hz, hz, false};
