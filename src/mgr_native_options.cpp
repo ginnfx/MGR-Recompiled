@@ -307,7 +307,9 @@ void RefreshMods() {
 }
 std::span<const Option> Options() {
   switch (menu.page) {
-    case Page::Video: return mgr_options_rows::VideoRows();
+    case Page::Video:
+      return rex::cvar::GetFlagByName("mgr_msaa") == "0" ? mgr_options_rows::VideoRowsWithoutMsaa()
+                                                         : mgr_options_rows::VideoRows();
     case Page::Game: return mgr_options_rows::GameRows();
     case Page::Controls: return mgr_options_rows::ControlRows();
     case Page::Cheats: return mgr_options_rows::CheatRows();
@@ -544,8 +546,6 @@ void Labels(uint8_t* base) {
     wrapped = "Restart to apply.";
   if (OnRow("mgr_frame_rate") && rex::cvar::GetFlagByName("mgr_frame_rate") == "display")
     wrapped = "This screen: " + std::to_string(MgrDisplayRefreshHz()) + " Hz.";
-  if (OnRow("mgr_transparency_aa") && rex::cvar::GetFlagByName("mgr_msaa") == "0")
-    wrapped = "Needs MSAA.";
   // The renderer drops MetalFX when it can't upscale to this resolution, and
   // MSAA while it upscales; say so instead of showing a choice that is not used.
   if (mgrn::NativeRendererActive()) {
