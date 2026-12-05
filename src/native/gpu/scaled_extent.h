@@ -32,4 +32,4 @@ inline bool GuestSpanMatches(u32 guest, f32 scale, u32 host) {
   return ScaledExtent(guest, scale) == host;
 }
 
-} // namespace mgrn::gpu
+}  // namespace mgrn::gpu
