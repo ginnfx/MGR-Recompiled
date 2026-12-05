@@ -54,10 +54,54 @@ void TestModTools() {
   fs::remove_all(root);
 }
 
+void Write(const std::filesystem::path& file, const std::string& bytes) {
+  std::filesystem::create_directories(file.parent_path());
+  std::ofstream(file, std::ios::binary) << bytes;
+}
+
+void TestDroppedItems() {
+  namespace fs = std::filesystem;
+  using mgr_modtools::ClassifyDrop;
+  using mgr_modtools::DropKind;
+  const fs::path root = fs::temp_directory_path() / "mgr_drop_test";
+  fs::remove_all(root);
+  const std::string console_dat("DAT\0\0\0\0\x02", 8);  // big-endian file count
+  const std::string pc_dat("DAT\0\x02\0\0\0", 8);
+  Write(root / "ready" / "pl" / "pl1010.dat", console_dat);
+  Write(root / "ready" / "readme.txt", "x");
+  Write(root / "pc" / "GameData" / "pl" / "pl1010.dat", pc_dat);
+  Write(root / "code" / "scripts" / "fix.asi", "x");
+  Write(root / "notes" / "readme.txt", "x");
+  Write(root / "pack.zip", "x");
+  Write(root / "hd.TPF", "x");
+  Write(root / "pl1010.dtt", pc_dat);
+  Write(root / "MGR.sav", "x");
+  assert(ClassifyDrop(root / "ready") == DropKind::kModFolder);
+  assert(ClassifyDrop(root / "ready" / "") == DropKind::kModFolder);
+  assert(ClassifyDrop(root / "pc") == DropKind::kConvert);
+  assert(ClassifyDrop(root / "code") == DropKind::kUnsupported);
+  assert(ClassifyDrop(root / "notes") == DropKind::kUnsupported);
+  assert(ClassifyDrop(root / "pack.zip") == DropKind::kConvert);
+  assert(ClassifyDrop(root / "hd.TPF") == DropKind::kConvert);
+  assert(ClassifyDrop(root / "pl1010.dtt") == DropKind::kConvert);
+  assert(ClassifyDrop(root / "MGR.sav") == DropKind::kPcSave);
+  assert(ClassifyDrop(root / "missing") == DropKind::kUnsupported);
+
+  std::string error;
+  const fs::path mods = root / "mods";
+  assert(mgr_modtools::InstallModFolder(root / "ready", mods / "ready", &error));
+  assert(fs::is_regular_file(mods / "ready" / "pl" / "pl1010.dat"));
+  assert(!fs::exists(mods / ".ready.new"));
+  // An existing folder is never overwritten.
+  assert(!mgr_modtools::InstallModFolder(root / "ready", mods / "ready", &error) && !error.empty());
+  fs::remove_all(root);
+}
+
 }  // namespace
 
 int main() {
   TestModTools();
+  TestDroppedItems();
   std::cout << "modtools: all checks passed\n";
   return 0;
 }

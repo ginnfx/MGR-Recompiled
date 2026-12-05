@@ -9,6 +9,7 @@
 #include "mgr_game_addresses.h"
 #include "mgr_title_update.h"
 #include "mgr_mods.h"
+#include "mgr_modtools_mac.h"
 
 #include <crt_externs.h>
 #include <unistd.h>
@@ -21,6 +22,7 @@
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/immediate_drawer.h>
 #include <rex/ui/presenter.h>
+#include <rex/ui/window_listener.h>
 
 #include "mgr_bundle_paths.h"
 #include "mgr_dlc.h"
@@ -228,6 +230,13 @@ class MgrApp : public rex::ReXApp {
 #endif
 
  private:
+  // Files and folders dragged onto the game window are installed as mods.
+  struct ModDropListener : rex::ui::WindowListener {
+    void OnFileDrop(rex::ui::FileDropEvent& event) override {
+      MgrInstallDroppedMod(event.filename());
+    }
+  };
+
   // Packages setup collected (the app's data folder), or MGR_DLC_DIR for dev runs.
   std::filesystem::path DlcPendingDir() const {
     if (const char* dir = std::getenv("MGR_DLC_DIR"); dir && *dir) return dir;
@@ -333,7 +342,11 @@ class MgrApp : public rex::ReXApp {
     MgrTestScriptAttachWindow();  // the window has just opened
     MgrKeyCaptureAttach(window());  // Options > Controls
     MgrStartUpdater();
-    if (bundle_layout_) MgrAddContentMenuItem();
+    if (bundle_layout_) {
+      MgrAddContentMenuItem();
+      static ModDropListener drop_listener;  // outlives the window
+      window()->AddListener(&drop_listener);
+    }
     // Cvar callbacks may originate off the UI thread. The weak token prevents
     // queued resize work from accessing this app after shutdown.
     const std::weak_ptr<uint8_t> alive = settings_callbacks_alive_;

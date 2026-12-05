@@ -46,6 +46,21 @@ struct Paths {
 // Lower-case hex SHA-256 of a file, or nullopt when it cannot be read.
 [[nodiscard]] std::optional<std::string> Sha256Hex(const std::filesystem::path& file);
 
+// What a file or folder dropped on the game window is.
+enum class DropKind {
+  kModFolder,    // already in the loader's format: copied into the mods folder
+  kConvert,      // a PC mod: goes through the converter
+  kPcSave,       // MGR.sav, converted elsewhere
+  kUnsupported,  // nothing the game could load
+};
+[[nodiscard]] DropKind ClassifyDrop(const std::filesystem::path& input);
+
+// Copies a ready mod folder to dest, which must not exist. The copy is built
+// beside dest under a hidden name first, so the loader never sees half a mod.
+// Links are skipped. On failure returns false with the reason in error.
+[[nodiscard]] bool InstallModFolder(const std::filesystem::path& input,
+                                    const std::filesystem::path& dest, std::string* error);
+
 // What the app shows when a conversion ends: counts, then up to max_problems problems.
 [[nodiscard]] std::string ReportSummary(const mgr_mods::ModconvReport& report, size_t max_problems);
 
