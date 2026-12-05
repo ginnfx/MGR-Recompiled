@@ -331,6 +331,10 @@ target_compile_options(mgr_options_choice_checks PRIVATE -UNDEBUG)
 add_executable(mgr_lod_bias_checks EXCLUDE_FROM_ALL tests/lod_bias_test.cpp)
 target_include_directories(mgr_lod_bias_checks PRIVATE src)
 target_compile_options(mgr_lod_bias_checks PRIVATE -UNDEBUG)
+add_executable(mgr_scaled_extent_checks EXCLUDE_FROM_ALL tests/scaled_extent_test.cpp)
+target_include_directories(mgr_scaled_extent_checks PRIVATE src
+    "${CMAKE_SOURCE_DIR}/vendor/rexglue-sdk/include")
+target_compile_options(mgr_scaled_extent_checks PRIVATE -UNDEBUG)
 add_executable(mgr_upscale_math_checks EXCLUDE_FROM_ALL tests/upscale_math_test.cpp)
 target_include_directories(mgr_upscale_math_checks PRIVATE src
     "${CMAKE_SOURCE_DIR}/vendor/rexglue-sdk/include")
@@ -400,7 +404,7 @@ if(MGR_SANITIZE)
 endif()
 set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_ratio_checks mgr_scaled_viewport_checks
     mgr_scaled_texture_address_checks
-    mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_bundle_paths_checks mgr_game_install_checks
+    mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_scaled_extent_checks mgr_bundle_paths_checks mgr_game_install_checks
     mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks
     mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
     mgr_native_math_checks mgr_native_memory_checks)
@@ -417,6 +421,7 @@ add_test(NAME first_run COMMAND mgr_first_run_checks)
 add_test(NAME scale_ratio COMMAND mgr_scale_ratio_checks)
 add_test(NAME msaa_twin COMMAND mgr_msaa_twin_checks)
 add_test(NAME scaled_viewport COMMAND mgr_scaled_viewport_checks)
+add_test(NAME scaled_extent COMMAND mgr_scaled_extent_checks)
 add_test(NAME scaled_texture_address COMMAND mgr_scaled_texture_address_checks)
 if(TARGET mgr_rational_shader_gpu_checks)
   add_test(NAME rational_shader_gpu COMMAND mgr_rational_shader_gpu_checks)
