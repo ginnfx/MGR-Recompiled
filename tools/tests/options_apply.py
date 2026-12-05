@@ -25,7 +25,8 @@ BOOT = [(3900, "press START 6"), (4200, "press A 6"), (4700, "press A 6")]
 FIRST_INPUT = 5100
 STEP = 30  # frames between inputs
 OPTIONS_ROW = 3  # Continue, Story, VR, Options
-VIDEO_CATEGORY = 3  # SYSTEM, DISPLAY, AUDIO, VIDEO, MISC, CONTROLS
+VIDEO_CATEGORY = 1  # GAME, VIDEO, AUDIO, CONTROLS
+CONTROLS_FROM_GAME = 3
 SKIPPED = {"fullscreen"}
 ROW = re.compile(r'^\s*\{"([a-z0-9_]+)",\s*"[^"]*"')
 
@@ -93,12 +94,12 @@ def make_script() -> str:
     script.add("capture video")
     cycle_page(script, rows("kVideo"))
     script.press("B")
-    script.press("DOWN")
+    script.press("UP")
     script.press("A")
-    script.add("capture misc")
-    cycle_page(script, rows("kMisc"))
+    script.add("capture game")
+    cycle_page(script, rows("kGame"))
     script.press("B")
-    script.press("DOWN")
+    script.press("DOWN", CONTROLS_FROM_GAME)
     script.press("A")
     script.press("DOWN", key_row_count())
     script.add("capture pad")
@@ -126,7 +127,7 @@ def check(run_dir: Path, before_config: Path) -> int:
     failures = []
     if "mark done" not in log:
         failures.append("the run ended before the script finished")
-    keys = [k for k in rows("kVideo") + rows("kMisc") + pad_rows() if k not in SKIPPED]
+    keys = [k for k in rows("kVideo") + rows("kGame") + pad_rows() if k not in SKIPPED]
     for key in keys:
         changes = len(re.findall(rf"\[mgr-native-options\] (?:set|pending) {key}=", log))
         if changes < 2:

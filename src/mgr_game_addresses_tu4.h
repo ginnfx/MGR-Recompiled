@@ -40,6 +40,7 @@
 #define Game_PlayMenuSound sub_828A3B38  // v4 82886A90
 #define Game_OptionsDescriptionUpdate sub_82C7E090  // v4 82C46620
 #define Game_OptionsRowHelpText sub_82C84A10  // v4 82C4C6A0: same 139 instructions
+#define Game_OptionsControllerDiagram sub_82C84C70  // v4 82C4C900
 #define Game_SaveDataRequest sub_82C6FE10  // v4 82C39DD8: called from the mapped callers; mnemonics 0.89 alike
 
 // File lookups (mods). Same logic as v4, rearranged: loose-file registry first (sub_828D2A88), then

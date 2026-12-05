@@ -12,12 +12,17 @@ struct Choice {
 };
 // Renderer an option applies to; rows for the other renderer are hidden.
 enum class Renderer { Any, Native, Xenos };
+// Not a retail row (see Option::retail_byte).
+inline constexpr int kNoRetailByte = -1;
 struct Option {
   const char* key;
   const char* label;
   const char* help;
   std::span<const Choice> choices;
   Renderer renderer = Renderer::Any;
+  // Index into the retail option bytes (cOptionMenu +925) the row edits instead
+  // of a cvar; the choice values are the byte values.
+  int retail_byte = kNoRetailByte;
 };
 
 extern const Option kInternalResolution;
@@ -26,7 +31,7 @@ extern const std::span<const Choice> kScale;
 
 // The rows that apply to this run's renderer (fixed at launch), computed once.
 std::span<const Option> VideoRows();
-std::span<const Option> MiscRows();
+std::span<const Option> GameRows();
 std::span<const Option> CheatRows();
 // Keyboard and mouse binds (keybind_* cvars, rows with no choices), then the
 // controller remap (pad_* cvars, rows with choices).
