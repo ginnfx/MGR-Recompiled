@@ -6,6 +6,7 @@
 #include "mgr_game_addresses.h"
 
 #include <rex/chrono/clock.h>
+#include <rex/cvar.h>
 #include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
 
@@ -22,6 +23,9 @@
 REX_EXTERN(MGR_IMP(Game_FramePacer));
 REX_EXTERN(MGR_IMP(Game_DevicePresent));
 REX_EXTERN(MGR_IMP(Game_FenceWait));
+
+REXCVAR_DEFINE_BOOL(mgr_precise_pacing, true, "MGR/Graphics",
+                    "Wait for the frame cap by sleeping, then yielding for the last 1.5 ms");
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -105,6 +109,18 @@ struct Samples {
 // on the traced path. Per-thread samples also avoid racing any indirect users.
 thread_local Samples samples;
 
+// sleep_until on macOS wakes up to a millisecond or more late, which shows as
+// uneven frame times under a cap; sleep to just before the slot, then yield.
+constexpr auto kSpinMargin = std::chrono::microseconds(1500);
+void SleepUntil(Clock::time_point start) {
+  if (!REXCVAR_GET(mgr_precise_pacing)) {
+    if (start > Clock::now()) std::this_thread::sleep_until(start);
+    return;
+  }
+  if (start - Clock::now() > kSpinMargin) std::this_thread::sleep_until(start - kSpinMargin);
+  while (Clock::now() < start) std::this_thread::yield();
+}
+
 struct FrameClock {
   uint64_t configuration = UINT64_MAX;
   uint64_t previous_tick = 0;
@@ -119,7 +135,7 @@ struct FrameClock {
     const uint32_t cap_hz = uint32_t((configuration >> 24) & 0xFF);
     if (!pace || mode != MgrTimingMode::kCapped || cap_hz == 0) return;
     const auto start = pacer.Wait(Clock::now(), mgr_frame_pace::Period(cap_hz));
-    if (start > Clock::now()) std::this_thread::sleep_until(start);
+    SleepUntil(start);
   }
 };
 thread_local FrameClock frame_clock;
