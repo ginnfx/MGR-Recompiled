@@ -40,7 +40,7 @@ namespace {
 // uncovered, so MetalFX takes the current frame there instead of a trail.
 // restore_alpha: MetalFX rebuilds colour only, but MGR's composite reads the
 // scene's alpha (its glare weight), so the output takes the input's alpha.
-constexpr const char *kKernels = R"(
+constexpr const char* kKernels = R"(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -213,8 +213,8 @@ bool BuildPipelines(State &s) {
   return s.motion_pipeline && s.alpha_pipeline;
 }
 
-id<MTLTexture> NewWorkTexture(State &s, MTLPixelFormat format, u32 width, u32 height) {
-  MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+id<MTLTexture> NewWorkTexture(State& s, MTLPixelFormat format, u32 width, u32 height) {
+  MTLTextureDescriptor* desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
                                                                                   width:width
                                                                                  height:height
                                                                               mipmapped:NO];
@@ -224,9 +224,8 @@ id<MTLTexture> NewWorkTexture(State &s, MTLPixelFormat format, u32 width, u32 he
 }
 
 // The motion texture, both depth copies and the reactive mask at the input size.
-bool EnsureWorkTextures(State &s, u32 width, u32 height) {
-  if (s.motion && s.motion.width == width && s.motion.height == height)
-    return true;
+bool EnsureWorkTextures(State& s, u32 width, u32 height) {
+  if (s.motion && s.motion.width == width && s.motion.height == height) return true;
   s.motion = NewWorkTexture(s, kMotionFormat, width, height);
   s.depth_copies = {NewWorkTexture(s, kDepthCopyFormat, width, height),
                     NewWorkTexture(s, kDepthCopyFormat, width, height)};
@@ -296,7 +295,7 @@ simd_float4x4 ColumnMajor(const f32 (&rows)[16]) {
   return m;
 }
 
-void EncodeMotion(State &s, id<MTLCommandBuffer> cb, id<MTLTexture> depth, const Frame &f,
+void EncodeMotion(State& s, id<MTLCommandBuffer> cb, id<MTLTexture> depth, const Frame& f,
                   bool reset) {
   MotionParams params;
   params.reproject = ColumnMajor(f.reproject);
@@ -384,8 +383,7 @@ bool Init(plume::RenderDevice *device, plume::RenderCommandQueue *queue) {
       s.max_scale = [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:s.device];
     if (!(s.max_scale > 1.0f))
       s.max_scale = kDefaultMaxScale;
-    if (@available(macOS 14.4, *))
-      s.reactive_supported = true;
+    if (@available(macOS 14.4, *)) s.reactive_supported = true;
     // restore_alpha reads and writes the RGBA8 output in place.
     if (s.device.readWriteTextureSupport < MTLReadWriteTextureTier2) {
       MGRN_INFO("[metalfx] unavailable: {} cannot read and write RGBA8 textures",
@@ -465,8 +463,7 @@ bool Encode(const Frame &f) {
     scaler.depthReversed = f.depth_reversed;
     scaler.reset = reset;
     if (s.reactive_supported) {
-      if (@available(macOS 14.4, *))
-        scaler.reactiveMaskTexture = s.reactive;
+      if (@available(macOS 14.4, *)) scaler.reactiveMaskTexture = s.reactive;
     }
     [scaler encodeToCommandBuffer:cb];
     // This frame's depth copy is the next frame's previous one.
