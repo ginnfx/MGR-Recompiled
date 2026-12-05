@@ -48,13 +48,6 @@ void Toggle(Canvas& c, float cx, float cy, bool on) {
   c.Disc(on ? cx + 20 : cx - 20, cy, 10, on ? kPanel : kInk);
 }
 
-void Monitor(Canvas& c, float x, float y, float w, float h, Color fill) {
-  c.RoundRect(x, y, w, h, 6, kInk);
-  c.Rect(x + 6, y + 6, w - 12, h - 12, fill);
-  c.Rect(x + w / 2 - 6, y + h, 12, 18, kDim);
-  c.RoundRect(x + w / 2 - 36, y + h + 16, 72, 8, 4, kDim);
-}
-
 // A shape shown through square "pixels" of the given size, to compare sampling.
 template <typename Coverage>
 void PixelGrid(Canvas& c, float x, float y, float w, float h, float cell, Coverage coverage) {
@@ -83,29 +76,6 @@ float EdgeCoverage(float cx, float cy, float cell, float slope, float offset) {
   return inside / 64.0f;
 }
 float Quantise(float v, int levels) { return levels <= 1 ? (v >= 0.5f ? 1.0f : 0.0f) : std::round(v * levels) / levels; }
-
-void Fullscreen(Canvas& c, std::string_view value) {
-  const bool on = IsOn(value);
-  Monitor(c, 80, 50, 240, 150, kDim);
-  if (on) {
-    c.Rect(86, 56, 228, 138, Tint(kInk, 0.55f));
-  } else {
-    c.RoundRect(118, 78, 160, 96, 4, kInk);
-    c.Rect(118, 78, 160, 14, kInk);
-    c.Rect(122, 96, 152, 74, kPanel);
-  }
-  Toggle(c, 200, 262, on);
-}
-
-void OutputResolution(Canvas& c, std::string_view value) {
-  const float scale = value == "source" ? 1.0f : value == "display" ? 1.9f : value == "1920x1080" ? 1.45f : 1.7f;
-  c.Frame(40, 130, 100, 56, 4, kInk);
-  c.Rect(48, 138, 84, 40, Tint(kInk, 0.35f));
-  Arrow(c, {150, 158}, {196, 158}, kInk);
-  const float w = 100 * scale, h = 56 * scale;
-  c.Frame(205, 158 - h / 2, w, h, 4, kInk);
-  c.Rect(213, 166 - h / 2, w - 16, h - 16, Tint(kInk, 0.35f));
-}
 
 void InternalResolution(Canvas& c, std::string_view value) {
   const float scale = float(Number(value, 1));
@@ -169,31 +139,6 @@ void ShadowResolution(Canvas& c, std::string_view value) {
     return x - 130 < 170 - (y - 208) * 1.1f ? 0.7f : 0.0f;
   });
   GridLines(c, 130, 208, 224, 64, step);
-}
-
-void Vsync(Canvas& c, std::string_view value) {
-  const bool on = IsOn(value);
-  const float tear = on ? 0.0f : 34.0f;
-  for (int i = 0; i < 6; ++i) {
-    const float x = 70 + i * 48;
-    c.Rect(x, 50, 24, 90, Tint(kInk, 0.9f));
-    c.Rect(x + tear, 140, 24, 90, Tint(kInk, 0.9f));
-  }
-  if (!on) c.Line({50, 140}, {350, 140}, 3, kWarm);
-  Toggle(c, 200, 270, on);
-}
-
-void FrameRate(Canvas& c, std::string_view value) {
-  // One tick per 10 frames per second; unlocked and display draw the most.
-  const double fps = Number(value, 0);
-  const int ticks = fps > 0 ? std::clamp(int(fps / 10), 3, 24) : 24;
-  c.Line({40, 200}, {360, 200}, 3, kDim);
-  for (int i = 0; i <= ticks; ++i) {
-    const float t = float(i) / float(ticks);
-    const float x = 40 + 320 * t, y = 190 - 110 * std::sin(t * kPi);
-    c.Line({x, 200}, {x, 212}, 3, kDim);
-    c.Disc(x, y, ticks > 12 ? 5.0f : 8.0f, kInk);
-  }
 }
 
 void Brightness(Canvas& c, std::string_view value) {
@@ -294,47 +239,6 @@ void ButtonPrompts(Canvas& c, std::string_view value) {
   else { keys(30, 120); pad(250, 100, false); }
 }
 
-void MouseCamera(Canvas& c, std::string_view value) {
-  const bool on = IsOn(value);
-  c.RoundRect(160, 60, 80, 130, 38, on ? kInk : kDim);
-  c.Line({200, 60}, {200, 112}, 3, kPanel);
-  c.Rect(160, 112, 80, 3, kPanel);
-  if (on) {
-    Arrow(c, {260, 150}, {330, 150}, kInk);
-    Arrow(c, {140, 150}, {70, 150}, kInk);
-  }
-  Toggle(c, 200, 262, on);
-}
-
-void MouseSensitivity(Canvas& c, std::string_view value) {
-  const float sensitivity = float(Number(value, 1));
-  c.RoundRect(60, 96, 40, 64, 18, kDim);
-  c.Line({90, 128}, {110, 128}, 2, kDim);
-  Arrow(c, {120, 128}, {120 + 60 * std::sqrt(sensitivity), 128}, kInk);
-  c.Ring(250, 190, 24 + 18 * sensitivity, 4, Tint(kInk, 0.8f));
-  c.Disc(250, 190, 6, kWhite);
-}
-
-void SkipLogos(Canvas& c, std::string_view value) {
-  const bool skip = IsOn(value);
-  for (int i = 0; i < 3; ++i) {
-    c.Frame(50.0f + 100.0f * float(i), 100, 80, 60, 4, skip ? kDim : kInk);
-    c.Disc(90.0f + 100.0f * float(i), 130, 14, skip ? kDim : kInk);
-  }
-  if (skip) c.Line({40, 180}, {360, 80}, 8, kWarm);
-  Toggle(c, 200, 250, skip);
-}
-
-void SkipCredits(Canvas& c, std::string_view value) {
-  const bool skip = IsOn(value);
-  for (int i = 0; i < 5; ++i) {
-    const float y = 80.0f + 30.0f * float(i);
-    c.Line({120, y}, {280 - 20.0f * float(i % 2), y}, 4, kDim);
-  }
-  if (skip) Arrow(c, {200, 230}, {200, 70}, kWarm);
-  Toggle(c, 200, 270, skip);
-}
-
 void PictureShape(Canvas& c, std::string_view value) {
   // The screen outline, and the picture inside it.
   c.Frame(80, 60, 240, 150, 4, kDim);
@@ -346,16 +250,12 @@ void PictureShape(Canvas& c, std::string_view value) {
 
 struct Scene { std::string_view key; void (*draw)(Canvas&, std::string_view); };
 constexpr Scene kScenes[] = {
-    {"fullscreen", Fullscreen},
-    {"mgr_output_resolution", OutputResolution},
     {"mgr_resolution_scale", InternalResolution},
     {"mgr_upscaler", Upscaling},
     {"mgr_msaa", AntiAliasing},
     {"mgr_transparency_aa", TransparencyAa},
     {"mgr_shadow_resolution", ShadowResolution},
     {"mgr_aspect_ratio", PictureShape},
-    {"mgr_vsync", Vsync},
-    {"mgr_frame_rate", FrameRate},
     {"mgr_brightness", Brightness},
     {"mgr_sharpening", Sharpening},
     {"mgr_texture_filtering", TextureFiltering},
@@ -363,10 +263,6 @@ constexpr Scene kScenes[] = {
     {"mgr_bloom", Bloom},
     {"mgr_film_grain", FilmGrain},
     {"mgr_prompt_style", ButtonPrompts},
-    {"mnk_mouse", MouseCamera},
-    {"mnk_sensitivity", MouseSensitivity},
-    {"mgr_skip_intro_logos", SkipLogos},
-    {"mgr_skip_credits", SkipCredits},
 };
 
 }  // namespace
@@ -408,6 +304,14 @@ std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view 
   DrawFrame(panel);
   panel.Composite(stage, 0, (kPanelHeight - kStageHeight) / 2);
   return panel.Scaled(kPictureSize, kPictureSize).ToRgba8(kTextureSize, kTextureSize);
+}
+
+bool HasPicture(std::string_view key) {
+  // Rows whose effect a still picture cannot show.
+  constexpr std::string_view kNone[] = {
+      "fullscreen",      "mgr_output_resolution", "mgr_vsync",       "mgr_frame_rate", "mnk_mouse",
+      "mnk_sensitivity", "mgr_skip_intro_logos",  "mgr_skip_credits"};
+  return std::find(std::begin(kNone), std::end(kNone), key) == std::end(kNone);
 }
 
 std::string PhotoFileName(std::string_view key, std::string_view value) {
