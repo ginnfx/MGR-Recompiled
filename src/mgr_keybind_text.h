@@ -87,6 +87,40 @@ inline int SharedWith(std::span<const std::string> values, size_t index) {
   return -1;
 }
 
+// The binds after giving `key` to values[index] (replacing its keys, or added
+// to them). A row that already held the key loses it, like PC: on a replace it
+// gets the replaced row's first key instead (a swap). Empty when a row would be
+// left with no key, so the change is refused. Empty values are not key rows.
+inline std::vector<std::string> Bind(std::span<const std::string> values, size_t index,
+                                     std::string_view key, bool adds) {
+  if (index >= values.size()) return {};
+  const std::string identity = Identity(key);
+  const auto old = Tokens(values[index]);
+  std::string given;
+  for (const auto& token : old)
+    if (Identity(token) != identity) {
+      given = token;
+      break;
+    }
+  std::vector<std::string> out(values.begin(), values.end());
+  out[index] = adds ? Add(values[index], key) : std::string(key);
+  for (size_t other = 0; other < values.size(); ++other) {
+    if (other == index || values[other].empty()) continue;
+    const auto tokens = Tokens(values[other]);
+    if (std::none_of(tokens.begin(), tokens.end(),
+                     [&](const std::string& t) { return Identity(t) == identity; }))
+      continue;
+    std::string value;
+    for (const auto& token : tokens) {
+      std::string kept = Identity(token) == identity ? (adds ? "" : given) : token;
+      if (!kept.empty()) value = Add(value, kept);  // Add skips a key already there
+    }
+    if (value.empty()) return {};
+    out[other] = value;
+  }
+  return out;
+}
+
 // "Control+Shift+A" for a captured key and the modifiers held with it.
 inline std::string Chord(std::string_view key, bool control, bool shift, bool alt) {
   std::string out;

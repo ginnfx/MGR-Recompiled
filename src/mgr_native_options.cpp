@@ -845,18 +845,34 @@ void ResetBinding(PPCContext& ctx, uint8_t* base) {
     std::fprintf(stderr, "[mgr-native-options] reset %s=%s\n", key, info->default_value.c_str());
   }
 }
+// Gives `key` to the row being bound. A row that used it gets the replaced key
+// (mgr_keybind_text::Bind); false when that would leave a row with no key.
+bool ApplyBinding(const std::string& key) {
+  const auto& rows = Options();
+  std::vector<std::string> values;
+  for (const auto& row : rows)
+    values.push_back(mgr_options_rows::IsKeyRow(row) ? rex::cvar::GetFlagByName(row.key) : "");
+  const auto next =
+      mgr_keybind_text::Bind(values, size_t(menu.binding_row), key, menu.binding_adds);
+  if (next.empty()) {
+    std::fprintf(stderr, "[mgr-native-options] refused %s: it is the only key of another action\n",
+                 key.c_str());
+    return false;
+  }
+  for (size_t i = 0; i < next.size(); ++i) {
+    if (next[i] == values[i] || !rex::cvar::SetFlagByName(rows[i].key, next[i])) continue;
+    menu.dirty = true;
+    std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", rows[i].key, next[i].c_str());
+  }
+  return true;
+}
 // While a key is awaited every menu input is ignored; the controller's cancel
 // stops waiting. True when handled.
 bool HandleBinding(PPCContext& ctx, uint8_t* base, uint32_t tapped) {
   if (menu.binding_row < 0) return false;
   if (const auto key = MgrKeyCaptureTake()) {
-    const char* cvar = Options()[menu.binding_row].key;
-    const std::string value = menu.binding_adds ? mgr_keybind_text::Add(rex::cvar::GetFlagByName(cvar), *key) : *key;
-    if (!key->empty() && rex::cvar::SetFlagByName(cvar, value)) {
-      menu.dirty = true;
-      std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", cvar, value.c_str());
-    }
-    Sound(ctx, base, key->empty() ? kSoundBack : kSoundSelect);
+    const bool bound = !key->empty() && ApplyBinding(*key);
+    Sound(ctx, base, bound ? kSoundSelect : kSoundBack);
     menu.binding_row = -1;
   } else if (tapped & kTapCancel) {
     StopBinding();
