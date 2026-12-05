@@ -37,8 +37,11 @@ def rows(array: str) -> list[str]:
     if not body:
         sys.exit(f"{array} not found in {ROWS_FILE}")
     keys = []
-    for line in body.group(1).splitlines():
-        if "Renderer::Xenos" in line:
+    lines = body.group(1).splitlines()
+    for i, line in enumerate(lines):
+        # A row's renderer tag can wrap onto the next line.
+        wrapped = i + 1 < len(lines) and not lines[i + 1].lstrip().startswith("{")
+        if "Renderer::Xenos" in line or (wrapped and "Renderer::Xenos" in lines[i + 1]):
             continue
         if line.strip() == "kInternalResolution,":
             keys.append("mgr_resolution_scale")

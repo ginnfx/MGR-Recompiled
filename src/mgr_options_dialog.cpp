@@ -108,11 +108,8 @@ constexpr Choice kPrompts[] = {{"Automatic (last used device)", "auto"},
                                {"PlayStation", "playstation"}};
 
 constexpr Option kDisplay[] = {
-    {"fullscreen", "Fullscreen", "Fullscreen follows the current display's pixel size.",
-     kOnOff, false},
-    {"present_letterbox", "Preserve aspect ratio",
-     "Keep the original image proportions with black bars on a 16:10 or ultrawide display. "
-     "Off stretches the image to fill the window.", kOnOff, false},
+    {"fullscreen", "Fullscreen", "Fullscreen follows the current display's pixel size.", kOnOff,
+     false},
     {"mgr_frame_rate", "Frame rate",
      "Above 60 is experimental: physics, cutscenes, Blade Mode and QTEs need verification. "
      "Unlocked removes the host cap, with a 240 Hz guest refresh ceiling.",

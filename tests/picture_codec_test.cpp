@@ -54,11 +54,26 @@ static void FlatBlocksRoundTripWithinQuantisation() {
 }
 
 static void EveryOptionPictureRendersAnOpaquePanel() {
-  const char* keys[] = {"fullscreen", "mgr_output_resolution", "mgr_resolution_scale", "mgr_upscaler", "mgr_msaa",
-                        "mgr_transparency_aa", "mgr_shadow_resolution", "present_letterbox", "mgr_vsync",
-                        "mgr_frame_rate", "mgr_brightness", "mgr_sharpening", "mgr_texture_filtering", "mgr_lod",
-                        "mgr_bloom", "mgr_film_grain", "mgr_prompt_style", "mnk_mouse", "mnk_sensitivity",
-                        "mgr_skip_intro_logos", "unknown_row"};
+  const char* keys[] = {"fullscreen",
+                        "mgr_output_resolution",
+                        "mgr_resolution_scale",
+                        "mgr_upscaler",
+                        "mgr_msaa",
+                        "mgr_transparency_aa",
+                        "mgr_shadow_resolution",
+                        "mgr_vsync",
+                        "mgr_frame_rate",
+                        "mgr_brightness",
+                        "mgr_sharpening",
+                        "mgr_texture_filtering",
+                        "mgr_lod",
+                        "mgr_bloom",
+                        "mgr_film_grain",
+                        "mgr_prompt_style",
+                        "mnk_mouse",
+                        "mnk_sensitivity",
+                        "mgr_skip_intro_logos",
+                        "unknown_row"};
   const char* values[] = {"true", "false", "1", "3", "16x", "off", "max", "0.6", "keyboard", "unlocked"};
   for (const char* key : keys)
     for (const char* value : values) {
@@ -93,14 +108,33 @@ static void RejectsBadDimensions() {
 // MGR_PICTURE_DUMP=<dir>: write each picture (after the encode/decode round trip) as a PPM,
 // composited over mid grey, to judge the artwork.
 static void DumpPictures(const char* dir) {
-  const struct { const char* key; const char* value; } views[] = {
-      {"fullscreen", "true"}, {"fullscreen", "false"}, {"mgr_output_resolution", "display"},
-      {"mgr_resolution_scale", "1"}, {"mgr_resolution_scale", "3"}, {"mgr_upscaler", "metalfx_quality"},
-      {"mgr_msaa", "0"}, {"mgr_msaa", "4"}, {"mgr_transparency_aa", "true"}, {"mgr_shadow_resolution", "0"},
-      {"present_letterbox", "false"}, {"mgr_vsync", "false"}, {"mgr_frame_rate", "120"}, {"mgr_brightness", "1.2"},
-      {"mgr_sharpening", "0.6"}, {"mgr_texture_filtering", "off"}, {"mgr_texture_filtering", "16x"},
-      {"mgr_lod", "game"}, {"mgr_bloom", "true"}, {"mgr_film_grain", "true"}, {"mgr_prompt_style", "auto"},
-      {"mgr_prompt_style", "playstation"}, {"mnk_mouse", "true"}, {"mnk_sensitivity", "2"}, {"mgr_skip_intro_logos", "true"}};
+  const struct {
+    const char* key;
+    const char* value;
+  } views[] = {{"fullscreen", "true"},
+               {"fullscreen", "false"},
+               {"mgr_output_resolution", "display"},
+               {"mgr_resolution_scale", "1"},
+               {"mgr_resolution_scale", "3"},
+               {"mgr_upscaler", "metalfx_quality"},
+               {"mgr_msaa", "0"},
+               {"mgr_msaa", "4"},
+               {"mgr_transparency_aa", "true"},
+               {"mgr_shadow_resolution", "0"},
+               {"mgr_vsync", "false"},
+               {"mgr_frame_rate", "120"},
+               {"mgr_brightness", "1.2"},
+               {"mgr_sharpening", "0.6"},
+               {"mgr_texture_filtering", "off"},
+               {"mgr_texture_filtering", "16x"},
+               {"mgr_lod", "game"},
+               {"mgr_bloom", "true"},
+               {"mgr_film_grain", "true"},
+               {"mgr_prompt_style", "auto"},
+               {"mgr_prompt_style", "playstation"},
+               {"mnk_mouse", "true"},
+               {"mnk_sensitivity", "2"},
+               {"mgr_skip_intro_logos", "true"}};
   for (const auto& v : views) {
     const auto rgba = mgr_pictures::RenderOptionPicture(v.key, v.value);
     const auto decoded = DecodeTiledDxt5(EncodeTiledDxt5(rgba, 512, 512).data(), 512, 512);
