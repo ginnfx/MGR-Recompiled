@@ -27,8 +27,14 @@ constexpr Choice kPrecision[] = {{"HIGH (ACCURATE)", "high"}, {"FAST (RESTART RE
 constexpr Choice kOutput[] = {{"MATCH GAME", "source"}, {"MATCH DISPLAY", "display"}, {"1920X1080 OUTPUT", "1920x1080"}, {"2560X1440 OUTPUT", "2560x1440"}};
 constexpr Choice kLod[] = {{"GAME DEFAULT", "game"}, {"HIGH", "high"}, {"MAXIMUM", "max"}};
 constexpr Choice kMsaa[] = {{"OFF", "0"}, {"2X", "2"}, {"4X", "4"}, {"8X", "8"}};
-constexpr Choice kUpscaler[] = {{"OFF", "off"}, {"METALFX QUALITY", "metalfx_quality"}, {"METALFX BALANCED", "metalfx_balanced"},
-                                {"METALFX PERFORMANCE", "metalfx_performance"}};
+// MetalFX values match mgr_upscaler, MSAA ones are "msaa" + mgr_msaa (mgr_aa_choice.h).
+constexpr Choice kAntiAliasing[] = {{"OFF", "off"},
+                                    {"MSAA 2X", "msaa2"},
+                                    {"MSAA 4X", "msaa4"},
+                                    {"MSAA 8X", "msaa8"},
+                                    {"METALFX QUALITY", "metalfx_quality"},
+                                    {"METALFX BALANCED", "metalfx_balanced"},
+                                    {"METALFX PERFORMANCE", "metalfx_performance"}};
 constexpr Choice kShadow[] = {{"ORIGINAL (1024)", "0"}, {"2048", "2048"}, {"4096", "4096"}};
 constexpr Choice kAspect[] = {{"AUTOMATIC", "auto"}, {"16:9", "16:9"}, {"16:10", "16:10"}};
 constexpr Choice kGi[] = {{"OFF", "off"}, {"LOW", "low"}, {"HIGH", "high"}};
@@ -47,9 +53,9 @@ const Option kVideo[] = {
     {"mgr_output_resolution", "OUTPUT RESOLUTION", "Size of the final image.", kOutput,
      Renderer::Xenos},
     kInternalResolution,
-    {"mgr_upscaler", "UPSCALING", "MetalFX. Faster, turns anti-aliasing off.", kUpscaler,
-     Renderer::Native},
-    {"mgr_msaa", "ANTI-ALIASING", "Smooths jagged edges.", kMsaa, Renderer::Native},
+    {"mgr_anti_aliasing", "ANTI-ALIASING",
+     "MSAA smooths edges. MetalFX renders below the output size and upscales, faster.",
+     kAntiAliasing, Renderer::Native},
     {"mgr_transparency_aa", "TRANSPARENCY AA", "Smooths hair, fences and foliage.", kBool,
      Renderer::Native},
     {"mgr_shadow_resolution", "SHADOW RESOLUTION", "Sharper shadows.", kShadow, Renderer::Native},
@@ -144,6 +150,21 @@ const Option kCheats[] = {
 };
 
 // MSAA levels the GPU cannot run are left out.
+// The anti-aliasing choices without MSAA levels this GPU cannot draw.
+std::span<const Choice> SupportedAntiAliasing() {
+  static const std::vector<Choice> shown = [] {
+    std::vector<Choice> levels;
+    std::copy_if(std::begin(kAntiAliasing), std::end(kAntiAliasing), std::back_inserter(levels),
+                 [](const Choice& c) {
+                   const std::string_view value = c.value;
+                   return value.substr(0, 4) != "msaa" ||
+                          std::atoi(c.value + 4) <= mgrn::MgrNativeMaxMSAA();
+                 });
+    return levels;
+  }();
+  return shown;
+}
+
 std::span<const Choice> SupportedMsaa() {
   static const std::vector<Choice> shown = [] {
     std::vector<Choice> levels;
@@ -170,6 +191,8 @@ std::vector<Option> ForRenderer(std::span<const Option> all) {
   for (Option option : all) {
     if (option.renderer != Renderer::Any && option.renderer != active) continue;
     if (std::string_view(option.key) == "mgr_msaa") option.choices = SupportedMsaa();
+    if (std::string_view(option.key) == "mgr_anti_aliasing")
+      option.choices = SupportedAntiAliasing();
     if (std::string_view(option.key) == "mgr_resolution_scale" && active == Renderer::Xenos)
       option.choices = XenosScaleChoices();
     shown.push_back(option);
