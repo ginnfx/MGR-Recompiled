@@ -58,6 +58,7 @@
 #define Game_PlayMenuSound sub_82886A90             // shared-string argument
 #define Game_OptionsDescriptionUpdate sub_82C46620  // (description object)
 #define Game_OptionsRowHelpText sub_82C4C6A0        // (menu, row)
+#define Game_OptionsControllerDiagram sub_82C4C900  // (menu, controller type)
 #define Game_SaveDataRequest sub_82C39DD8           // (mode, flag)
 
 // --- Data ---------------------------------------------------------------------

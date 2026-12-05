@@ -41,6 +41,19 @@ constexpr Choice kGi[] = {{"OFF", "off"}, {"LOW", "low"}, {"HIGH", "high"}};
 constexpr Choice kSharpening[] = {{"OFF", "0"}, {"LOW", "0.3"}, {"MEDIUM", "0.6"}, {"HIGH", "1"}};
 constexpr Choice kBrightness[] = {{"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}, {"1.0 (DEFAULT)", "1"},
                                   {"1.1", "1.1"}, {"1.2", "1.2"}, {"1.3", "1.3"}};
+// The retail System and Display rows: the choice values are the option bytes.
+constexpr Choice kController[] = {
+    {"TYPE A", "0"}, {"TYPE B", "1"}, {"TYPE C", "2"}, {"TYPE D", "3"}};
+constexpr Choice kOnIsOne[] = {{"ON", "1"}, {"OFF", "0"}};
+constexpr Choice kOnIsZero[] = {{"ON", "0"}, {"OFF", "1"}};
+constexpr Choice kCamera[] = {{"NORMAL", "0"}, {"REVERSE", "1"}};
+constexpr Choice kSteps[] = {{"0", "0"}, {"1", "1"}, {"2", "2"},  {"3", "3"},
+                             {"4", "4"}, {"5", "5"}, {"6", "6"},  {"7", "7"},
+                             {"8", "8"}, {"9", "9"}, {"10", "10"}};
+constexpr Choice kLanguage[] = {{"JAPANESE", "0"}, {"ENGLISH", "1"},  {"DEUTSCH", "2"},
+                                {"FRANCAIS", "3"}, {"ITALIANO", "4"}, {"ESPANOL", "5"},
+                                {"PORTUGUES", "6"}};
+constexpr Choice kMap[] = {{"CAMERA CENTERED", "0"}, {"MAP CENTERED", "1"}};
 }  // namespace
 
 const std::span<const Choice> kScale = kScaleChoices;
@@ -74,12 +87,21 @@ const Option kVideo[] = {
      Renderer::Xenos},
     {"mgr_bloom", "BLOOM", "", kBool},
     {"mgr_film_grain", "FILM GRAIN", "", kBool},
+    {"retail_captions", "CAPTIONS", "", kOnIsZero, Renderer::Any, 8},
+    {"retail_map", "MAP ORIENTATION", "Which way the radar map turns.", kMap, Renderer::Any, 7},
+    {"retail_language", "LANGUAGE", "Applies when you close Options.", kLanguage, Renderer::Any, 6},
 };
 
 constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, {"XBOX", "xbox"},
                                {"PLAYSTATION 4/5", "playstation"}, {"PLAYSTATION 3", "ps3"}};
 constexpr Choice kSensitivity[] = {{"0.5", "0.5"}, {"1.0", "1"}, {"2.0", "2"}, {"3.0", "3"}};
-const Option kMisc[] = {
+const Option kGame[] = {
+    {"retail_controller", "CONTROLLER", "", kController, Renderer::Any, 0},
+    {"retail_vibration", "VIBRATION", "", kOnIsOne, Renderer::Any, 5},
+    {"retail_camera_vertical", "VERTICAL CAMERA", "", kCamera, Renderer::Any, 1},
+    {"retail_camera_horizontal", "HORIZONTAL CAMERA", "", kCamera, Renderer::Any, 2},
+    {"retail_sensitivity_vertical", "VERTICAL SENSITIVITY", "", kSteps, Renderer::Any, 3},
+    {"retail_sensitivity_horizontal", "HORIZONTAL SENSITIVITY", "", kSteps, Renderer::Any, 4},
     {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
     {"mnk_mouse", "MOUSE CAMERA", "", kBool},
     {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
@@ -213,8 +235,8 @@ std::span<const Option> VideoRows() {
   static const std::vector<Option> rows = ForRenderer(kVideo);
   return rows;
 }
-std::span<const Option> MiscRows() {
-  static const std::vector<Option> rows = ForRenderer(kMisc);
+std::span<const Option> GameRows() {
+  static const std::vector<Option> rows = ForRenderer(kGame);
   return rows;
 }
 
