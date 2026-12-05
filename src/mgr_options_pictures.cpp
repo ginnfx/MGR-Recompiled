@@ -308,9 +308,15 @@ std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view 
 
 bool HasPicture(std::string_view key) {
   // Rows whose effect a still picture cannot show.
-  constexpr std::string_view kNone[] = {
-      "fullscreen",      "mgr_output_resolution", "mgr_vsync",       "mgr_frame_rate", "mnk_mouse",
-      "mnk_sensitivity", "mgr_skip_intro_logos",  "mgr_skip_credits"};
+  constexpr std::string_view kNone[] = {"fullscreen",
+                                        "mgr_output_resolution",
+                                        "mgr_vsync",
+                                        "mgr_frame_rate",
+                                        "mnk_mouse",
+                                        "mnk_sensitivity",
+                                        "mgr_skip_intro_logos",
+                                        "mgr_skip_credits",
+                                        "mgr_frametime_log"};
   return std::find(std::begin(kNone), std::end(kNone), key) == std::end(kNone);
 }
 
