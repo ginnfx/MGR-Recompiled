@@ -118,9 +118,13 @@ constexpr Page kCustomPages[] = {Page::Video, Page::Misc, Page::Controls, Page::
 // Row slots per page, stacked in the retail list's three groups. System has 6;
 // Display and Audio each have 5 text slots, of which retail uses 3. Longer pages
 // scroll through them.
-constexpr int kGroupRows[] = {6, 5, 5};
-constexpr int kGroupFirstRow[] = {0, 6, 11};
-constexpr int kVisibleRows = 16;
+// Display's first row draws dark when Options is opened from the pause menu
+// (cause not found; CHEATS, GI and LIGHT ATTACK landed there), so custom pages
+// leave that row empty and start the group at its second row.
+constexpr int kGroupRows[] = {6, 4, 5};
+constexpr int kGroupSkip[] = {0, 1, 0};
+constexpr int kGroupFirstRow[] = {0, 6, 10};
+constexpr int kVisibleRows = 15;
 // Pages that fill more than the retail 12 rows use closer rows, and sit higher,
 // so every slot fits above the button legend.
 constexpr int kRetailSlots = 12;
@@ -134,6 +138,8 @@ constexpr size_t kHelpWidth = 40;
 // The retail group (0..2) that owns a slot, and the slot's row inside it.
 int SlotGroup(int slot) { return slot < kGroupFirstRow[1] ? 0 : slot < kGroupFirstRow[2] ? 1 : 2; }
 int SlotLocal(int slot) { return slot - kGroupFirstRow[SlotGroup(slot)]; }
+// The retail row (inside its group) that shows a slot.
+int RetailLocal(int slot) { return SlotLocal(slot) + kGroupSkip[SlotGroup(slot)]; }
 
 struct Menu {
   uint32_t object = 0;
@@ -246,7 +252,8 @@ void ActivateGroupOf(PPCContext& ctx, uint8_t* base, int slot) {
 void Highlight(PPCContext& ctx, uint8_t* base, int slot, bool selected) {
   constexpr int kRetailFirstRow[] = {0, kDisplayFirstRow, kSoundFirstRow};
   const int group = SlotGroup(slot);
-  Call(ctx, base, Game_OptionGroupSelectRow, menu.object + kGroupOffsets[group], uint32_t(kRetailFirstRow[group] + SlotLocal(slot)), selected);
+  Call(ctx, base, Game_OptionGroupSelectRow, menu.object + kGroupOffsets[group],
+       uint32_t(kRetailFirstRow[group] + RetailLocal(slot)), selected);
 }
 struct ModsPageState {
   std::vector<mgr_mods::ModSummary> mods;
@@ -388,15 +395,18 @@ void UpdatePicture(uint8_t* base) {
     if (!node || !menu.picture.Attach(base, U32(base, node + kNodeWidget))) return;
   }
   const Option& option = Options()[menu.row];
-  if (!mgr_pictures::HasPicture(option.key)) {
-    Visible(base, menu.object, kPictureNode, false);
-    return;
-  }
   const std::string value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
   if (menu.shown_key != option.key || menu.shown_value != value) {
-    const auto photo = LoadPhoto(option, value);
-    menu.picture.Write(base, mgr_pictures::RenderOptionPicture(option.key, value, photo ? &*photo : nullptr),
-                       kPictureRegion);
+    // Hiding the sprite node does not stop it drawing and the frame is part of
+    // the image, so a row with nothing to show gets a clear image.
+    const bool allowed = mgr_pictures::HasPicture(option.key);
+    const auto photo = allowed ? LoadPhoto(option, value) : std::nullopt;
+    const bool pictured = photo || (allowed && mgr_pictures::HasDiagram(option.key));
+    menu.picture.Write(
+        base,
+        pictured ? mgr_pictures::RenderOptionPicture(option.key, value, photo ? &*photo : nullptr)
+                 : mgr_pictures::BlankPicture(),
+        kPictureRegion);
     menu.shown_key = option.key; menu.shown_value = value;
   }
   Visible(base, menu.object, kPictureNode, true);
@@ -436,7 +446,7 @@ std::string ControlsHelp(const std::string& help) {
 void Labels(uint8_t* base) {
   for (int i = 0; i < kVisibleRows; ++i) {
     const uint32_t group = menu.object + kGroupOffsets[SlotGroup(i)];
-    const int slot = SlotLocal(i);
+    const int slot = RetailLocal(i);
     std::string label, value;
     const int index = menu.scroll + i;
     if (menu.page == Page::Categories) {
@@ -541,12 +551,15 @@ void LayoutSlots(uint8_t* base) {
   for (int k = 0; k < 3; ++k) {
     const uint32_t group = menu.object + kGroupOffsets[k];
     menu.row_counts.try_emplace(group, base[group + kGroupRowCount]);
-    base[group + kGroupRowCount] = uint8_t(kGroupRows[k]);
+    base[group + kGroupRowCount] = uint8_t(kGroupSkip[k] + kGroupRows[k]);
+    for (int i = 0; i < kGroupSkip[k]; ++i)
+      for (uint32_t array : {40u, 64u, 88u, 112u})
+        Visible(base, group, U32(base, group + array + i * 4), false);
     const uint32_t container = Node(base, menu.object, U32(base, menu.object + kGroupContainers + k * 4));
     if (container) OffsetNodeTo(base, container, top + CustomCursorY(kGroupFirstRow[k]));
-    for (int i = 0; i < kGroupRows[k]; ++i) {
+    for (int i = kGroupSkip[k]; i < kGroupSkip[k] + kGroupRows[k]; ++i) {
       const uint32_t row = Node(base, group, U32(base, group + 40 + i * 4));
-      if (row) OffsetNodeTo(base, row, i * SlotPitch());
+      if (row) OffsetNodeTo(base, row, (i - kGroupSkip[k]) * SlotPitch());
       const uint32_t value = Node(base, group, U32(base, group + 88 + i * 4));
       if (value) OffsetNodeXTo(base, value, kValueLayoutX);
     }

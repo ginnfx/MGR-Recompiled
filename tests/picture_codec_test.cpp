@@ -2,6 +2,7 @@
 #include "mgr_options_pictures.h"
 #include "mgr_picture_codec.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -186,9 +187,20 @@ static void RowsWithNothingToShowHaveNoPicture() {
     assert(mgr_pictures::HasPicture(key));
 }
 
+static void RowsWithoutDiagramGetAClearImage() {
+  assert(mgr_pictures::HasDiagram("mgr_msaa") && mgr_pictures::HasDiagram("mgr_shadow_resolution"));
+  assert(!mgr_pictures::HasDiagram("mgr_global_illumination") &&
+         !mgr_pictures::HasDiagram("keybind_x"));
+  const auto blank = mgr_pictures::BlankPicture();
+  assert(!blank.empty() &&
+         std::all_of(blank.begin(), blank.end(), [](uint8_t v) { return v == 0; }));
+  assert(blank.size() == mgr_pictures::RenderOptionPicture("mgr_msaa", "4").size());
+}
+
 int main() {
   if (const char* dir = std::getenv("MGR_PICTURE_DUMP")) { DumpPictures(dir); return 0; }
   TilingMatchesReferenceOffsets();
+  RowsWithoutDiagramGetAClearImage();
   TilingIsABijection();
   FlatBlocksRoundTripWithinQuantisation();
   CopyTiledRegionRestoresOnlyItsBlocks();
