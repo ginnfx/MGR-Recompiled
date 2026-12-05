@@ -327,6 +327,7 @@ bool HasPicture(std::string_view key) {
                                         "mgr_skip_intro_logos",
                                         "mgr_pause_in_background",
                                         "mgr_mute_in_background",
+                                        "mgr_rumble_strength",
                                         "mgr_skip_credits",
                                         "mgr_frametime_log"};
   return std::find(std::begin(kNone), std::end(kNone), key) == std::end(kNone);
