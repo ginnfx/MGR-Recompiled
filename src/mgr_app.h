@@ -11,6 +11,8 @@
 #include "mgr_mods.h"
 #include "mgr_modtools_mac.h"
 #include "mgr_background.h"
+#include "mgr_save_backup.h"
+#include "mgr_save_backup_mac.h"
 
 #include <crt_externs.h>
 #include <unistd.h>
@@ -47,6 +49,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -129,6 +132,7 @@ class MgrApp : public rex::ReXApp {
       paths.config_path = config;
     config_path_ = paths.config_path;
     MgrTestScriptSetSaveHandler([path = config_path_] { MgrSaveConfig(path); });
+    BackUpSaves(paths.user_data_root);
     game_root_ = paths.game_data_root;
 #if MGR_GAME_VERSION == MGR_GAME_V4
     if (mgr_install::HasStrayPatchFile(game_root_)) {
@@ -231,6 +235,21 @@ class MgrApp : public rex::ReXApp {
 #endif
 
  private:
+  // Before the game reads its saves: put back a chosen backup, then copy them.
+  void BackUpSaves(const std::filesystem::path& user_root) {
+    user_root_ = user_root;
+    if (user_root.empty()) return;
+    char stamp[32];
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H.%M.%S", &local);
+    if (mgr_backup::RestoreIfRequested(user_root, std::string(stamp) + "_before_restore"))
+      std::fprintf(stderr, "[mgr-backup] saves restored\n");
+    if (!mgr_backup::BackUp(user_root, stamp))
+      std::fprintf(stderr, "[mgr-backup] the saves were not backed up\n");
+  }
+
   // Files and folders dragged onto the game window are installed as mods.
   struct ModDropListener : rex::ui::WindowListener {
     void OnFileDrop(rex::ui::FileDropEvent& event) override {
@@ -347,6 +366,7 @@ class MgrApp : public rex::ReXApp {
     window()->AddListener(&background_listener);
     if (bundle_layout_) {
       MgrAddContentMenuItem();
+      MgrAddSaveBackupMenuItem(user_root_);
       static ModDropListener drop_listener;  // outlives the window
       window()->AddListener(&drop_listener);
     }
@@ -529,6 +549,7 @@ class MgrApp : public rex::ReXApp {
 
   std::jthread capture_thread_;
   std::filesystem::path config_path_;
+  std::filesystem::path user_root_;
   std::filesystem::path game_root_;
   std::optional<mgr_bundle::DataLayout> bundle_layout_;
   std::filesystem::path bundle_root_;  // the data folder bundle_layout_ was made from
