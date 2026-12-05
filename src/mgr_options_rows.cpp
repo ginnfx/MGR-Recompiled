@@ -17,6 +17,8 @@ constexpr Choice kScaleChoices[] = {{"1280X720", "1"},   {"1920X1080", "1.5"}, {
 // The Xenos renderer's scales (mgr_display_scale::XenosScale).
 constexpr std::string_view kXenosScales[] = {"1", "1.5", "2", "3"};
 constexpr Choice kBool[] = {{"ON", "true"}, {"OFF", "false"}};
+constexpr Choice kWindowMode[] = {
+    {"WINDOWED", "windowed"}, {"BORDERLESS", "borderless"}, {"FULLSCREEN", "fullscreen"}};
 constexpr Choice kRate[] = {
     {"30 FPS", "30"},        {"40 FPS", "40"},   {"50 FPS", "50"},   {"60 FPS", "60"},
     {"90 FPS", "90"},        {"120 FPS", "120"}, {"144 FPS", "144"}, {"MATCH DISPLAY", "display"},
@@ -62,7 +64,9 @@ const Option kInternalResolution = {"mgr_resolution_scale", "INTERNAL RESOLUTION
 namespace {
 // Every graphics, video and screen option, in one scrolling page.
 const Option kVideo[] = {
-    {"fullscreen", "FULLSCREEN", "", kBool},
+    {"mgr_window_mode", "WINDOW MODE",
+     "Borderless skips the separate Space. Switching between the two applies next launch.",
+     kWindowMode},
     {"mgr_output_resolution", "OUTPUT RESOLUTION", "Size of the final image.", kOutput,
      Renderer::Xenos},
     kInternalResolution,
