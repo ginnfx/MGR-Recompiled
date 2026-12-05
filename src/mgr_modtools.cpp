@@ -1,9 +1,13 @@
 #include "mgr_modtools.h"
 
+#include "mgr_mods_paths.h"
+
 #include <CommonCrypto/CommonDigest.h>
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <span>
 #include <cstdio>
 #include <fstream>
 
@@ -24,7 +28,73 @@ void AppendCount(std::string& out, int count, const char* what) {
   out += (out.empty() ? "" : ", ") + std::to_string(count) + " " + what;
 }
 
+std::string LowerExtension(const std::filesystem::path& file) {
+  std::string extension = file.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](unsigned char c) { return char(std::tolower(c)); });
+  return extension;
+}
+
+mgr_mods::FileProblem ProblemOf(const std::filesystem::path& file, const std::string& name) {
+  std::array<uint8_t, 8> head{};
+  std::ifstream in(file, std::ios::binary);
+  in.read(reinterpret_cast<char*>(head.data()), head.size());
+  return mgr_mods::CheckModFile(name, std::span(head.data(), size_t(in.gcount())));
+}
+
+// A folder is ready when it holds game files and none of them is a PC container.
+DropKind ClassifyFolder(const std::filesystem::path& folder) {
+  std::error_code ec;
+  bool loadable = false;
+  for (std::filesystem::recursive_directory_iterator it(folder, ec), end; !ec && it != end;
+       it.increment(ec)) {
+    if (!it->is_regular_file(ec)) continue;
+    const auto path = mgr_mods::ArchivePath(std::filesystem::relative(it->path(), folder, ec));
+    if (!path) continue;
+    const auto problem = ProblemOf(it->path(), *path);
+    if (problem == mgr_mods::FileProblem::kPcContainer) return DropKind::kConvert;
+    if (problem == mgr_mods::FileProblem::kNone &&
+        (path->ends_with(".dat") || path->ends_with(".dtt")))
+      loadable = true;
+  }
+  return loadable && !ec ? DropKind::kModFolder : DropKind::kUnsupported;
+}
+
 }  // namespace
+
+DropKind ClassifyDrop(const std::filesystem::path& input) {
+  const auto path = input.has_filename() ? input : input.parent_path();
+  std::error_code ec;
+  if (std::filesystem::is_directory(path, ec)) return ClassifyFolder(path);
+  if (!std::filesystem::is_regular_file(path, ec)) return DropKind::kUnsupported;
+  const std::string extension = LowerExtension(path);
+  if (extension == ".sav") return DropKind::kPcSave;
+  const bool convertible =
+      extension == ".zip" || extension == ".tpf" || extension == ".dat" || extension == ".dtt";
+  return convertible ? DropKind::kConvert : DropKind::kUnsupported;
+}
+
+bool InstallModFolder(const std::filesystem::path& input, const std::filesystem::path& dest,
+                      std::string* error) {
+  namespace fs = std::filesystem;
+  const fs::path source = input.has_filename() ? input : input.parent_path();
+  const fs::path staging = dest.parent_path() / ("." + dest.filename().string() + ".new");
+  std::error_code ec;
+  if (fs::exists(dest, ec)) {
+    *error = dest.string() + " already exists.";
+    return false;
+  }
+  fs::remove_all(staging, ec);
+  fs::create_directories(dest.parent_path(), ec);
+  if (!ec)
+    fs::copy(source, staging, fs::copy_options::recursive | fs::copy_options::skip_symlinks, ec);
+  if (!ec) fs::rename(staging, dest, ec);
+  if (!ec) return true;
+  *error = ec.message();
+  std::error_code cleanup;
+  fs::remove_all(staging, cleanup);
+  return false;
+}
 
 Paths PathsIn(const std::filesystem::path& modtools_dir) {
   return {modtools_dir, modtools_dir / kToolName / kToolName, modtools_dir / kVersionFile};
