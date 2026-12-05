@@ -5,6 +5,7 @@
 #include "mgr_game_addresses.h"
 #include "mgr_image_mac.h"
 #include "mgr_key_capture.h"
+#include "mgr_aa_choice.h"
 #include "mgr_keybind_text.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
@@ -29,6 +30,7 @@
 #include <rex/system/xmemory.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -336,6 +338,24 @@ bool IsDeferred(const Option& option) { return std::string_view(option.key) == "
 std::string RequestedScale() {
   return menu.pending_scale.empty() ? rex::cvar::GetFlagByName("mgr_resolution_scale") : menu.pending_scale;
 }
+// A row's current value. ANTI-ALIASING has no cvar of its own: it is read from
+// mgr_msaa and mgr_upscaler (mgr_aa_choice.h).
+std::string OptionValue(const Option& option) {
+  if (IsDeferred(option)) return RequestedScale();
+  if (option.key == mgr_aa_choice::kKey)
+    return mgr_aa_choice::ValueOf(rex::cvar::GetFlagByName("mgr_msaa"),
+                                  rex::cvar::GetFlagByName("mgr_upscaler"));
+  return rex::cvar::GetFlagByName(option.key);
+}
+// Sets a row's cvar (both cvars for ANTI-ALIASING). True when anything changed.
+bool SetOptionValue(std::string_view key, std::string_view value) {
+  if (key != mgr_aa_choice::kKey)
+    return rex::cvar::SetFlagByName(std::string(key), std::string(value));
+  const auto settings = mgr_aa_choice::SettingsFor(value);
+  const bool msaa = rex::cvar::SetFlagByName("mgr_msaa", settings.msaa);
+  const bool upscaler = rex::cvar::SetFlagByName("mgr_upscaler", settings.upscaler);
+  return msaa || upscaler;
+}
 void ApplyPendingScale() {
   if (menu.pending_scale.empty()) return;
   if (rex::cvar::SetFlagByName("mgr_resolution_scale", menu.pending_scale)) {
@@ -358,7 +378,7 @@ std::string Value(const Option& option) {
     if (menu.binding_row >= 0 && Options()[menu.binding_row].key == option.key) return "PRESS A KEY";
     return mgr_keybind_text::Display(rex::cvar::GetFlagByName(option.key));
   }
-  const auto value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
+  const auto value = OptionValue(option);
   const int index = ChoiceIndex(option.choices, value);
   return index >= 0 ? option.choices[index].label : value;
 }
@@ -382,6 +402,17 @@ std::optional<mgr_pictures::Photo> LoadPhoto(const Option& option, const std::st
   if (photo.rgba.empty()) return std::nullopt;
   return photo;
 }
+// The row and value a picture shows: ANTI-ALIASING uses the MSAA or MetalFX
+// picture of the setting underneath.
+std::pair<Option, std::string> PictureRow(const Option& row) {
+  const std::string value = OptionValue(row);
+  if (row.key != mgr_aa_choice::kKey) return {row, value};
+  const auto settings = mgr_aa_choice::SettingsFor(value);
+  Option shown = row;
+  const bool metalfx = settings.upscaler != "off";
+  shown.key = metalfx ? "mgr_upscaler" : "mgr_msaa";
+  return {shown, metalfx ? settings.upscaler : settings.msaa};
+}
 void UpdatePicture(uint8_t* base) {
   // Mods have nothing to picture, and the cheats need none.
   if (menu.page == Page::Mods || menu.page == Page::Cheats) {
@@ -394,8 +425,7 @@ void UpdatePicture(uint8_t* base) {
     const uint32_t node = Node(base, menu.object, kPictureNode);
     if (!node || !menu.picture.Attach(base, U32(base, node + kNodeWidget))) return;
   }
-  const Option& option = Options()[menu.row];
-  const std::string value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
+  const auto [option, value] = PictureRow(Options()[menu.row]);
   if (menu.shown_key != option.key || menu.shown_value != value) {
     // Hiding the sprite node does not stop it drawing and the frame is part of
     // the image, so a row with nothing to show gets a clear image.
@@ -507,19 +537,17 @@ void Labels(uint8_t* base) {
   if (OnRow("mgr_frame_rate") && rex::cvar::GetFlagByName("mgr_frame_rate") == "display")
     wrapped = "This screen: " + std::to_string(MgrDisplayRefreshHz()) + " Hz.";
   if (OnRow("mgr_transparency_aa") && rex::cvar::GetFlagByName("mgr_msaa") == "0")
-    wrapped = "Needs anti-aliasing.";
+    wrapped = "Needs MSAA.";
   // The renderer drops MetalFX when it can't upscale to this resolution, and
   // MSAA while it upscales; say so instead of showing a choice that is not used.
   if (mgrn::NativeRendererActive()) {
     const bool upscaler_wanted = rex::cvar::GetFlagByName("mgr_upscaler") != "off";
-    if (OnRow("mgr_upscaler") && upscaler_wanted && !mgrn::MgrNativeUpscalerActive())
-      wrapped = "Off: not available at this resolution.";
-    if (OnRow("mgr_msaa") && mgrn::MgrNativeUpscalerActive())
-      wrapped = "Off while upscaling is on.";
+    if (OnRow("mgr_anti_aliasing") && upscaler_wanted && !mgrn::MgrNativeUpscalerActive())
+      wrapped = "MetalFX off: not available at this resolution.";
     if (OnRow("mgr_global_illumination") &&
         rex::cvar::GetFlagByName("mgr_global_illumination") != "off" &&
         !mgrn::MgrNativeUpscalerActive() && rex::cvar::GetFlagByName("mgr_msaa") != "0")
-      wrapped = "Off: needs upscaling, or no anti-aliasing.";
+      wrapped = "Off: needs MetalFX, or anti-aliasing off.";
   }
   if (menu.page == Page::Controls) wrapped = ControlsHelp(wrapped);
   size_t start = 0;
@@ -576,6 +604,19 @@ void PlacePicture(uint8_t* base) {
   if (!node) return;
   const uint32_t retail = menu.moved_x.try_emplace(node, U32(base, node + kNodeX)).first->second;
   W32(base, node + kNodeX, std::bit_cast<uint32_t>(std::bit_cast<float>(retail) + kPictureShiftX));
+}
+// MGR_OPTIONS_START_PAGE=<video|misc|controls|cheats|mods> (scripted test runs)
+// opens Options on that page instead of the category list.
+Page StartPage() {
+  const char* name = std::getenv("MGR_OPTIONS_START_PAGE");
+  if (!name) return Page::Categories;
+  for (size_t i = 0; i < std::size(kCustomPages); ++i) {
+    std::string label = kCategories[kFirstCustomCategory + i];
+    std::transform(label.begin(), label.end(), label.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    if (label == name) return kCustomPages[i];
+  }
+  return Page::Categories;
 }
 void CustomPage(PPCContext& ctx, uint8_t* base, Page page, int row = 0) {
   if (page == Page::Mods) RefreshMods();
@@ -691,15 +732,14 @@ bool Enabled() {
 mgr_options_confirm::Settings VideoValues() {
   mgr_options_confirm::Settings values;
   for (const auto& option : mgr_options_rows::VideoRows())
-    values.push_back(
-        {option.key, IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key)});
+    values.push_back({option.key, OptionValue(option)});
   return values;
 }
 void Undo(const mgr_options_confirm::Settings& changes) {
   for (const auto& change : changes) {
     if (change.key == mgr_options_rows::kInternalResolution.key) {
       menu.pending_scale = change.value == rex::cvar::GetFlagByName(change.key) ? "" : change.value;
-    } else if (rex::cvar::SetFlagByName(change.key, change.value)) {
+    } else if (SetOptionValue(change.key, change.value)) {
       menu.dirty = true;
     }
     std::fprintf(stderr, "[mgr-native-options] reverted %s=%s\n", change.key.c_str(),
@@ -851,7 +891,7 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   if (menu.row >= int(Options().size()) || Options()[menu.row].choices.empty()) return;
   const auto& option = Options()[menu.row];
   const bool deferred = IsDeferred(option);
-  const std::string current = deferred ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
+  const std::string current = OptionValue(option);
   const size_t i = size_t(std::max(0, ChoiceIndex(option.choices, current)));
   const size_t next = (i + (right ? 1 : option.choices.size() - 1)) % option.choices.size();
   if (deferred) {
@@ -859,7 +899,7 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
     menu.pending_scale = value == rex::cvar::GetFlagByName(option.key) ? "" : std::string(value);
     Sound(ctx, base, kSoundMove);
     std::fprintf(stderr, "[mgr-native-options] pending %s=%s\n", option.key, option.choices[next].value);
-  } else if (rex::cvar::SetFlagByName(option.key, option.choices[next].value)) {
+  } else if (SetOptionValue(option.key, option.choices[next].value)) {
     menu.dirty = true; Sound(ctx, base, kSoundMove);
     std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", option.key,
                  option.choices[next].value);
@@ -896,7 +936,7 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
     if (phase > 1 || !Node(base, object, U32(base, object + kGroupContainers))) return false;
     menu.ready = true;
     MgrDumpOptionsLayout(base, menu.object);
-    CustomPage(ctx, base, Page::Categories);
+    CustomPage(ctx, base, StartPage());
     PlaceCursor(ctx, base);
     return phase == 1;
   }
