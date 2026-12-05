@@ -49,6 +49,7 @@ REX_EXTERN(Game_UiPlayAnimation);  // Ui::playAnimation(ui, node, state)
 REX_EXTERN(Game_OptionGroupSelectRow);  // OptionGroup::selectRow(group, absolute row, selected)
 REX_EXTERN(Game_OptionGroupSetActive);  // OptionGroup::setActive(group, active)
 REX_EXTERN(Game_PlayMenuSound);  // native menu sound, shared-string argument
+REX_EXTERN(Game_OptionsControllerDiagram);  // legend of a controller type
 REX_EXTERN(Game_OptionsDescriptionUpdate);  // existing description animation/update
 #ifdef Game_OptionsRowHelpText
 REX_EXTERN(Game_OptionsRowHelpText);  // existing help text for a retail row
@@ -111,12 +112,15 @@ constexpr float kHelpTallShift = 26.0f;
 // OptionGroup node ids for the two System slider bars (built by 82C44810).
 // Audio has three sliders, so up to 30 segments (the group struct ends at +268).
 constexpr uint32_t kSliderSegmentIds = 136, kSliderSegments = 30;
-enum class Page { Categories, Retail, Video, Misc, Controls, Cheats, Mods };
-// The first three categories are the retail System/Display/Audio groups.
-constexpr const char* kCategories[] = {"SYSTEM", "DISPLAY", "AUDIO", "VIDEO", "MISC", "CONTROLS",
-                                       "CHEATS", "MODS"};
-constexpr int kFirstCustomCategory = 3;
-constexpr Page kCustomPages[] = {Page::Video, Page::Misc, Page::Controls, Page::Cheats, Page::Mods};
+enum class Page { Categories, Retail, Game, Video, Controls, Cheats, Mods };
+// AUDIO is the retail sound group (sliders); the retail System and Display rows
+// are on the Game and Video pages (mgr_options_rows.cpp).
+constexpr const char* kCategories[] = {"GAME", "VIDEO", "AUDIO", "CONTROLS", "CHEATS", "MODS"};
+constexpr Page kCategoryPages[] = {Page::Game,     Page::Video,  Page::Retail,
+                                   Page::Controls, Page::Cheats, Page::Mods};
+static_assert(std::size(kCategories) == std::size(kCategoryPages));
+constexpr int kAudioCategory = 2, kAudioGroup = 2;
+constexpr std::string_view kControllerRow = "retail_controller";
 // Row slots per page, stacked in the retail list's three groups. System has 6;
 // Display and Audio each have 5 text slots, of which retail uses 3. Longer pages
 // scroll through them.
@@ -145,6 +149,7 @@ int RetailLocal(int slot) { return SlotLocal(slot) + kGroupSkip[SlotGroup(slot)]
 
 struct Menu {
   uint32_t object = 0;
+  uint8_t* base = nullptr;  // guest memory, for rows that edit retail bytes
   Page page = Page::Categories;
   // row indexes Options(); scroll is the option shown in the first slot.
   int row = 0, category = 0, scroll = 0;
@@ -303,7 +308,7 @@ void RefreshMods() {
 std::span<const Option> Options() {
   switch (menu.page) {
     case Page::Video: return mgr_options_rows::VideoRows();
-    case Page::Misc: return mgr_options_rows::MiscRows();
+    case Page::Game: return mgr_options_rows::GameRows();
     case Page::Controls: return mgr_options_rows::ControlRows();
     case Page::Cheats: return mgr_options_rows::CheatRows();
     case Page::Mods:
@@ -315,7 +320,7 @@ std::span<const Option> Options() {
 const char* PageTitle() {
   switch (menu.page) {
     case Page::Video: return "VIDEO";
-    case Page::Misc: return "MISC";
+    case Page::Game: return "GAME";
     case Page::Controls: return "CONTROLS";
     case Page::Cheats: return "CHEATS";
     case Page::Mods: return "MODS";
@@ -341,6 +346,8 @@ std::string RequestedScale() {
 // A row's current value. ANTI-ALIASING has no cvar of its own: it is read from
 // mgr_msaa and mgr_upscaler (mgr_aa_choice.h).
 std::string OptionValue(const Option& option) {
+  if (option.retail_byte != mgr_options_rows::kNoRetailByte)
+    return std::to_string(menu.base[menu.object + kWorkOptions + option.retail_byte]);
   if (IsDeferred(option)) return RequestedScale();
   if (option.key == mgr_aa_choice::kKey)
     return mgr_aa_choice::ValueOf(rex::cvar::GetFlagByName("mgr_msaa"),
@@ -421,6 +428,7 @@ void UpdatePicture(uint8_t* base) {
   }
   const bool wanted = menu.page != Page::Categories && menu.row < int(Options().size());
   if (!wanted) { Visible(base, menu.object, kPictureNode, false); return; }
+  if (OnRow(kControllerRow)) return;  // ShowControllerRow draws the retail diagram
   if (!menu.picture.Attached()) {
     const uint32_t node = Node(base, menu.object, kPictureNode);
     if (!node || !menu.picture.Attach(base, U32(base, node + kNodeWidget))) return;
@@ -605,16 +613,36 @@ void PlacePicture(uint8_t* base) {
   const uint32_t retail = menu.moved_x.try_emplace(node, U32(base, node + kNodeX)).first->second;
   W32(base, node + kNodeX, std::bit_cast<uint32_t>(std::bit_cast<float>(retail) + kPictureShiftX));
 }
-// MGR_OPTIONS_START_PAGE=<video|misc|controls|cheats|mods> (scripted test runs)
+// The CONTROLLER row shows the retail controller diagram and legend where the
+// other rows show their picture.
+void ShowControllerRow(PPCContext& ctx, uint8_t* base) {
+  const bool shown = menu.page == Page::Game && OnRow(kControllerRow);
+  if (shown) {
+    menu.picture.Restore(base);
+    menu.shown_key.clear();
+    menu.shown_value.clear();
+    const uint32_t node = Node(base, menu.object, kPictureNode);
+    const auto moved = menu.moved_x.find(node);
+    if (moved != menu.moved_x.end()) W32(base, node + kNodeX, moved->second);
+    ControllerDiagram(base, true);
+    Call(ctx, base, Game_OptionsControllerDiagram, menu.object, base[menu.object + kWorkOptions]);
+    return;
+  }
+  ControllerDiagram(base, false);
+  PlacePicture(base);
+  UpdatePicture(base);
+}
+// MGR_OPTIONS_START_PAGE=<game|video|controls|cheats|mods> (scripted test runs)
 // opens Options on that page instead of the category list.
 Page StartPage() {
   const char* name = std::getenv("MGR_OPTIONS_START_PAGE");
   if (!name) return Page::Categories;
-  for (size_t i = 0; i < std::size(kCustomPages); ++i) {
-    std::string label = kCategories[kFirstCustomCategory + i];
+  for (size_t i = 0; i < std::size(kCategories); ++i) {
+    if (kCategoryPages[i] == Page::Retail) continue;
+    std::string label = kCategories[i];
     std::transform(label.begin(), label.end(), label.begin(),
                    [](unsigned char c) { return char(std::tolower(c)); });
-    if (label == name) return kCustomPages[i];
+    if (label == name) return kCategoryPages[i];
   }
   return Page::Categories;
 }
@@ -632,28 +660,32 @@ void CustomPage(PPCContext& ctx, uint8_t* base, Page page, int row = 0) {
   for (int i = 0; i < kVisibleRows; ++i) Highlight(ctx, base, i, false);
   Highlight(ctx, base, Slot(), true);
   Labels(base);
+  ShowControllerRow(ctx, base);
   ScaleCursor(base);
   MoveCursor(base, CustomCursorY(Slot()));
   base[menu.object + kRow] = uint8_t(Slot()); base[menu.object + kRowChanged] = 1;
   std::fprintf(stderr, "[mgr-native-options] page=%d row=%d\n", int(page), row);
 }
-void RetailPage(PPCContext& ctx, uint8_t* base, int category) {
+// The retail Audio view: its rows and sliders stay retail.
+void RetailPage(PPCContext& ctx, uint8_t* base) {
   Restore(base); menu.page = Page::Retail;
-  const int row = category == 0 ? 0 : category == 1 ? 6 : 9;
+  constexpr int row = kSoundFirstRow;
   base[menu.object + kRow] = uint8_t(row); base[menu.object + kRowChanged] = 1;
   // Keep the retail view and handlers intact, including its original scrolling.
-  for (int i = 0; i < 3; ++i) Call(ctx, base, Game_OptionGroupSetActive, menu.object + kGroupOffsets[i], i == category);
+  for (int i = 0; i < 3; ++i)
+    Call(ctx, base, Game_OptionGroupSetActive, menu.object + kGroupOffsets[i], i == kAudioGroup);
   for (int i = 0; i < 12; ++i) {
     const int group = i < 6 ? 0 : i < 9 ? 1 : 2;
     Call(ctx, base, Game_OptionGroupSelectRow, menu.object + kGroupOffsets[group], i, i == row);
   }
-  // Show only this category: hide the other groups and lift this one into the
-  // first group's slot. Restore() puts both back.
+  // Show only the sound group: hide the others and lift it into the first
+  // group's slot. Restore() puts both back.
   for (int k = 0; k < 3; ++k)
-    Visible(base, menu.object, U32(base, menu.object + kGroupContainers + k * 4), k == category);
-  ControllerDiagram(base, category == 0);
-  const uint32_t container = Node(base, menu.object, U32(base, menu.object + kGroupContainers + category * 4));
-  if (category > 0 && container) {
+    Visible(base, menu.object, U32(base, menu.object + kGroupContainers + k * 4), k == kAudioGroup);
+  ControllerDiagram(base, false);
+  const uint32_t container =
+      Node(base, menu.object, U32(base, menu.object + kGroupContainers + kAudioGroup * 4));
+  if (container) {
     menu.lifted_node = container; menu.lifted_y = U32(base, container + kNodeY);
     menu.cursor_bias = CursorY(row);
     W32(base, container + kNodeY,
@@ -664,19 +696,18 @@ void RetailPage(PPCContext& ctx, uint8_t* base, int category) {
 #endif
   MoveCursor(base, CursorY(row));
   PlaceCursor(ctx, base);
-  std::fprintf(stderr, "[mgr-native-options] retail category=%d row=%d lift=%.1f\n", category, row,
+  std::fprintf(stderr, "[mgr-native-options] retail audio row=%d lift=%.1f\n", row,
                menu.cursor_bias);
 }
 // Retail up/down crosses into the neighbouring group at its first/last row;
 // wrap inside the shown category instead. In-group moves stay retail.
 bool RetailWrap(PPCContext& ctx, uint8_t* base, bool up, bool down) {
   if (!up && !down) return false;
-  constexpr int kFirst[] = {0, kDisplayFirstRow, kSoundFirstRow}, kLast[] = {kDisplayFirstRow - 1, kSoundFirstRow - 1, 11};
+  constexpr int first = kSoundFirstRow, last = 11;
   const int row = int8_t(base[menu.object + kRow]);
-  const int first = kFirst[menu.category], last = kLast[menu.category];
   if (!((down && row == last) || (up && row == first))) return false;
   const int next = down ? first : last;
-  const uint32_t group = menu.object + kGroupOffsets[menu.category];
+  const uint32_t group = menu.object + kGroupOffsets[kAudioGroup];
   Call(ctx, base, Game_OptionGroupSelectRow, group, uint32_t(row), 0);
   Call(ctx, base, Game_OptionGroupSelectRow, group, uint32_t(next), 1);
   base[menu.object + kRow] = uint8_t(next); base[menu.object + kRowChanged] = 1;
@@ -732,7 +763,8 @@ bool Enabled() {
 mgr_options_confirm::Settings VideoValues() {
   mgr_options_confirm::Settings values;
   for (const auto& option : mgr_options_rows::VideoRows())
-    values.push_back({option.key, OptionValue(option)});
+    if (option.retail_byte == mgr_options_rows::kNoRetailByte)
+      values.push_back({option.key, OptionValue(option)});
   return values;
 }
 void Undo(const mgr_options_confirm::Settings& changes) {
@@ -819,8 +851,10 @@ void Navigate(PPCContext& ctx, uint8_t* base, bool down) {
 }
 void EnterCategory(PPCContext& ctx, uint8_t* base) {
   menu.category = menu.row;
-  if (menu.row < kFirstCustomCategory) RetailPage(ctx, base, menu.row);
-  else CustomPage(ctx, base, kCustomPages[menu.row - kFirstCustomCategory]);
+  if (menu.row == kAudioCategory)
+    RetailPage(ctx, base);
+  else
+    CustomPage(ctx, base, kCategoryPages[menu.row]);
   if (menu.page == Page::Video) menu.video_entry = VideoValues();
   Sound(ctx, base, kSoundSelect);
 }
@@ -910,7 +944,14 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   const std::string current = OptionValue(option);
   const size_t i = size_t(std::max(0, ChoiceIndex(option.choices, current)));
   const size_t next = (i + (right ? 1 : option.choices.size() - 1)) % option.choices.size();
-  if (deferred) {
+  if (option.retail_byte != mgr_options_rows::kNoRetailByte) {
+    // Retail saves and applies the changed bytes when Options is left.
+    base[menu.object + kWorkOptions + option.retail_byte] =
+        uint8_t(std::atoi(option.choices[next].value));
+    Sound(ctx, base, kSoundMove);
+    std::fprintf(stderr, "[mgr-native-options] set %s=%s\n", option.key,
+                 option.choices[next].value);
+  } else if (deferred) {
     const std::string_view value = option.choices[next].value;
     menu.pending_scale = value == rex::cvar::GetFlagByName(option.key) ? "" : std::string(value);
     Sound(ctx, base, kSoundMove);
@@ -944,6 +985,7 @@ void MgrNativeOptionsBegin(PPCContext&, uint8_t* base, uint32_t object) {
 
 bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
   if (!Enabled() || object != menu.object) return false;
+  menu.base = base;
   // Phase 0 is the retail fade-in. It only ramps alpha (never node+944 or the
   // text contexts), so the custom page is installed before it is first drawn.
   const uint8_t phase = base[object + kPhase];
@@ -979,6 +1021,9 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
   } else if (menu.page != Page::Categories && (repeat & (kRepeatLeft | kRepeatRight)))
     AdjustOption(ctx, base, repeat & kRepeatRight);
   if (menu.page != Page::Retail) Labels(base);
+  // After a move or a change: the CONTROLLER row swaps the picture for the diagram.
+  if (menu.page == Page::Game && (up || down || (repeat & (kRepeatLeft | kRepeatRight))))
+    ShowControllerRow(ctx, base);
   PlaceCursor(ctx, base);
   Call(ctx, base, Game_OptionsDescriptionUpdate, U32(base, object + kDescription));
   return true;
