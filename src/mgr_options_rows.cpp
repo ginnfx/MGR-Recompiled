@@ -235,6 +235,17 @@ std::span<const Option> VideoRows() {
   static const std::vector<Option> rows = ForRenderer(kVideo);
   return rows;
 }
+std::span<const Option> VideoRowsWithoutMsaa() {
+  static const std::vector<Option> rows = [] {
+    std::vector<Option> shown;
+    const auto all = VideoRows();
+    std::copy_if(all.begin(), all.end(), std::back_inserter(shown), [](const Option& option) {
+      return std::string_view(option.key) != "mgr_transparency_aa";
+    });
+    return shown;
+  }();
+  return rows;
+}
 std::span<const Option> GameRows() {
   static const std::vector<Option> rows = ForRenderer(kGame);
   return rows;
