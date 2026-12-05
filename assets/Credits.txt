@@ -1,0 +1,17 @@
+Metal Gear Rising: Revengeance is by PlatinumGames and Konami
+This app is not affiliated with or endorsed by either
+
+Built with
+ReXGlue SDK, on work from Xenia
+re:Blue renderer, plume and XenosRecomp
+MoltenVK and the Vulkan Loader
+SDL, FFmpeg, Dear ImGui and Sparkle
+Josefin Sans and IBM Plex fonts
+
+Ideas and references
+PC Fix and SilentPatchMGR for the skip options
+CruelerThanDAT for the DAT layout
+
+Option pictures are captures from the game
+
+Full licenses are in THIRD_PARTY_NOTICES inside the app
