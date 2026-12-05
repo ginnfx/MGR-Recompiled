@@ -55,7 +55,6 @@ const Option kVideo[] = {
      Renderer::Native},
     {"mgr_aspect_ratio", "ASPECT RATIO", "16:10 shows more above and below.", kAspect,
      Renderer::Native},
-    {"present_letterbox", "PRESERVE ASPECT RATIO", "Black bars instead of stretching.", kBool},
     {"mgr_vsync", "VSYNC", "Stops tearing.", kBool},
     {"mgr_frame_rate", "FRAME RATE", "60 is the original.", kRate},
     {"vulkan_nonblocking_guest_present", "FRAME PACING", "", kPacing, Renderer::Xenos},

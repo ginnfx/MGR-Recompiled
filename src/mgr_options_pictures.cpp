@@ -171,22 +171,6 @@ void ShadowResolution(Canvas& c, std::string_view value) {
   GridLines(c, 130, 208, 224, 64, step);
 }
 
-void AspectRatio(Canvas& c, std::string_view value) {
-  const bool keep = IsOn(value);
-  c.Frame(30, 90, 340, 142, 4, kDim);
-  if (keep) {
-    c.Rect(122, 98, 156, 126, Tint(kInk, 0.35f));
-    c.Disc(200, 161, 38, kInk);
-  } else {
-    c.Rect(38, 98, 324, 126, Tint(kInk, 0.35f));
-    c.Shape(120, 125, 280, 197, kInk, [](float px, float py) {
-      const float dx = (px - 200) / 80, dy = (py - 161) / 38;
-      return (std::hypot(dx, dy) - 1.0f) * 38;
-    });
-  }
-  Toggle(c, 200, 270, keep);
-}
-
 void Vsync(Canvas& c, std::string_view value) {
   const bool on = IsOn(value);
   const float tear = on ? 0.0f : 34.0f;
@@ -368,7 +352,6 @@ constexpr Scene kScenes[] = {
     {"mgr_transparency_aa", TransparencyAa},
     {"mgr_shadow_resolution", ShadowResolution},
     {"mgr_aspect_ratio", PictureShape},
-    {"present_letterbox", AspectRatio},
     {"mgr_vsync", Vsync},
     {"mgr_frame_rate", FrameRate},
     {"mgr_brightness", Brightness},

@@ -65,10 +65,7 @@ i32 Settings::Anisotropy() const {
 
 bool Settings::Vsync() const { return Flag("mgr_vsync") != "false"; }
 
-i32 Settings::AspectRatio() const {
-  return static_cast<i32>(Flag("present_letterbox") == "false" ? AspectMode::Stretch
-                                                               : AspectMode::Original);
-}
+i32 Settings::AspectRatio() const { return static_cast<i32>(AspectMode::Original); }
 
 bool Settings::PSOPrecache() const {
   static const bool enabled = [] {
