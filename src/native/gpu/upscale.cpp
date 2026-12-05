@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <plume_render_interface.h>
+#include <rex/cvar.h>
 
 #include "core/logging.h"
 #include "core/memory_helpers.h"
@@ -20,6 +21,10 @@
 #include "gpu/metalfx.h"
 #include "gpu/settings.h"
 #include "gpu/upscale_math.h"
+
+REXCVAR_DEFINE_BOOL(mgr_metalfx_reactive, true, "MGR/Graphics",
+                    "MetalFX takes the current frame where depth moved on its own (characters), "
+                    "instead of blending in a trail");
 
 namespace mgrn::gpu::upscale {
 
@@ -192,6 +197,7 @@ metalfx::Frame BuildFrame(const Upscale &u, GuestTexture *color, GuestTexture *d
   if (frame.reset)
     reproject = kIdentity;
   std::copy(reproject.begin(), reproject.end(), frame.reproject);
+  frame.reactive = REXCVAR_GET(mgr_metalfx_reactive);
   return frame;
 }
 
