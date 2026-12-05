@@ -108,6 +108,15 @@ Releases need dmgbuild (`pip install dmgbuild==1.6.5`), `scripts/release.sh` exp
 
 Want to help? , read [CONTRIBUTING.md](CONTRIBUTING.md)
 
+## Credits
+
+[ReXGlue](https://github.com/rexglue/rexglue-sdk) and Xenia
+re:Blue, plume and [XenosRecomp](https://github.com/hedge-dev/XenosRecomp)
+MoltenVK, SDL, FFmpeg, Dear ImGui, Sparkle
+PC Fix and SilentPatchMGR for the skip options
+CruelerThanDAT for the DAT layout
+Also in the app under **About**
+
 ## License
 
 GPL-3.0, see `LICENSE` and `THIRD_PARTY_NOTICES`

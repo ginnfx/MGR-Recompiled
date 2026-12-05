@@ -27,7 +27,7 @@ STEP = 30  # frames between inputs
 OPTIONS_ROW = 3  # Continue, Story, VR, Options
 VIDEO_CATEGORY = 1  # GAME, VIDEO, AUDIO, CONTROLS
 CONTROLS_FROM_GAME = 3
-SKIPPED = {"fullscreen"}
+SKIPPED = {"mgr_window_mode"}
 ROW = re.compile(r'^\s*\{"([a-z0-9_]+)",\s*"[^"]*"')
 
 

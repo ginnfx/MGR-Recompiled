@@ -16,6 +16,8 @@
 #include <rex/graphics/video_mode_util.h>
 #include <rex/ui/window.h>
 
+#include <SDL3/SDL_hints.h>
+
 #include <array>
 #include <cstdio>
 #include <fstream>
@@ -38,6 +40,8 @@ REXCVAR_DEFINE_STRING(mgr_frame_rate, "60", "MGR/Display",
 // The SDK's `vsync` cvar is the guest retrace clock, not display sync: the
 // presenter picks IMMEDIATE (tearing) whenever it is allowed. This is the real
 // display option; it maps to the swapchain present mode (FIFO when on).
+REXCVAR_DEFINE_BOOL(mgr_fullscreen_spaces, true, "MGR/Display",
+                    "Fullscreen gets its own macOS Space. Off is a borderless window");
 REXCVAR_DEFINE_BOOL(mgr_vsync, true, "MGR/Display",
                     "Display VSync: present in step with the display refresh (no tearing). "
                     "Off allows tearing for lower latency. Applies immediately");
@@ -167,6 +171,13 @@ void ApplyStartupOptions() {
   SetCvar("draw_resolution_scale_y", three_halves ? "3" : xenos_scale);
   SetCvar("draw_resolution_scale_denominator", three_halves ? "2" : "1");
 }
+// SDL reads this when the window goes fullscreen: "0" is a borderless window
+// over the desktop instead of a separate Space.
+void ApplyFullscreenSpaces() {
+  SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES,
+              rex::cvar::GetFlagByName("mgr_fullscreen_spaces") == "false" ? "0" : "1");
+}
+
 }  // namespace
 
 void MgrApplyOutputResolution(rex::ui::Window* window) {
@@ -186,6 +197,14 @@ void MgrApplyOutputResolution(rex::ui::Window* window) {
 }
 
 void MgrApplySettings() {
+  ApplyFullscreenSpaces();
+  static bool watching = false;
+  if (!watching) {
+    watching = true;
+    rex::cvar::RegisterChangeCallback(
+        "mgr_fullscreen_spaces",
+        [](std::string_view, std::string_view) { ApplyFullscreenSpaces(); });
+  }
   // Import the old launcher environment as a startup choice, not a permanent
   // override: the live options must still be able to return to original timing.
   const char* legacy_fps = std::getenv("MGR_EXPERIMENTAL_FPS");
