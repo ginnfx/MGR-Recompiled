@@ -379,7 +379,7 @@ add_executable(mgr_mods_checks EXCLUDE_FROM_ALL tests/mods_test.cpp src/mgr_mods
 target_include_directories(mgr_mods_checks PRIVATE src)
 target_compile_options(mgr_mods_checks PRIVATE -UNDEBUG)
 add_executable(mgr_modtools_checks EXCLUDE_FROM_ALL tests/modtools_test.cpp src/mgr_modtools.cpp
-               src/mgr_mods_report.cpp)
+               src/mgr_mods_paths.cpp src/mgr_mods_report.cpp)
 target_include_directories(mgr_modtools_checks PRIVATE src)
 target_compile_options(mgr_modtools_checks PRIVATE -UNDEBUG)
 add_executable(mgr_uninstall_checks EXCLUDE_FROM_ALL tests/uninstall_test.cpp src/mgr_uninstall.cpp)

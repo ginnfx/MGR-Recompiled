@@ -216,6 +216,9 @@ namespace {
 
 void PickAndConvert(const Context& context);
 
+// What to do once the mod tools are in place.
+using AfterDownload = std::function<void(const Context&)>;
+
 void ShowConversionResult(const TaskResult& result, const fs::path& input, const fs::path& out_dir) {
   NSString* name = ToNS(input.filename().empty() ? input.parent_path().filename().string()
                                                  : input.filename().string());
@@ -289,7 +292,7 @@ void PickAndConvert(const Context& context) {
   Convert(context, input);
 }
 
-void Download(const Context& context, const Source& source) {
+void Download(const Context& context, const Source& source, const AfterDownload& after) {
   NSString* text = [NSString stringWithFormat:@"Downloading the mod tools (%s)…", kDownloadSize];
   MgrModToolsProgress* progress = [[MgrModToolsProgress alloc] initWithText:text cancellable:YES];
   __block NSURLSessionDownloadTask* task = nil;
@@ -315,7 +318,7 @@ void Download(const Context& context, const Source& source) {
               return;
             }
             REXLOG_INFO("Mod tools: installed {} in {}", context.app_version, context.tools.dir.string());
-            PickAndConvert(context);
+            after(context);
           });
         }];
   progress.onCancel = ^{ [task cancel]; };
@@ -328,7 +331,7 @@ void Download(const Context& context, const Source& source) {
   [task resume];
 }
 
-void OfferDownload(const Context& context) {
+void OfferDownload(const Context& context, const AfterDownload& after = PickAndConvert) {
   const auto source = DownloadSource();
   if (!source) {
     ShowProblem(@"This build has no mod tools download",
@@ -339,7 +342,55 @@ void OfferDownload(const Context& context) {
       stringWithFormat:@"The mod tools are an optional download (%s). The game, your saves and settings are not touched.",
                        kDownloadSize];
   if (Ask(@"Converting PC mods needs the mod tools", detail, @[ @"Download", @"Cancel" ]) == NSAlertFirstButtonReturn)
-    Download(context, *source);
+    Download(context, *source, after);
+}
+
+void ShowInstalled(const fs::path& out_dir) {
+  NSString* title = [NSString stringWithFormat:@"Installed %@", ToNS(out_dir.filename().string())];
+  NSString* detail = @"Restart the game to load it; turn it off in Options > Mods.";
+  if (Ask(title, detail, @[ @"OK", @"Show in Finder" ]) == NSAlertSecondButtonReturn)
+    MgrRevealFolder(out_dir);
+}
+
+void CopyModFolder(const Context& context, const fs::path& input) {
+  const fs::path out_dir = mgr_modtools::NewModFolder(context.mods_root, input);
+  if (out_dir.empty()) {
+    ShowProblem(@"Cannot create the mod folder",
+                @"Every name for this mod is taken. Rename or remove some mods.");
+    return;
+  }
+  NSString* text = [NSString stringWithFormat:@"Copying %@…", ToNS(out_dir.filename().string())];
+  MgrModToolsProgress* progress = [[MgrModToolsProgress alloc] initWithText:text cancellable:NO];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    std::string error;
+    const bool copied = mgr_modtools::InstallModFolder(input, out_dir, &error);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [progress close];
+      if (copied) return ShowInstalled(out_dir);
+      REXLOG_ERROR("Mods: copying {} failed: {}", input.string(), error);
+      ShowProblem(@"Could not install the mod", ToNS(error));
+    });
+  });
+}
+
+void ConvertDropped(const Context& context, const fs::path& input) {
+  if (mgr_modtools::IsInstalled(context.tools, context.app_version)) return Convert(context, input);
+  OfferDownload(context, [input](const Context& ready) { Convert(ready, input); });
+}
+
+void InstallDropped(const fs::path& input) {
+  const Context context = CurrentContext();
+  switch (mgr_modtools::ClassifyDrop(input)) {
+    case mgr_modtools::DropKind::kModFolder: return CopyModFolder(context, input);
+    case mgr_modtools::DropKind::kConvert: return ConvertDropped(context, input);
+    case mgr_modtools::DropKind::kPcSave:
+      return ShowProblem(@"PC saves are not converted here",
+                         @"Convert MGR.sav with tools/mods/mgr_modconv.py from a source checkout "
+                         @"(see the README).");
+    case mgr_modtools::DropKind::kUnsupported:
+      return ShowProblem(@"This is not a mod the game can load",
+                         @"Drop a mod folder, a .zip, a .dat or .dtt file, or a TexMod .tpf pack.");
+  }
 }
 
 }  // namespace
@@ -350,6 +401,14 @@ void MgrConvertPcMod() {
     PickAndConvert(context);
   else
     OfferDownload(context);
+}
+
+void MgrInstallDroppedMod(const std::filesystem::path& input) {
+  const fs::path dropped = input;
+  // Not from inside the event handler: the dialogs run their own event loop.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    InstallDropped(dropped);
+  });
 }
 
 void MgrRevealModsFolder() {

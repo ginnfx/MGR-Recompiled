@@ -37,6 +37,7 @@ Saves, settings and logs: `~/Library/Application Support/MGR-Recompiled/`
 Same paths as inside the game archives (`pl/pl1010.dat`, `ui/ui_title_us.dtt`)
 Turn mods on or off in Options > MODS
 
+Drag a mod folder or PC mod onto the game window to install it
 Convert PC mods first with **Convert PC Mod…** in the app menu
 The first time it downloads the mod tools 
 Works on a mod folder, a `.zip`, a single `.dat`/`.dtt`, a TexMod `.tpf` pack or a PC `MGR.sav`
