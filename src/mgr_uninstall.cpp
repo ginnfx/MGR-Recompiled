@@ -100,7 +100,8 @@ Plan MakePlan(const fs::path& data_root) {
   Add(plan, Part::kModTools, "Mod tools",
       {data_root / "modtools", data_root / "modtools.new", data_root / "modtools.old"}, true, seen);
   Add(plan, Part::kMods, "Mods", {data_root / "mods"}, true, seen);
-  Add(plan, Part::kSaves, "Saves and settings", {data_root / "user", data_root / "mgr.toml"}, false, seen);
+  Add(plan, Part::kSaves, "Saves and settings",
+      {data_root / "user", data_root / "user-backups", data_root / "mgr.toml"}, false, seen);
   return plan;
 }
 

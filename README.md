@@ -26,6 +26,8 @@ Mouse camera and cheats are in the game's Options menu
 
 Saves, settings and logs: `~/Library/Application Support/MGR-Recompiled/`
 
+Saves are backed up at each launch, the last 10 are kept. **Restore Save Backup…** in the app menu puts one back
+
 ## Bugs
 
 [Report a bug here](https://github.com/ginnfx/MGR-Recompiled/issues/new?template=bug.yml),
