@@ -48,5 +48,7 @@ int main() {
 
   assert(Period(120) > milliseconds(8) && Period(120) < milliseconds(9));
   std::puts("frame_pace: ok");
+  // Variable refresh screens cap a little under their highest rate.
+  assert(VrrCapHz(120) == 116 && VrrCapHz(144) == 139 && VrrCapHz(240) == 232);
   return 0;
 }

@@ -46,6 +46,10 @@ inline Rate RateFor(std::string_view value, uint32_t display_hz) {
   return {hz, hz, false};
 }
 
+// A cap about 3% under a variable refresh screen's highest rate keeps frames
+// inside its range, so they show when done instead of waiting for vsync.
+inline uint32_t VrrCapHz(uint32_t max_hz) { return max_hz * 97 / 100; }
+
 inline Clock::duration Period(uint32_t cap_hz) {
   return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / cap_hz));
 }
