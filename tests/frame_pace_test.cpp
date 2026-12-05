@@ -17,6 +17,17 @@ int main() {
   assert(RateFor("display", 120).cap_hz == 120 && RateFor("display", 144).refresh_hz == 144);
   assert(RateFor("display", 60).original && RateFor("display", 0).original);
   assert(RateFor("display", 500).refresh_hz == kMaxRefreshHz);
+  // Custom rates: below 60 keep the game's 60 Hz timing and cap the host;
+  // above 60 run the guest at that rate. Out of range falls back to 60.
+  const Rate forty = RateFor("40", 120);
+  assert(!forty.original && forty.refresh_hz == 60 && forty.cap_hz == 40);
+  const Rate fifty = RateFor("50", 60);
+  assert(fifty.refresh_hz == 60 && fifty.cap_hz == 50);
+  const Rate ninety = RateFor("90", 60);
+  assert(ninety.refresh_hz == 90 && ninety.cap_hz == 90 && !ninety.original);
+  assert(RateFor("144", 60).refresh_hz == 144);
+  assert(RateFor("29", 60).original && RateFor("241", 60).original && RateFor("4x", 60).original);
+  assert(RateFor("", 60).original && RateFor("60", 120).cap_hz == 0);
   const Rate unlocked = RateFor("unlocked", 60);
   assert(unlocked.refresh_hz == kMaxRefreshHz && unlocked.cap_hz == 0 && !unlocked.original);
 

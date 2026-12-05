@@ -200,7 +200,9 @@ void Vsync(Canvas& c, std::string_view value) {
 }
 
 void FrameRate(Canvas& c, std::string_view value) {
-  const int ticks = value == "60" ? 6 : value == "120" ? 12 : 24;
+  // One tick per 10 frames per second; unlocked and display draw the most.
+  const double fps = Number(value, 0);
+  const int ticks = fps > 0 ? std::clamp(int(fps / 10), 3, 24) : 24;
   c.Line({40, 200}, {360, 200}, 3, kDim);
   for (int i = 0; i <= ticks; ++i) {
     const float t = float(i) / float(ticks);
