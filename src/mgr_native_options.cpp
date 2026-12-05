@@ -388,6 +388,10 @@ void UpdatePicture(uint8_t* base) {
     if (!node || !menu.picture.Attach(base, U32(base, node + kNodeWidget))) return;
   }
   const Option& option = Options()[menu.row];
+  if (!mgr_pictures::HasPicture(option.key)) {
+    Visible(base, menu.object, kPictureNode, false);
+    return;
+  }
   const std::string value = IsDeferred(option) ? RequestedScale() : rex::cvar::GetFlagByName(option.key);
   if (menu.shown_key != option.key || menu.shown_value != value) {
     const auto photo = LoadPhoto(option, value);

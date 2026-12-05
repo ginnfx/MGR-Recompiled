@@ -33,6 +33,10 @@ struct Photo {
 std::vector<uint8_t> RenderOptionPicture(std::string_view key, std::string_view value,
                                          const Photo* photo = nullptr);
 
+// False for rows a picture cannot show (fullscreen, frame rate, mouse, skips...):
+// the Options page hides the side picture on them.
+bool HasPicture(std::string_view key);
+
 // "<key>_<value>.jpg", or empty when the value cannot be a plain file name.
 std::string PhotoFileName(std::string_view key, std::string_view value);
 

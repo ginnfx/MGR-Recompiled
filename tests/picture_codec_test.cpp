@@ -176,6 +176,16 @@ static void PhotoFileNamesFollowTheCvarValue() {
   assert(mgr_pictures::PhotoFileName("mgr_lod", "").empty());
 }
 
+static void RowsWithNothingToShowHaveNoPicture() {
+  for (const char* key :
+       {"fullscreen", "mgr_output_resolution", "mgr_vsync", "mgr_frame_rate", "mnk_mouse",
+        "mnk_sensitivity", "mgr_skip_intro_logos", "mgr_skip_credits"})
+    assert(!mgr_pictures::HasPicture(key));
+  for (const char* key : {"mgr_resolution_scale", "mgr_msaa", "mgr_bloom", "mgr_lod",
+                          "mgr_transparency_aa", "mgr_shadow_resolution", "mgr_prompt_style"})
+    assert(mgr_pictures::HasPicture(key));
+}
+
 int main() {
   if (const char* dir = std::getenv("MGR_PICTURE_DUMP")) { DumpPictures(dir); return 0; }
   TilingMatchesReferenceOffsets();
@@ -186,6 +196,7 @@ int main() {
   EveryOptionPictureRendersAnOpaquePanel();
   PhotoFillsThePanelInsideItsFrame();
   PhotoFileNamesFollowTheCvarValue();
+  RowsWithNothingToShowHaveNoPicture();
   std::puts("picture codec checks passed");
   return 0;
 }
