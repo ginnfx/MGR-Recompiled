@@ -45,6 +45,8 @@ struct Frame {
   bool depth_reversed = true;
   // Drop the history (camera cut, first frame, size change).
   bool reset = false;
+  // Mark pixels whose depth moved on its own as reactive (macOS 14.4+).
+  bool reactive = true;
 };
 
 // Commits one Metal command buffer that writes motion vectors from depth and
