@@ -108,7 +108,9 @@ static void RejectsBadDimensions() {
 // MGR_PICTURE_DUMP=<dir>: write each picture (after the encode/decode round trip) as a PPM,
 // composited over mid grey, to judge the artwork.
 static void DumpPictures(const char* dir) {
-  const struct { const char* key; const char* value;
+  const struct {
+    const char* key;
+    const char* value;
   } views[] = {{"fullscreen", "true"},
                {"fullscreen", "false"},
                {"mgr_output_resolution", "display"},
