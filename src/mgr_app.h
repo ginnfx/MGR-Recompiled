@@ -10,6 +10,7 @@
 #include "mgr_title_update.h"
 #include "mgr_mods.h"
 #include "mgr_modtools_mac.h"
+#include "mgr_background.h"
 
 #include <crt_externs.h>
 #include <unistd.h>
@@ -342,6 +343,8 @@ class MgrApp : public rex::ReXApp {
     MgrTestScriptAttachWindow();  // the window has just opened
     MgrKeyCaptureAttach(window());  // Options > Controls
     MgrStartUpdater();
+    static MgrBackgroundListener background_listener;  // outlives the window
+    window()->AddListener(&background_listener);
     if (bundle_layout_) {
       MgrAddContentMenuItem();
       static ModDropListener drop_listener;  // outlives the window

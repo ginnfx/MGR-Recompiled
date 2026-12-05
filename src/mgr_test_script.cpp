@@ -9,6 +9,7 @@
 //   <frame> mark <text>                            "[mgr-test] frame N mark text"
 //   <frame> set <cvar> <value>                     as the options menu would
 //   <frame> save                                   the options menu's Save
+//   <frame> focus <0|1>                             window focus lost / gained
 //   <frame> quit                                   after pending captures
 //
 // <frame> may be "start+every*count" to repeat an event. '#' starts a comment.
@@ -49,7 +50,7 @@
 
 namespace {
 
-enum class Action { kPress, kStick, kKey, kCapture, kMark, kSet, kSave, kQuit, kMem };
+enum class Action { kPress, kStick, kKey, kCapture, kMark, kSet, kSave, kQuit, kMem, kFocus };
 
 struct Event {
   uint64_t frame;
@@ -124,6 +125,13 @@ bool ParseAction(std::istringstream& in, Event& e) {
     e.lx = int16_t(lx);
     e.ly = int16_t(ly);
     if (!(in >> e.hold)) e.hold = kDefaultHold;
+    return true;
+  }
+  if (verb == "focus") {
+    int gained = 0;
+    if (!(in >> gained)) return false;
+    e.action = Action::kFocus;
+    e.hold = gained != 0;
     return true;
   }
   if (verb == "capture" || verb == "mark") {
@@ -376,6 +384,13 @@ void RunEvent(Script& s, const Event& e, uint64_t frame, bool& quit) {
     if (s.save_handler) s.save_handler();
   } else if (e.action == Action::kMem) {
     LogGuestMemory(frame);
+  } else if (e.action == Action::kFocus) {
+    SDL_Event event{};
+    event.type = e.hold ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
+    event.window.windowID = s.window.load();
+    SDL_PushEvent(&event);
+    std::fprintf(stderr, "[mgr-test] frame %llu focus %d\n", (unsigned long long)frame,
+                 int(e.hold));
   } else if (e.action == Action::kQuit) {
     quit = true;
   }
