@@ -53,6 +53,7 @@ set(MGR_SOURCES
     src/mgr_aspect.cpp
     src/mgr_key_capture.cpp
     src/mgr_options_rows.cpp
+    src/mgr_background.cpp
     src/mgr_options_text.cpp
     src/mgr_options_pictures.cpp
     src/mgr_picture_codec.cpp
