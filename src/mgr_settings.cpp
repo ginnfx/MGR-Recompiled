@@ -126,7 +126,7 @@ void ApplyDisplaySync(bool on) {
 void ApplyFrameRate(std::string_view value) {
   static bool overrides_active = false;
   static std::string saved_vsync;
-  const auto rate = mgr_frame_pace::RateFor(value, MgrDisplayRefreshHz());
+  const auto rate = mgr_frame_pace::RateFor(value, MgrDisplayPacingHz());
   const uint32_t hz = rate.refresh_hz;
   SetCvar("video_mode_refresh_rate", std::to_string(hz));
   if (!rate.original) {
