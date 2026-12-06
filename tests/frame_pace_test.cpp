@@ -48,6 +48,28 @@ int main() {
 
   assert(Period(120) > milliseconds(8) && Period(120) < milliseconds(9));
   std::puts("frame_pace: ok");
+  // Present times for display timing: the pacer's deadline in nanoseconds, 0 (as
+  // soon as possible) without a cap.
+  Pacer presents;
+  const Clock::time_point origin{};
+  assert(PresentTimeNs(presents, origin + milliseconds(5), period) == 5'000'000);
+  assert(PresentTimeNs(presents, origin + milliseconds(7), period) == 15'000'000);
+  assert(PresentTimeNs(presents, origin + milliseconds(30), Clock::duration::zero()) == 0);
+  // Spread of the intervals between presents the display reported.
+  const uint64_t even[] = {0, 10'000'000, 20'000'000, 30'000'000};
+  const PresentSpread flat = SpreadOf(even, 4);
+  assert(flat.intervals == 3 && flat.mean_ms > 9.99 && flat.mean_ms < 10.01);
+  assert(flat.stddev_ms < 0.001 && flat.max_dev_ms < 0.001);
+  const uint64_t uneven[] = {0, 8'000'000, 20'000'000};
+  const PresentSpread jitter = SpreadOf(uneven, 3);
+  assert(jitter.mean_ms > 9.99 && jitter.mean_ms < 10.01);
+  assert(jitter.stddev_ms > 1.99 && jitter.stddev_ms < 2.01);
+  assert(jitter.max_dev_ms > 1.99 && jitter.max_dev_ms < 2.01);
+  // Times that go backwards or repeat are skipped, not wrapped into huge intervals.
+  const uint64_t backwards[] = {20'000'000, 10'000'000, 20'000'000, 20'000'000, 30'000'000};
+  const PresentSpread skipped = SpreadOf(backwards, 5);
+  assert(skipped.intervals == 2 && skipped.mean_ms > 9.99 && skipped.mean_ms < 10.01);
+  assert(SpreadOf(even, 1).intervals == 0 && SpreadOf(even, 0).intervals == 0);
   // Variable refresh screens cap a little under their highest rate.
   assert(VrrCapHz(120) == 116 && VrrCapHz(144) == 139 && VrrCapHz(240) == 232);
   return 0;
