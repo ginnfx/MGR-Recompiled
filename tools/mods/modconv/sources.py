@@ -41,10 +41,11 @@ def default_pc_dir():
 class Sources:
     """x360 and pc are CpkSets (pc may be None). Parsed vanilla archives are cached per path."""
 
-    def __init__(self, x360, pc, media_dir=None):
+    def __init__(self, x360, pc, media_dir=None, sound=None):
         self.x360 = x360
         self.pc = pc
         self.media_dir = media_dir
+        self.sound = sound  # CpkSet of the 360 streamed sound CPKs (media/sound/*.cpk), or None
         self._archives = {}
 
     def x360_with_extras(self):
@@ -72,8 +73,11 @@ class Sources:
         return archive.child(name) if archive else None
 
     def loose(self, path):
-        """Vanilla 360 bytes of a file outside any archive, or None."""
-        return self.x360.read(path.lower()) if self.x360.find(path.lower()) else None
+        """Vanilla 360 bytes of a file outside any archive (data CPKs, then streamed sounds), or None."""
+        for source in (self.x360, self.sound):
+            if source is not None and source.find(path.lower()):
+                return source.read(path.lower())
+        return None
 
     def top_folders(self):
         return {n.split("/", 1)[0] for n in self.x360.names() if "/" in n}
@@ -89,4 +93,5 @@ def open_sources(media_dir, pc_dir):
     if not x360.archives:
         raise SourceError(f"no 360 game data in {media_dir} (pass --game-media)")
     pc = cpk.CpkSet([os.path.join(pc_dir, n) for n in PC_CPK_NAMES]) if pc_dir else None
-    return Sources(x360, pc if pc is not None and pc.archives else None, media_dir)
+    sound = cpk.CpkSet(sorted(glob.glob(os.path.join(glob.escape(media_dir), "sound", "stream*.cpk"))))
+    return Sources(x360, pc if pc is not None and pc.archives else None, media_dir, sound if sound.archives else None)

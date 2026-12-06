@@ -56,7 +56,7 @@ def test_loose_files_get_typed_statuses():
                         "readme.txt": b"hi", "ui/a.bxm": b"x"})
     by = {i.path: i for i in items}
     assert by["scripts/fix.asi"].kind == "code_mod" and by["scripts/fix.asi"].status == rp.FAILED
-    assert by["sound/bgm.wem"].kind == "audio_bank"
+    assert by["sound/bgm.wem"].kind == "audio_codec"
     assert by["x/unknown.zzz"].kind == "unknown_format"
     assert by["readme.txt"].status == rp.SKIPPED
     assert by["ui/a.bxm"].status == rp.CONVERTED
