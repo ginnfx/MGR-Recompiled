@@ -23,6 +23,7 @@
 // once per new, larger id, for driving menus step by step.
 
 #include "mgr_gyro.h"
+#include "mgr_mash_math.h"
 #include "mgr_test_script.h"
 
 #include <rex/cvar.h>
@@ -48,6 +49,13 @@
 #include <sstream>
 #include <thread>
 #include <vector>
+
+REXCVAR_DEFINE_INT32(mgr_hold_to_mash, 0, "MGR/Accessibility",
+                     "Accessibility: a held face button repeats as presses every N ms (down N ms, up N ms) "
+                     "so button-mashing prompts can be answered by holding. 0 = off, 30..200 sensible");
+REXCVAR_DEFINE_INT32(mgr_hold_to_mash_buttons, kMashDefaultMask, "MGR/Accessibility",
+                     "XINPUT button bits mgr_hold_to_mash repeats: A 4096, B 8192, X 16384, Y 32768 "
+                     "(default A+B = 12288)");
 
 namespace {
 
@@ -301,6 +309,27 @@ uint16_t LoadGuestU16(const uint8_t* base, uint32_t address) {
   return __builtin_bswap16(value);
 }
 
+constexpr uint32_t kMashLogEvery = 10;
+
+// Applies mgr_hold_to_mash to the buttons word of the guest XINPUT_STATE at `buttons_at`.
+void ApplyHoldToMash(uint8_t* base, uint32_t buttons_at) {
+  const int half_period_ms = REXCVAR_GET(mgr_hold_to_mash);
+  if (half_period_ms <= 0) return;
+  const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now().time_since_epoch())
+                             .count();
+  const uint16_t mask = uint16_t(REXCVAR_GET(mgr_hold_to_mash_buttons));
+  const uint16_t mashed =
+      MgrMashButtons(LoadGuestU16(base, buttons_at), mask, now_ms, half_period_ms);
+  StoreGuestU16(base, buttons_at, mashed);
+  static uint16_t previous = 0;
+  static uint32_t presses = 0;
+  if ((mashed & mask) && !(previous & mask) && ++presses % kMashLogEvery == 0) {
+    std::fprintf(stderr, "[mgr-mash] %u presses sent\n", presses);
+  }
+  previous = mashed;
+}
+
 constexpr uint32_t kXInputErrorSuccess = 0;
 // X_INPUT_STATE: be32 packet_number, then X_INPUT_GAMEPAD.
 constexpr uint32_t kStatePacketOffset = 0;
@@ -476,8 +505,14 @@ extern "C" REX_FUNC(__imp__XamInputGetState) {
   sdk_get_state(ctx, base);
   Script& s = GetScript();
   const bool player_one = (user_index & 0xFF) == 0 || (user_index & 0xFF) == 0xFF;
-  if (player_one && state && ctx.r3.u32 == kXInputErrorSuccess) MgrGyroBlend(base, state);
-  if (!s.active() || !state || !player_one) return;
+  if (player_one && state && ctx.r3.u32 == kXInputErrorSuccess) {
+    MgrGyroBlend(base, state);
+  }
+  const bool mash = player_one && state;
+  if (!s.active() || !state || !player_one) {
+    if (mash) ApplyHoldToMash(base, state + kStateButtonsOffset);
+    return;
+  }
   if (ctx.r3.u32 != kXInputErrorSuccess) std::memset(base + state, 0, kStateSize);
   const uint64_t frame = s.frame.load(std::memory_order_relaxed);
   const GamepadOverride pad = ScriptedGamepad(s, frame);
@@ -492,5 +527,6 @@ extern "C" REX_FUNC(__imp__XamInputGetState) {
     StoreGuestU16(base, state + kStateThumbLxOffset, uint16_t(pad.lx));
     StoreGuestU16(base, state + kStateThumbLyOffset, uint16_t(pad.ly));
   }
+  ApplyHoldToMash(base, state + kStateButtonsOffset);
   ctx.r3.u64 = kXInputErrorSuccess;
 }
