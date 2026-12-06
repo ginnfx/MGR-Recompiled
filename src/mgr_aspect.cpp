@@ -5,6 +5,8 @@
 #include "mgr_aspect.h"
 
 #include "mgr_aspect_math.h"
+#include "mgr_camera.h"
+#include "mgr_fov_math.h"
 #include "mgr_display.h"
 #include "mgr_game_addresses.h"
 
@@ -42,9 +44,12 @@ double MgrAspect() { return aspect.load(std::memory_order_relaxed); }
 // (matrix, f1 = vertical fov, f2 = aspect, f3 = near, f4 = far)
 extern "C" REX_FUNC(Game_PerspectiveFov) {
   const double target = MgrAspect();
-  if (target != mgr_aspect::kGame && mgr_aspect::IsGameAspect(ctx.f2.f64)) {
-    ctx.f1.f64 = mgr_aspect::WidenFov(ctx.f1.f64, target);
-    ctx.f2.f64 = target;
+  if (mgr_aspect::IsGameAspect(ctx.f2.f64)) {
+    ctx.f1.f64 = MgrScaleFov(ctx.f1.f64, MgrFovPercent());
+    if (target != mgr_aspect::kGame) {
+      ctx.f1.f64 = mgr_aspect::WidenFov(ctx.f1.f64, target);
+      ctx.f2.f64 = target;
+    }
   }
   MGR_IMP(Game_PerspectiveFov)(ctx, base);
 }
@@ -53,11 +58,14 @@ extern "C" REX_FUNC(Game_PerspectiveFov) {
 extern "C" REX_FUNC(Game_FrustumFov) {
   const double target = MgrAspect();
   const uint32_t width = ctx.r7.u32, height = ctx.r8.u32;
-  if (target != mgr_aspect::kGame && height && mgr_aspect::IsGameAspect(double(width) / height)) {
-    constexpr uint32_t kHeightUnits = 1000;
-    ctx.f1.f64 = mgr_aspect::WidenFov(ctx.f1.f64, target);
-    ctx.r7.u64 = uint32_t(target * kHeightUnits + 0.5);
-    ctx.r8.u64 = kHeightUnits;
+  if (height && mgr_aspect::IsGameAspect(double(width) / height)) {
+    ctx.f1.f64 = MgrScaleFov(ctx.f1.f64, MgrFovPercent());
+    if (target != mgr_aspect::kGame) {
+      constexpr uint32_t kHeightUnits = 1000;
+      ctx.f1.f64 = mgr_aspect::WidenFov(ctx.f1.f64, target);
+      ctx.r7.u64 = uint32_t(target * kHeightUnits + 0.5);
+      ctx.r8.u64 = kHeightUnits;
+    }
   }
   MGR_IMP(Game_FrustumFov)(ctx, base);
 }

@@ -15,3 +15,7 @@ void MgrTimingOnPresent(const uint8_t* base);
 // guest vblank rate the mode runs at (written to the graphics device); cap_hz
 // is the host frame cap of kCapped (refresh_hz when 0).
 void MgrTimingSetMode(MgrTimingMode mode, uint32_t refresh_hz, uint32_t cap_hz = 0);
+
+// Frames per second the host aims to show: the cap of a capped mode, 60 in the
+// original mode, 0 when unlocked. Any thread.
+uint32_t MgrTimingPresentHz();
