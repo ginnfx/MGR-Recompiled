@@ -175,8 +175,15 @@ done
 # runtime so the app can later be notarized without other changes.
 SIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
 if [[ "$SIGN_IDENTITY" != "-" ]]; then SIGN_ARGS+=(--options runtime --timestamp); fi
+# MGR_ENTITLEMENTS=<plist> adds entitlements to the game's own executables, only if
+# the hardened runtime ever blocks something (the app needs none today).
+APP_SIGN_ARGS=("${SIGN_ARGS[@]}")
+if [[ -n "${MGR_ENTITLEMENTS:-}" ]]; then
+  plutil -lint -s "$MGR_ENTITLEMENTS" || die "bad entitlements plist: $MGR_ENTITLEMENTS"
+  APP_SIGN_ARGS+=(--entitlements "$MGR_ENTITLEMENTS")
+fi
 for f in "${MACHO[@]}"; do
-  [[ "$f" == "$APP/Contents/MacOS/mgr" ]] || codesign "${SIGN_ARGS[@]}" "$f"
+  [[ "$f" == "$APP/Contents/MacOS/mgr" ]] || codesign "${APP_SIGN_ARGS[@]}" "$f"
 done
 # Sparkle's helpers are signed inside out, in the order its documentation gives.
 if [[ -n "$UPDATE_KEY" ]]; then
@@ -188,7 +195,7 @@ if [[ -n "$UPDATE_KEY" ]]; then
   codesign "${SIGN_ARGS[@]}" "$FRAMEWORK/Versions/B/Updater.app"
   codesign "${SIGN_ARGS[@]}" "$FRAMEWORK"
 fi
-codesign "${SIGN_ARGS[@]}" "$APP"
+codesign "${APP_SIGN_ARGS[@]}" "$APP"
 codesign --verify --deep --strict "$APP"
 
 # --- Disk image --------------------------------------------------------------
