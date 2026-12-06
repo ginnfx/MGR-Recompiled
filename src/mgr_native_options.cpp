@@ -6,6 +6,9 @@
 #include "mgr_image_mac.h"
 #include "mgr_key_capture.h"
 #include "mgr_aa_choice.h"
+#include "mgr_crash_export.h"
+#include "mgr_options_i18n.h"
+#include "mgr_quality_preset.h"
 #include "mgr_keybind_text.h"
 #include "mgr_mods.h"
 #include "mgr_mods_paths.h"
@@ -33,11 +36,14 @@
 #include <algorithm>
 #include <cctype>
 #include <array>
+#include <atomic>
+#include <thread>
 #include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -93,6 +99,7 @@ constexpr uint32_t kPhase = mgr::game::OptionMenuField(920), kRow = mgr::game::O
                    kRowChanged = mgr::game::OptionMenuField(922);
 constexpr uint32_t kDescription = mgr::game::OptionMenuField(840),
                    kDescriptionNode = mgr::game::OptionMenuField(864);
+constexpr uint32_t kLanguageByte = 6;  // retail LANGUAGE row (see mgr_options_rows.cpp)
 constexpr uint32_t kSaveSettingsMode = 6, kSaveNoFlag = 0xFFFFFFFFu;
 // Widget pointer of a UI node (all node types), traced 2026-11-26.
 constexpr uint32_t kNodeWidget = 1008;
@@ -186,6 +193,10 @@ struct Menu {
   // the key replaces the row's keys or is added to them.
   int binding_row = -1;
   bool binding_adds = false;
+  // RESET PAGE waits for a second press on its row (-1 when not armed); the
+  // result of the last EXPORT LOGS shows as that row's value.
+  int armed_row = -1;
+  int status_row = -1;
 } menu;
 
 void Visible(uint8_t* base, uint32_t owner, uint32_t id, bool visible) {
@@ -352,6 +363,13 @@ std::string OptionValue(const Option& option) {
   if (option.retail_byte != mgr_options_rows::kNoRetailByte)
     return std::to_string(menu.base[menu.object + kWorkOptions + option.retail_byte]);
   if (IsDeferred(option)) return RequestedScale();
+  if (option.key == mgr_quality_preset::kKey)
+    return mgr_quality_preset::ValueOf(
+        [](std::string_view key) {
+          const std::string name(key);
+          return OptionValue(Option{name.c_str(), "", "", {}});
+        },
+        mgrn::MgrNativeMaxMSAA());
   if (option.key == mgr_aa_choice::kKey)
     return mgr_aa_choice::ValueOf(rex::cvar::GetFlagByName("mgr_msaa"),
                                   rex::cvar::GetFlagByName("mgr_upscaler"));
@@ -362,6 +380,12 @@ std::string OptionValue(const Option& option) {
 }
 // Sets a row's cvar (both cvars for ANTI-ALIASING). True when anything changed.
 bool SetOptionValue(std::string_view key, std::string_view value) {
+  if (key == mgr_quality_preset::kKey) {
+    bool changed = false;
+    for (const auto& [row, setting] : mgr_quality_preset::SettingsFor(value, mgrn::MgrNativeMaxMSAA()))
+      changed = SetOptionValue(row, setting) || changed;
+    return changed;
+  }
   if (key == mgr_window_mode::kKey) {
     const auto mode = mgr_window_mode::SettingsFor(value);
     // The Space choice first, so entering fullscreen already sees it.
@@ -385,7 +409,35 @@ void ApplyPendingScale() {
   }
   menu.pending_scale.clear();
 }
+// The row's index in the shown page, or -1.
+int IndexOf(const Option& option) {
+  const auto index = &option - Options().data();
+  return index >= 0 && index < std::ptrdiff_t(Options().size()) ? int(index) : -1;
+}
+// EXPORT LOGS runs on its own thread (it copies files and waits for ditto);
+// the row shows the state it reaches.
+enum ExportState : int { kExportIdle, kExportRunning, kExportDone, kExportFailed };
+std::atomic<int> exportState{kExportIdle};
+// RESET PAGE asks for a second press; EXPORT LOGS shows how it went.
+std::string ActionValue(const Option& option) {
+  const int index = IndexOf(option);
+  if (option.action == mgr_options_rows::Action::ResetPage && index == menu.armed_row)
+    return "PRESS AGAIN TO RESET";
+  if (option.action != mgr_options_rows::Action::ExportLogs || index != menu.status_row) return {};
+  switch (exportState.load()) {
+    case kExportRunning: return "EXPORTING";
+    case kExportDone: return "EXPORTED TO DESKTOP";
+    case kExportFailed: return "EXPORT FAILED";
+    default: return {};
+  }
+}
+// Added text in the game's language (the retail LANGUAGE byte).
+std::string Tr(std::string_view text) {
+  const int language = menu.base ? menu.base[menu.object + kWorkOptions + kLanguageByte] : 1;
+  return mgr_options_i18n::Translate(text, language);
+}
 std::string Value(const Option& option) {
+  if (option.action != mgr_options_rows::Action::None) return ActionValue(option);
   if (menu.page == Page::Mods) {
     const std::string_view key(option.key);
     if (key.starts_with("mod:")) {
@@ -502,9 +554,9 @@ void Labels(uint8_t* base) {
     std::string label, value;
     const int index = menu.scroll + i;
     if (menu.page == Page::Categories) {
-      if (i < int(std::size(kCategories))) label = kCategories[i];
+      if (i < int(std::size(kCategories))) label = Tr(kCategories[i]);
     } else if (index < int(Options().size())) {
-      const auto& option = Options()[index]; label = option.label; value = Value(option);
+      const auto& option = Options()[index]; label = Tr(option.label); value = Tr(Value(option));
     }
     const bool shown = !label.empty();
     Visible(base, group, U32(base, group + 40 + slot * 4), shown);
@@ -530,7 +582,7 @@ void Labels(uint8_t* base) {
   // Group 0's side strip names the page; group 1's (when shown) holds the
   // position, and group 2's is left blank instead of its retail name.
   const std::string position = title.substr(std::string_view(PageTitle()).size());
-  const std::string names[] = {PageTitle(), position.empty() ? "" : position.substr(2), ""};
+  const std::string names[] = {Tr(PageTitle()), position.empty() ? "" : position.substr(2), ""};
   for (int k = 0; k < 3; ++k) {
     const uint32_t strip_group = menu.object + kGroupOffsets[k];
     menu.text.Set(base, menu.object, strip_group, kStripIds[k][0], names[k], 8);
@@ -661,6 +713,7 @@ Page StartPage() {
 void CustomPage(PPCContext& ctx, uint8_t* base, Page page, int row = 0) {
   if (page == Page::Mods) RefreshMods();
   Restore(base);
+  menu.armed_row = menu.status_row = -1;
   menu.page = page; menu.row = row; menu.scroll = 0; ScrollToRow();
   // Groups 1 and 2 only hold the slots past the first six and nine rows.
   for (int k = 0; k < 3; ++k)
@@ -775,7 +828,8 @@ bool Enabled() {
 mgr_options_confirm::Settings VideoValues() {
   mgr_options_confirm::Settings values;
   for (const auto& option : mgr_options_rows::VideoRows())
-    if (option.retail_byte == mgr_options_rows::kNoRetailByte)
+    if (option.retail_byte == mgr_options_rows::kNoRetailByte &&
+        option.action == mgr_options_rows::Action::None && option.key != mgr_quality_preset::kKey)
       values.push_back({option.key, OptionValue(option)});
   return values;
 }
@@ -851,6 +905,7 @@ bool HandleCancel(PPCContext& ctx, uint8_t* base) {
 }
 void Navigate(PPCContext& ctx, uint8_t* base, bool down) {
   const int count = RowCount();
+  menu.armed_row = menu.status_row = -1;
   const int previous = Slot();
   Highlight(ctx, base, previous, false);
   menu.row = (menu.row + (down ? 1 : count - 1)) % count;
@@ -926,6 +981,80 @@ bool HandleBinding(PPCContext& ctx, uint8_t* base, uint32_t tapped) {
   }
   return true;
 }
+// Puts one row's setting back to its default. A retail byte row takes its
+// reset value (the first choice unless the row names one); ANTI-ALIASING,
+// WINDOW MODE stand for the cvars underneath; the deferred resolution is set pending.
+bool ResetRow(const Option& option, uint8_t* base) {
+  using mgr_options_rows::kKeepOnReset;
+  if (option.action != mgr_options_rows::Action::None || option.key == mgr_quality_preset::kKey)
+    return false;
+  if (option.retail_byte != mgr_options_rows::kNoRetailByte) {
+    if (option.retail_default == kKeepOnReset || option.choices.empty()) return false;
+    const int value = option.retail_default >= 0 ? option.retail_default : std::atoi(option.choices[0].value);
+    uint8_t& byte = base[menu.object + kWorkOptions + option.retail_byte];
+    const bool changed = byte != uint8_t(value);
+    byte = uint8_t(value);
+    return changed;
+  }
+  if (IsDeferred(option)) {
+    // The size applies when Options closes, like choosing it by hand.
+    const auto* info = rex::cvar::GetFlagInfo(option.key);
+    if (!info) return false;
+    const std::string before = RequestedScale();
+    menu.pending_scale = info->default_value == rex::cvar::GetFlagByName(option.key) ? "" : info->default_value;
+    return before != RequestedScale();
+  }
+  std::vector<std::string_view> cvars{option.key};
+  if (option.key == mgr_aa_choice::kKey) cvars = {"mgr_msaa", "mgr_upscaler"};
+  if (option.key == mgr_window_mode::kKey) cvars = {"fullscreen", "mgr_fullscreen_spaces"};
+  bool changed = false;
+  for (const std::string_view cvar : cvars) {
+    changed = rex::cvar::HasNonDefaultValue(cvar) || changed;
+    rex::cvar::ResetToDefault(cvar);
+  }
+  return changed;
+}
+void ResetPage(uint8_t* base) {
+  bool changed = false;
+  for (const Option& option : Options()) changed = ResetRow(option, base) || changed;
+  if (changed) menu.dirty = true;
+  std::fprintf(stderr, "[mgr-native-options] reset page=%d changed=%d\n", int(menu.page), int(changed));
+}
+void ExportLogs() {
+  if (exportState.exchange(kExportRunning) == kExportRunning) return;  // already running
+  char stamp[32];
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+  localtime_r(&now, &local);
+  std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &local);
+  std::thread([stamp = std::string(stamp)] {
+    const auto zip = mgr_crash_export::Export(
+        mgr_crash_export::LogsDir(), mgr_crash_export::CrashReportsDir(),
+        mgr_crash_export::DesktopDir(), std::filesystem::temp_directory_path(), stamp);
+    std::fprintf(stderr, "[mgr-native-options] export logs: %s\n",
+                 zip.empty() ? "failed" : zip.string().c_str());
+    exportState = zip.empty() ? kExportFailed : kExportDone;
+  }).detach();
+}
+bool OnActionRow() {
+  return menu.page != Page::Categories && menu.page != Page::Retail && menu.page != Page::Mods &&
+         menu.row < int(Options().size()) &&
+         Options()[menu.row].action != mgr_options_rows::Action::None;
+}
+// Confirm on an action row. RESET PAGE needs a second press on the same row.
+void RunAction(PPCContext& ctx, uint8_t* base) {
+  using mgr_options_rows::Action;
+  const Action action = Options()[menu.row].action;
+  if (action == Action::ResetPage && menu.armed_row != menu.row) {
+    menu.armed_row = menu.row;
+    Sound(ctx, base, kSoundMove);
+    return;
+  }
+  menu.armed_row = -1;
+  if (action == Action::ResetPage) ResetPage(base);
+  if (action == Action::ExportLogs) { ExportLogs(); menu.status_row = menu.row; }
+  Sound(ctx, base, kSoundSelect);
+}
 void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   if (menu.page == Page::Controls && menu.row < int(Options().size()) &&
       mgr_options_rows::IsKeyRow(Options()[menu.row])) {
@@ -955,7 +1084,10 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   const bool deferred = IsDeferred(option);
   const std::string current = OptionValue(option);
   const size_t i = size_t(std::max(0, ChoiceIndex(option.choices, current)));
-  const size_t next = (i + (right ? 1 : option.choices.size() - 1)) % option.choices.size();
+  size_t next = (i + (right ? 1 : option.choices.size() - 1)) % option.choices.size();
+  // CUSTOM only reports that the rows below match no preset.
+  if (option.key == mgr_quality_preset::kKey && option.choices[next].value == mgr_quality_preset::kCustom)
+    next = (next + (right ? 1 : option.choices.size() - 1)) % option.choices.size();
   if (option.retail_byte != mgr_options_rows::kNoRetailByte) {
     // Retail saves and applies the changed bytes when Options is left.
     base[menu.object + kWorkOptions + option.retail_byte] =
@@ -1025,6 +1157,7 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
   if (tapped & kTapCancel) return HandleCancel(ctx, base);
   if (up || down) Navigate(ctx, base, down);
   else if (menu.page == Page::Categories && (tapped & kTapConfirm)) EnterCategory(ctx, base);
+  else if ((tapped & kTapConfirm) && OnActionRow()) RunAction(ctx, base);
   else if (menu.page == Page::Controls && (tapped & kTapConfirm)) {
     if (menu.row < int(Options().size()) && !mgr_options_rows::IsKeyRow(Options()[menu.row]))
       AdjustOption(ctx, base, true);
