@@ -312,6 +312,11 @@ struct VideoState {
   // Per-slot history mirrors index by this.
   u32 recording_slot() const { return frame.load(std::memory_order_relaxed); }
   std::unique_ptr<plume::RenderSwapChain> swap_chain;
+  // Swapchain images are draw-only (cvar mgr_direct_present), so they cannot be
+  // copied for a capture. Native window and metal layer, for the presentation probe.
+  bool swap_chain_framebuffer_only = false;
+  void *window_handle = nullptr;
+  void *layer_handle = nullptr;
 
   std::vector<std::unique_ptr<plume::RenderFramebuffer>> framebuffers;
 
