@@ -22,6 +22,7 @@
 // is read as "<id> <action...>" (any action above, without a frame) and runs
 // once per new, larger id, for driving menus step by step.
 
+#include "mgr_gyro.h"
 #include "mgr_test_script.h"
 
 #include <rex/cvar.h>
@@ -475,6 +476,7 @@ extern "C" REX_FUNC(__imp__XamInputGetState) {
   sdk_get_state(ctx, base);
   Script& s = GetScript();
   const bool player_one = (user_index & 0xFF) == 0 || (user_index & 0xFF) == 0xFF;
+  if (player_one && state && ctx.r3.u32 == kXInputErrorSuccess) MgrGyroBlend(base, state);
   if (!s.active() || !state || !player_one) return;
   if (ctx.r3.u32 != kXInputErrorSuccess) std::memset(base + state, 0, kStateSize);
   const uint64_t frame = s.frame.load(std::memory_order_relaxed);
