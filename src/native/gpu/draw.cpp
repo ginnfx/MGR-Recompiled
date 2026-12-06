@@ -361,7 +361,10 @@ bool Video::FlushRenderStateLocked(u32 device_guest) {
     PipelineState lookup = s.pipelineState;
     SanitizePipelineState(lookup);
     bool built = false;
-    auto *pso = GetOrCreatePipeline(lookup, &built);
+    bool pending = false;
+    auto *pso = GetPipelineOrQueue(lookup, &built, &pending);
+    if (!pso && pending)
+      return false;  // compiling on a worker (mgr_async_pipelines); retried next draw
     if (!pso) {
       u32 n;
       if (DiagShouldLog(4, s.render_target, &n)) {

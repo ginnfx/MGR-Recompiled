@@ -13,16 +13,23 @@
 #include "gpu/pipeline/pso_recorder.h"
 #include "core/logging.h"
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 
 #include <xxhash.h>
+#include <rex/cvar.h>
 
 #include "core/profiling.h"
 #include "gpu/device.h"
 #include "gpu/occlusion.h"
+#include "gpu/pipeline/pso_precache.h"
 #include "gpu/shaders/shader_cache.h"
+
+REXCVAR_DEFINE_BOOL(mgr_async_pipelines, false, "MGR/Graphics",
+                    "A draw whose pipeline is not compiled yet is skipped while a worker thread "
+                    "compiles it, instead of stalling the frame");
 
 namespace mgrn::gpu {
 
@@ -361,6 +368,33 @@ plume::RenderPipeline *GetOrCreatePipeline(const PipelineState &state,
   if (inserted && built)
     NoteBuiltPipeline(state);
   return built;
+}
+
+plume::RenderPipeline *GetPipelineOrQueue(const PipelineState &state, bool *out_created,
+                                          bool *out_pending) {
+  if (out_pending)
+    *out_pending = false;
+  if (!REXCVAR_GET(mgr_async_pipelines) || !PrecacheEnabled())
+    return GetOrCreatePipeline(state, out_created);
+  if (out_created)
+    *out_created = false;
+  const u64 key = PipelineCacheKey(state);
+  {
+    std::lock_guard lock(g_mutex);
+    const auto it = g_pipelines.find(key);
+    if (it != g_pipelines.end())
+      return it->second.get();
+  }
+  // Compiled by the precache workers (deduplicated there); the draw is skipped
+  // and the lookup repeats on the next draw, because the dirty bit stays set.
+  EnqueuePipelinePriority(state);
+  static std::atomic<u32> skipped{0};
+  const u32 n = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (n == 1 || (n & 0xFF) == 0)
+    MGRN_INFO("[mgr-async-pso] {} draw(s) skipped so far for pipelines still compiling", n);
+  if (out_pending)
+    *out_pending = true;
+  return nullptr;
 }
 
 size_t PipelineCacheSize() {
