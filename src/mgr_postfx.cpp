@@ -20,6 +20,7 @@
 //   MGR_OT_PROFILE=1      CPU time per render callback of the OT executor.
 //   MGR_OT_SKIP=hex,...   do not call these callbacks. Research only: the
 //                         skipped work's consumers are not preserved.
+#include "mgr_camera.h"
 #include "mgr_ot_key.h"
 #include "mgr_game_addresses.h"
 
@@ -64,7 +65,7 @@ constexpr uint32_t kOtFrameSize = 112;
 constexpr uint32_t kOtKeyOffset = 80;  // callback r3: {u8 layer, u8 priority, u16 stale, u32 user}
 constexpr uint32_t kOtCallReturn = mgr::game::kOtCallReturn;
 constexpr uint32_t kOtReportExecutions = 300;
-constexpr size_t kOtReportCallbacks = 24;
+constexpr size_t kOtReportCallbacks = 64;
 
 uint32_t LoadU32(const uint8_t* base, uint32_t address) {
   uint32_t value;
@@ -148,7 +149,7 @@ bool SkipBloomCall(const PPCContext& ctx, const uint32_t (&returns)[N]) {
 extern "C" REX_FUNC(Game_OtExecute) {
   const bool profiling = OtProfiling();
   const auto& skipped = OtSkipped();
-  if (!profiling && skipped.empty()) {
+  if (!profiling && skipped.empty() && !MgrHudHideActive()) {
     MGR_IMP(Game_OtExecute)(ctx, base);
     return;
   }
@@ -171,7 +172,7 @@ extern "C" REX_FUNC(Game_OtExecute) {
     base[key + 0] = uint8_t(fields.layer);
     base[key + 1] = uint8_t(fields.priority);
     StoreU32(base, key + 4, fields.user);
-    if (skipped.count(callback)) continue;
+    if (skipped.count(callback) || MgrHudCallbackHidden(fields.layer, fields.priority)) continue;
     ctx.last_indirect_target = callback;  // reported if the address is invalid
     PPCFunc* function = rex::runtime::ResolveIndirectFunction(callback);
     ctx.r3.u64 = key;
