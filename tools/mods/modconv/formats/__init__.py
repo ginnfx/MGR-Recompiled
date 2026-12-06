@@ -8,7 +8,7 @@ import importlib
 
 from ..registry import Registry
 
-_MODULES = ("dat", "texture", "wmb", "sop", "mot", "passthrough", "unsupported")
+_MODULES = ("dat", "texture", "wmb", "sop", "mot", "est", "wem", "passthrough", "unsupported")
 
 
 @functools.cache

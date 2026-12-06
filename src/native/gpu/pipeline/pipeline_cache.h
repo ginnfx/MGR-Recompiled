@@ -36,6 +36,12 @@ namespace mgrn::gpu {
 plume::RenderPipeline *GetOrCreatePipeline(const PipelineState &state,
                                            bool *out_created = nullptr);
 
+// With cvar mgr_async_pipelines: a cache hit returns the pipeline, a miss queues
+// the compile on the precache workers and returns nullptr with *out_pending set
+// (the caller skips the draw). Without the cvar this is GetOrCreatePipeline.
+plume::RenderPipeline *GetPipelineOrQueue(const PipelineState &state, bool *out_created,
+                                          bool *out_pending);
+
 size_t PipelineCacheSize();
 
 } // namespace mgrn::gpu
