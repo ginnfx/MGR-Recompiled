@@ -20,7 +20,7 @@ fi
   --gpu_plugin="${MGR_GPU_PLUGIN:-xenos}" \
   --game_data_root="${MGR_GAME_ROOT:-$ROOT/private/game}" \
   --user_data_root="${MGR_USER_DATA_ROOT:-$ROOT/private/user}" \
-  --cache_root="$ROOT/private/cache" \
+  --cache_root="${MGR_CACHE_ROOT:-$ROOT/private/cache}" \
   --vulkan_nonblocking_guest_present=true \
   --log_file="$LOG" \
   "$@"

@@ -42,9 +42,7 @@ MGR_VERSION="$VERSION" "$ROOT/scripts/package-modtools.sh"
 MGR_REQUIRE_UPDATER=1 MGR_REQUIRE_DMGBUILD=1 "$ROOT/scripts/package-macos.sh"
 # Stapling changes the disk image, so it comes before the feed signs it.
 if [[ "${SIGN_IDENTITY:--}" != "-" ]]; then
-  xcrun notarytool submit "$ROOT/dist/$NAME" --keychain-profile "${MGR_NOTARY_PROFILE:-mgr-notary}" --wait
-  xcrun stapler staple "$ROOT/dist/$NAME"
-  spctl -a -t open --context context:primary-signature -v "$ROOT/dist/$NAME"
+  "$ROOT/scripts/notarize.sh" "$ROOT/dist/$NAME"
 else
   echo "release: warning: ad-hoc signed, not notarized; players must use Open Anyway" >&2
 fi

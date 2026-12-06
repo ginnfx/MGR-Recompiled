@@ -319,3 +319,12 @@ void MgrTimingSetMode(MgrTimingMode new_mode, uint32_t refresh_hz, uint32_t cap_
       previous, ((previous + (uint64_t(1) << 32)) & 0xFFFFFFFF00000000ull) | settings,
       std::memory_order_relaxed)) {}
 }
+
+uint32_t MgrTimingPresentHz() {
+  const uint64_t configuration = Configuration().load(std::memory_order_relaxed);
+  switch (MgrTimingMode(configuration & 0xFF)) {
+    case MgrTimingMode::kCapped: return uint32_t((configuration >> 24) & 0xFF);
+    case MgrTimingMode::kUnlocked: return 0;
+    default: return mgr_frame_pace::kOriginalHz;
+  }
+}

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -62,9 +63,23 @@ extern std::unique_ptr<RenderInterface> CreateVulkanInterface();
 #endif
 } // namespace plume
 
+REXCVAR_DEFINE_BOOL(mgr_direct_present, true, "MGR/Graphics",
+                    "Swapchain images are draw-only so macOS can scan the game out directly "
+                    "(Metal HUD: Direct) instead of compositing it. Needed for variable refresh. "
+                    "Scripted test runs keep copyable images unless MGR_DIRECT_PRESENT=1");
+
 namespace mgrn::gpu {
 
 namespace {
+
+// Test scripts capture the swapchain image by copying it, which a draw-only image
+// does not allow; MGR_DIRECT_PRESENT=1 / 0 overrides.
+bool WantsDirectPresent() {
+  if (const char *force = std::getenv("MGR_DIRECT_PRESENT"))
+    return force[0] != '0';
+  const bool scripted = std::getenv("MGR_TEST_SCRIPT") || std::getenv("MGR_CAPTURE_DIR");
+  return REXCVAR_GET(mgr_direct_present) && !scripted;
+}
 
 float ChannelFromArgb(u32 argb, int shift) {
   return static_cast<float>((argb >> shift) & 0xFF) / 255.0f;
@@ -393,6 +408,10 @@ bool Video::CreateHostDevice(rex::ui::Window *window) {
     plume::RenderSwapChainDesc desc(render_window,
                                     plume::RenderFormat::B8G8R8A8_UNORM,
                                     kNumFrames + 1, false, kNumFrames);
+    desc.framebufferOnly = WantsDirectPresent();
+    s.swap_chain_framebuffer_only = desc.framebufferOnly;
+    s.window_handle = render_window.window;
+    s.layer_handle = render_window.view;
     s.swap_chain = s.queue->createSwapChain(desc);
 #if !defined(REBLUE_D3D12)
     // plume's VulkanSwapChain defers VkSwapchain creation to resize(), so a

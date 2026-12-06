@@ -14,6 +14,10 @@
 #include "gpu/depth_probe.h"
 
 #include "mgr_aspect.h"
+#include "mgr_display.h"
+#include "mgr_frame_pace.h"
+#include "mgr_timing.h"
+#include <rex/cvar.h>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -56,7 +60,54 @@ std::unique_lock<std::mutex> LockUnlessInOverlayHook(VideoState &s) {
   return std::unique_lock<std::mutex>(s.mutex);
 }
 
+REXCVAR_DEFINE_BOOL(mgr_present_pacing, false, "MGR/Graphics",
+                    "Ask the display to show each frame at its frame cap time (display timing), "
+                    "instead of whenever the present call lands. Logs the spread of present times");
+
 namespace {
+
+constexpr u32 kPresentStatsEvery = 300;     // presents between [mgr-present] log lines
+constexpr u32 kPresentTimeBatch = 64;       // most present times read at once
+constexpr u32 kProbeEvery = 600;            // presents between presentation probes
+
+// Display timing on the render thread: the requested time per present, and the
+// times the display reported back, logged as their spread.
+void PacePresentTime(VideoState &s) {
+  static mgr_frame_pace::Pacer pacer;
+  const u32 fps = MgrTimingPresentHz();
+  const bool on = REXCVAR_GET(mgr_present_pacing) && fps > 0;
+  const auto period = on ? mgr_frame_pace::Period(fps) : mgr_frame_pace::Clock::duration::zero();
+  s.swap_chain->setDesiredPresentTime(
+      mgr_frame_pace::PresentTimeNs(pacer, mgr_frame_pace::Clock::now(), period));
+}
+
+void LogPresentTimes(VideoState &s) {
+  static u64 times[kPresentStatsEvery + kPresentTimeBatch];
+  static u32 count = 0, presents = 0;
+  if (++presents % 16 != 0)
+    return;
+  count += s.swap_chain->takeActualPresentTimes(times + count, kPresentTimeBatch);
+  if (count < kPresentStatsEvery)
+    return;
+  const auto spread = mgr_frame_pace::SpreadOf(times, count);
+  std::fprintf(stderr,
+               "[mgr-present] pacing=%d vsync=%d direct=%d presents=%u interval mean=%.2f ms "
+               "sd=%.2f ms maxdev=%.2f ms\n",
+               int(REXCVAR_GET(mgr_present_pacing)), int(Settings::Get().Vsync()),
+               int(s.swap_chain_framebuffer_only), spread.intervals, spread.mean_ms,
+               spread.stddev_ms, spread.max_dev_ms);
+  count = 0;
+}
+
+// Once after the swapchain exists and now and then after: how the window and
+// layer are set up for direct presentation (see MgrPresentProbe).
+void ProbePresentation(VideoState &s) {
+  static u32 presents = 0;
+  if (presents++ % kProbeEvery != 0)
+    return;
+  MgrPresentProbe(s.window_handle, s.layer_handle, s.swap_chain->getWidth(),
+                  s.swap_chain->getHeight(), s.swap_chain_framebuffer_only);
+}
 
 void ApplyVsync(VideoState &s) {
   if (!s.swap_chain)
@@ -373,7 +424,9 @@ void Video::Present(GuestTexture *frontBuffer) {
   // decode). The guest front buffer is R8G8B8A8_UNORM_SRGB, so copying it raw
   // reads sRGB-encoded bytes (about +65 luma). MGR_NATIVE_CAPTURE_GUEST=1 opts
   // back into the raw internal-resolution copy for texel-level inspection.
-  static const bool capture_guest = std::getenv("MGR_NATIVE_CAPTURE_GUEST") != nullptr;
+  // A draw-only swapchain image (direct presentation) cannot be copied either.
+  static const bool capture_guest = std::getenv("MGR_NATIVE_CAPTURE_GUEST") != nullptr ||
+                                    s.swap_chain_framebuffer_only;
   if (!capture_guest) {
     GuestTexture presented;
     presented.texture = back;
@@ -397,6 +450,7 @@ void Video::Present(GuestTexture *frontBuffer) {
   FinishDepthProbes(s, cur);  // MGR dev: draw-dump depth readback
   FinishCapture(s, cur);
   ApplyVsync(s);
+  PacePresentTime(s);
   {
     MGRN_CPU_ZONE("PresentSwap");
     if (!s.swap_chain->present(texture_index, signals, 1)) {
@@ -404,6 +458,8 @@ void Video::Present(GuestTexture *frontBuffer) {
         s.resize_requested.store(true, std::memory_order_release);
     }
   }
+  LogPresentTimes(s);
+  ProbePresentation(s);
   {
     MGRN_CPU_ZONE("WaitFence");
     AdvanceAndWaitReused(s);
