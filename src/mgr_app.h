@@ -12,6 +12,7 @@
 #include "mgr_modtools_mac.h"
 #include "mgr_background.h"
 #include "mgr_save_backup.h"
+#include "mgr_crash_export.h"
 #include "mgr_save_backup_mac.h"
 
 #include <crt_externs.h>
@@ -147,6 +148,7 @@ class MgrApp : public rex::ReXApp {
 
   void OnConfigureLogging(rex::LogConfig& config) override {
     if (bundle_layout_) config.log_dir = bundle_layout_->logs;
+    mgr_crash_export::SetLogsDir(config.log_dir);
   }
 
   // The packaged app installs the player's game files on first launch, when
