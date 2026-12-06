@@ -43,7 +43,8 @@ Drag a mod folder or PC mod onto the game window to install it
 Convert PC mods first with **Convert PC Mod…** in the app menu
 The first time it downloads the mod tools 
 Works on a mod folder, a `.zip`, a single `.dat`/`.dtt`, a TexMod `.tpf` pack or a PC `MGR.sav`
-Not yet: physics (HKX), audio, movies, `.asi`/`.dll` mods
+Converts models, animations, effects, textures and Vorbis sounds
+Not yet: physics (HKX), whole sound banks, movies, `.asi`/`.dll` mods
 TexMod textures go in at the 360 size at most, the 360 game has no memory for bigger ones
 Highly beta, do NOT expect this to work all the time
 
