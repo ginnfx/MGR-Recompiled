@@ -7,7 +7,7 @@ format's verify step; anything else keeps the 360 original and is reported as fa
 from . import report as rp
 from .formats import dat
 from .formats.passthrough import SAME_REASON
-from .registry import CONTAINER, CONVERT, SAME, SKIP, UNSUPPORTED, ConvertError, Piece, extension
+from .registry import CONTAINER, CONVERT, SAME, SKIP, UNSUPPORTED, ConvertError, PairFormat, Piece, extension
 
 PC_HINT = " (install the PC game to let the converter tell unchanged files apart)"
 
@@ -78,8 +78,8 @@ class Pipeline:
     def _pc_child(self, path, name):
         return self.sources.child("pc", path, name)
 
-    def _changed(self, path, child):
-        original = self._pc_child(path, child.name)
+    def _changed(self, path, child, pc_child=None):
+        original = (pc_child or (lambda name: self._pc_child(path, name)))(child.name)
         return original is None or original.data != child.data
 
     def _convert_pairs(self, parsed):
@@ -167,15 +167,19 @@ class Pipeline:
             status = rp.PARTIAL
         return out, rp.Item(path, status, "dat", children=child_items)
 
-    def _convert_child(self, path, child, original, pairs, from_vanilla):
+    def _convert_child(self, path, child, original, pairs, from_vanilla, pc_child=None):
+        """pc_child: name -> the PC vanilla child; for a nested archive it looks inside that archive."""
         key = (path, child.name)
         if key in pairs:
             data, item = pairs[key]
             return (original.data if data is None and original else data), item
-        changed = not from_vanilla and (original is None or self._changed(path, child))
+        pc_child = pc_child or (lambda name: self._pc_child(path, name))
+        changed = not from_vanilla and (original is None or self._changed(path, child, pc_child))
         fmt = self.registry.by_ext(child.ext)
+        if changed and dat.is_dat(child.data) and dat.detect_endian(child.data) == "<":
+            return self._convert_nested(child, original, pc_child(child.name))
         if changed and fmt is not None and fmt.handling == CONVERT and not self.registry.pair_member(child.ext):
-            pc = self._pc_child(path, child.name)
+            pc = pc_child(child.name)
             piece = Piece(child.name, child.data, pc.data if pc else None, original.data if original else None)
             return self._run_format(fmt, piece, original.data if original else None)
         if not changed and original is not None:
@@ -184,8 +188,33 @@ class Pipeline:
             return child.data, rp.Item(child.name, rp.CONVERTED, "same", reason=SAME_REASON)
         return (original.data if original else None), self._failed_child(child, fmt)
 
+    def _convert_nested(self, child, original, pc_original):
+        """An archive inside an archive (.eff, .eft, .evn, nested .dat): convert it child by child.
+        Its textures cannot be paired here, so changed textures inside it are reported."""
+        parsed = dat.parse(child.data)
+        base = dat.parse(original.data) if original and dat.is_dat(original.data) else None
+        pc_base = dat.parse(pc_original.data) if pc_original and dat.is_dat(pc_original.data) else None
+        pc_lookup = pc_base.child if pc_base else (lambda name: None)
+        children, items = [], []
+        for nested in parsed.children:
+            nested_original = base.child(nested.name) if base else None
+            new, item = self._convert_child(child.name, nested, nested_original, {}, False, pc_lookup)
+            items.append(item)
+            if new is not None:
+                children.append(dat.Child(nested.name, nested.ext, new))
+        fallback = original.data if original else None
+        if len(children) != len(parsed.children):
+            failed = rp.Item(child.name, rp.FAILED, "dat", "child_failed",
+                             f"{child.name}: a changed file has no 360 original to fall back to", tuple(items))
+            return fallback, failed
+        out, item = self._write_archive(child.name, base, tuple(children), tuple(items))
+        return (out if out is not None else fallback), item
+
     def _failed_child(self, child, fmt):
-        if fmt is not None and fmt.handling in (CONTAINER, UNSUPPORTED):
+        if isinstance(fmt, PairFormat):
+            kind, reason = "nested_texture_pair", ("textures inside an effect or event archive are not converted "
+                                                   "yet (only the .wta/.wtp or .dtt of a top-level archive are)")
+        elif fmt is not None and fmt.handling in (CONTAINER, UNSUPPORTED):
             kind, reason = fmt.fail_kind, fmt.reason
         else:
             kind, reason = "format_not_converted", f"{child.ext.upper()} files are not converted yet"

@@ -85,6 +85,10 @@ thread_local TokenPtr t_currentLoadToken;
 void ProcessItem(WorkItem &item) {
   try {
     if (!GetOrCreatePipeline(item.state)) {
+      // A transient failure is not cached; forget the key so the next draw that
+      // needs it queues it again instead of being skipped for good.
+      std::lock_guard<std::mutex> lock(g_dedupMutex);
+      g_queuedOrDone.erase(HashPipelineState(item.state));
       const size_t n =
           g_buildFailures.fetch_add(1, std::memory_order_relaxed) + 1;
       if (n == 1 || (n & 0x3FF) == 0)

@@ -272,5 +272,5 @@ def verify_written(children, data):
         raise VerifyError("the written archive does not read back to the same files")
 
 
-FORMATS = (Format("dat", ("dat", "dtt"), CONTAINER, "nested_archive",
-                  "archives inside archives are not converted yet", detect=is_dat, align=4096),)
+FORMATS = (Format("dat", ("dat", "dtt", "eff", "eft"), CONTAINER, "nested_archive",
+                  "this archive is already in the 360 layout or could not be read as a PC archive", detect=is_dat, align=4096),)
