@@ -119,6 +119,7 @@ constexpr Choice kFov[] = {{"50%", "50"},   {"75%", "75"},   {"90%", "90"},
                            {"100% (DEFAULT)", "100"}, {"110%", "110"}, {"125%", "125"},
                            {"150%", "150"}, {"200%", "200"}};
 constexpr Choice kGyro[] = {{"OFF", "0"}, {"LOW", "50"}, {"MEDIUM", "100"}, {"HIGH", "200"}};
+constexpr Choice kMash[] = {{"OFF", "0"}, {"FAST", "30"}, {"NORMAL", "50"}, {"SLOW", "80"}};
 constexpr Choice kRumbleStrength[] = {{"25", "25"}, {"50", "50"}, {"75", "75"}, {"100", "100"}};
 const Option kGame[] = {
     {"retail_controller", "CONTROLLER", "", kController, Renderer::Any, 0},
@@ -139,6 +140,7 @@ const Option kGame[] = {
     {"mgr_gyro_aim", "GYRO AIM", "Aims cuts in Blade Mode with a controller's motion sensor.",
      kGyro},
     {"mgr_gyro_invert_y", "GYRO INVERT VERTICAL", "", kBool},
+    {"mgr_hold_to_mash", "HOLD TO MASH", "Holding A or B repeats it, for button-mashing prompts.", kMash},
     {"mgr_pause_in_background", "PAUSE IN BACKGROUND", "", kBool},
     {"mgr_mute_in_background", "MUTE IN BACKGROUND", "", kBool},
     {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Next launch.", kBool},
