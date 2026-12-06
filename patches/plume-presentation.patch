@@ -1,0 +1,112 @@
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -2307,6 +2307,20 @@
+             presentInfo.pNext = &presentId;
+         }
+         
++        // MGR: ask for a presentation time (MoltenVK maps it to presentAtTime).
++        VkPresentTimeGOOGLE presentTime = {};
++        VkPresentTimesInfoGOOGLE presentTimes = {};
++        if (desiredPresentTimeNs != 0 && commandQueue->device->capabilities.displayTiming) {
++            presentTime.presentID = nextPresentTimingId++;
++            presentTime.desiredPresentTime = desiredPresentTimeNs;
++            presentTimes.sType = VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE;
++            presentTimes.pNext = presentInfo.pNext;
++            presentTimes.swapchainCount = 1;
++            presentTimes.pTimes = &presentTime;
++            presentInfo.pNext = &presentTimes;
++        }
++        desiredPresentTimeNs = 0;  // one present only
++
+         VkResult res;
+         {
+             const std::scoped_lock queueLock(*commandQueue->queue->mutex);
+@@ -2365,7 +2379,10 @@
+         createInfo.imageExtent.width = width;
+         createInfo.imageExtent.height = height;
+         createInfo.imageArrayLayers = 1;
+-        createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
++        // MGR: any transfer or sampled usage makes MoltenVK set framebufferOnly = NO on the
++        // CAMetalLayer, and macOS then composites the window instead of scanning it out.
++        createInfo.imageUsage = desc.framebufferOnly ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT :
++            (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+         createInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+         createInfo.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+         createInfo.compositeAlpha = pickedAlphaFlag;
+@@ -2482,6 +2499,33 @@
+         }
+ 
+         return std::lround(1000000000.0 / refreshCycle.refreshDuration);
++    }
++
++    void VulkanSwapChain::setDesiredPresentTime(uint64_t timeNs) {
++        desiredPresentTimeNs = timeNs;
++    }
++
++    uint32_t VulkanSwapChain::takeActualPresentTimes(uint64_t *timesNs, uint32_t capacity) {
++        if (!commandQueue->device->capabilities.displayTiming || vk == VK_NULL_HANDLE || capacity == 0) {
++            return 0;
++        }
++
++        uint32_t count = 0;
++        if (vkGetPastPresentationTimingGOOGLE(commandQueue->device->vk, vk, &count, nullptr) != VK_SUCCESS || count == 0) {
++            return 0;
++        }
++
++        std::vector<VkPastPresentationTimingGOOGLE> timings(count);
++        if (vkGetPastPresentationTimingGOOGLE(commandQueue->device->vk, vk, &count, timings.data()) < 0) {
++            return 0;
++        }
++
++        const uint32_t taken = std::min(count, capacity);
++        for (uint32_t i = 0; i < taken; i++) {
++            timesNs[i] = timings[i].actualPresentTime;
++        }
++
++        return taken;
+     }
+ 
+     void VulkanSwapChain::getWindowSize(uint32_t &dstWidth, uint32_t &dstHeight) const {
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -258,6 +258,10 @@
+         RenderWindow getWindow() const override;
+         bool isEmpty() const override;
+         uint32_t getRefreshRate() const override;
++        void setDesiredPresentTime(uint64_t timeNs) override;
++        uint32_t takeActualPresentTimes(uint64_t *timesNs, uint32_t capacity) override;
++        uint64_t desiredPresentTimeNs = 0;
++        uint32_t nextPresentTimingId = 1;
+         void getWindowSize(uint32_t &dstWidth, uint32_t &dstHeight) const;
+         void releaseSwapChain();
+         void releaseImageViews();
+--- a/plume_render_interface.h
++++ b/plume_render_interface.h
+@@ -103,6 +103,14 @@
+ 
+         // Only valid if displayTiming is enabled in capabilities.
+         virtual uint32_t getRefreshRate() const = 0;
++
++        // MGR: display timing (VK_GOOGLE_display_timing); no-ops where unsupported.
++        // The next present asks for this time in nanoseconds on the system's
++        // monotonic clock (steady_clock on macOS); 0 presents as soon as possible.
++        virtual void setDesiredPresentTime(uint64_t timeNs) { }
++        // Moves the times in nanoseconds at which finished presents reached the
++        // screen into the array, oldest first. Returns how many.
++        virtual uint32_t takeActualPresentTimes(uint64_t *timesNs, uint32_t capacity) { return 0; }
+     };
+ 
+     struct RenderFramebuffer {
+--- a/plume_render_interface_types.h
++++ b/plume_render_interface_types.h
+@@ -1166,6 +1166,10 @@
+         // The capability for presentWait must be supported by the RenderDevice.
+         bool enablePresentWait = false;
+         uint32_t maxFrameLatency = 0;
++
++        // MGR: the images are only drawn to, never sampled or copied. MoltenVK then makes
++        // the CAMetalLayer framebufferOnly, which macOS needs to scan it out directly.
++        bool framebufferOnly = false;
+ 
+         RenderSwapChainDesc() = default;
+ 

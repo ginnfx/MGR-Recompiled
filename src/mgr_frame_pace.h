@@ -3,6 +3,8 @@
 #pragma once
 
 #include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -72,5 +74,42 @@ struct Pacer {
     return start;
   }
 };
+
+// The time to ask the display to show the frame presented at `now`, in
+// nanoseconds on the steady clock (what VK_GOOGLE_display_timing takes): that
+// frame's deadline from the pacer, or 0 (as soon as possible) without a cap.
+inline uint64_t PresentTimeNs(Pacer& pacer, Clock::time_point now, Clock::duration period) {
+  if (period <= Clock::duration::zero()) return 0;
+  const auto when = pacer.Wait(now, period);
+  return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(when.time_since_epoch()).count());
+}
+
+// How even the display's reported present times are.
+struct PresentSpread {
+  uint32_t intervals = 0;
+  double mean_ms = 0, stddev_ms = 0, max_dev_ms = 0;  // max_dev: furthest from the mean
+};
+
+// Intervals between consecutive times; a pair that does not move forward is skipped.
+inline PresentSpread SpreadOf(const uint64_t* times_ns, size_t count) {
+  PresentSpread out;
+  double sum = 0;
+  for (size_t i = 1; i < count; ++i) {
+    if (times_ns[i] <= times_ns[i - 1]) continue;
+    sum += double(times_ns[i] - times_ns[i - 1]) / 1e6;
+    ++out.intervals;
+  }
+  if (out.intervals == 0) return out;
+  out.mean_ms = sum / out.intervals;
+  double squares = 0;
+  for (size_t i = 1; i < count; ++i) {
+    if (times_ns[i] <= times_ns[i - 1]) continue;
+    const double dev = double(times_ns[i] - times_ns[i - 1]) / 1e6 - out.mean_ms;
+    squares += dev * dev;
+    out.max_dev_ms = std::fmax(out.max_dev_ms, std::fabs(dev));
+  }
+  out.stddev_ms = std::sqrt(squares / out.intervals);
+  return out;
+}
 
 }  // namespace mgr_frame_pace
