@@ -1,4 +1,4 @@
-"""WMB4 models: PC (little-endian, triangle lists) -> 360 (big-endian, triangle strips).
+"""WMB4 models: PC (little-endian, triangle lists) <-> 360 (big-endian, triangle strips).
 
 Layout measured on PC/360 pairs of the vanilla models (research/progress-modconv-2026-11-28.md):
 header 0x00 "WMB4", 0x04 u32 (0 on PC, 0xffffffff on 360), 0x08 u32 vertex format, 0x0c u16 x2,
@@ -7,7 +7,8 @@ header 0x00 "WMB4", 0x04 u32 (0 on PC, 0xffffffff on 360), 0x08 u32 vertex forma
   bone sets, materials, textures, meshes.
 The 360 index buffers are triangle strips with 0xffff restarts; PC uses lists. Everything else
 has the same layout and only differs in byte order, so the file is swapped field by field, the
-index buffers are re-encoded as strips and the offsets behind them move by the size change.
+index buffers are re-encoded as strips (or back to lists) and the offsets behind them move by the
+size change.
 """
 import struct
 
@@ -79,7 +80,8 @@ class _Parse:
 
     def __init__(self, data, endian):
         if data[:4] != MAGIC:
-            raise SchemaError("not a WMB4 model")
+            raise SchemaError(f"not a WMB4 model (this file is {data[:4].decode('ascii', 'replace')!r}; "
+                              "only WMB4 is supported)")
         self.s = Swapper(data, endian)
         self.data = data
         self.offset_fields = []  # file positions of u32 fields that hold file offsets
@@ -263,57 +265,116 @@ def pc_to_360(data, vanilla=None, strips=None):
     """Convert a PC WMB4 to the 360 layout.
 
     vanilla: (PC original, 360 original) of the same model, needed when it has an extra section.
-    strips: optional {batch index: 360 index list} used instead of stripifying (tests compare
-    against the vanilla 360 file this way).
+    strips: optional {batch index: 360 index list} used instead of stripifying those batches
+    (see reusable_strips).
     """
-    parse = _Parse(data, "<").run()
+    return _convert_model(data, "<", vanilla, strips)
+
+
+def x360_to_pc(data, vanilla=None):
+    """Convert a 360 WMB4 to the PC layout (strips become triangle lists).
+
+    vanilla: (PC original, 360 original) of the same model, needed when it has an extra section.
+    """
+    return _convert_model(data, ">", vanilla, None)
+
+
+def _batch_indices(data, parse, endian, batches, vh_index, index_lists):
+    """The new index list of one vertex buffer and where each of its batches lands in it."""
+    source = struct.unpack_from(f"{endian}{parse.vertex_headers[vh_index]['index_count']}H", data,
+                                parse.vertex_headers[vh_index]["index_offset"])
+    out, ranges = [], {}
+    for _, i in sorted((b[2], i) for i, b in enumerate(batches) if b[0] == vh_index):
+        start, count = batches[i][2], batches[i][4]
+        if index_lists is not None and i in index_lists:
+            new = index_lists[i]
+        elif endian == "<":
+            new = list_to_strip(source[start:start + count])
+        else:
+            new = [v for t in strip_to_triangles(source[start:start + count]) for v in t]
+        ranges[i] = (len(out), len(new))
+        out.extend(new)
+    return out, ranges
+
+
+def _convert_model(data, endian, vanilla, index_lists):
+    parse = _Parse(data, endian).run()
+    to_pc = endian == ">"
+    dest = "<" if to_pc else ">"
     swapped = bytearray(parse.swapped())
     h = parse.h
-    batches = [struct.unpack_from("<5I", data, h[H_BATCHES] + BATCH_SIZE * i) for i in range(h[H_BATCH_COUNT])]
-    new_index = {}
-    new_ranges = {}
-    for vh_index, vh in enumerate(parse.vertex_headers):
-        source = struct.unpack_from(f"<{vh['index_count']}H", data, vh["index_offset"])
-        out = []
-        order = sorted((b[2], i) for i, b in enumerate(batches) if b[0] == vh_index)
-        for _, i in order:
-            start, count = batches[i][2], batches[i][4]
-            strip = strips[i] if strips is not None else list_to_strip(source[start:start + count])
-            new_ranges[i] = (len(out), len(strip))
-            out.extend(strip)
-        new_index[vh_index] = out
-    out, moved = _assemble(swapped, parse, new_index, new_ranges)
+    batches = [struct.unpack_from(f"{endian}5I", data, h[H_BATCHES] + BATCH_SIZE * i) for i in range(h[H_BATCH_COUNT])]
+    new_index, new_ranges = {}, {}
+    for vh_index in range(len(parse.vertex_headers)):
+        indices, ranges = _batch_indices(data, parse, endian, batches, vh_index, index_lists)
+        new_index[vh_index] = indices
+        new_ranges.update(ranges)
+    out, moved = _assemble(swapped, parse, new_index, new_ranges, dest)
     extra = parse.h[H_EXTRA]
-    struct.pack_into(">H", out, 0xC, 0 if extra else XBOX_FLAG_NO_EXTRA)
+    struct.pack_into(dest + "H", out, 0xC, 0 if extra or to_pc else XBOX_FLAG_NO_EXTRA)
+    struct.pack_into(dest + "I", out, 4, 0 if to_pc else XBOX_WORD_04)
     if extra:
-        out[moved(extra):] = _extra_section(data[extra:], moved(extra), vanilla)
+        out[moved(extra):] = _extra_section(data[extra:], extra, moved(extra), vanilla, to_pc)
     return bytes(out)
 
 
-def _extra_section(pc_section, new_start, vanilla):
+def _relative_words(section, start, endian):
+    """The section's 32-bit words with the offsets inside it made relative to its start, so the same
+    section at another position compares equal."""
+    words = struct.unpack(f"{endian}{len(section) // 4}I", section[:len(section) // 4 * 4])
+    return [w - start if start <= w < start + len(section) else w for w in words]
+
+
+def _extra_section(section, input_start, new_start, vanilla, to_pc):
+    """The extra section of the converted model: the other platform's original with the offsets
+    inside it moved. The section is only converted while the mod leaves it as the game ships it
+    (compared apart from where it sits in the file)."""
     if vanilla is None:
         raise SchemaError("model has an extra section (header 0x6c) and the game's copy of the model is "
                           "needed to convert it")
     pc_original, xbox_original = vanilla
     pc_start = struct.unpack_from("<I", pc_original, HEADER_TABLE + 4 * H_EXTRA)[0]
     x_start = struct.unpack_from(">I", xbox_original, HEADER_TABLE + 4 * H_EXTRA)[0]
-    if not pc_start or not x_start or pc_original[pc_start:] != pc_section:
+    given_start, given_original, given_endian = ((x_start, xbox_original, ">") if to_pc else
+                                                  (pc_start, pc_original, "<"))
+    if not pc_start or not x_start or (_relative_words(given_original[given_start:], given_start, given_endian)
+                                       != _relative_words(section, input_start, given_endian)):
         raise SchemaError("the model's extra section (header 0x6c) was changed; converting it is not "
                           "supported yet")
-    section = bytearray(xbox_original[x_start:])
-    x_end = len(xbox_original)
-    for rel in range(0, len(section) - 3, 4):
-        x_word = struct.unpack_from(">I", section, rel)[0]
+    base_original, base_start, dest = (pc_original, pc_start, "<") if to_pc else (xbox_original, x_start, ">")
+    result = bytearray(base_original[base_start:])
+    x_section, pc_section = xbox_original[x_start:], pc_original[pc_start:]
+    for rel in range(0, len(result) - 3, 4):
+        x_word = struct.unpack_from(">I", x_section, rel)[0]
         pc_word = struct.unpack_from("<I", pc_section, rel)[0]
-        if x_start <= x_word < x_end and pc_word - x_word == pc_start - x_start:  # an offset
-            struct.pack_into(">I", section, rel, x_word - x_start + new_start)
-    return bytes(section)
+        if x_start <= x_word < len(xbox_original) and pc_word - x_word == pc_start - x_start:  # an offset
+            word = struct.unpack_from(dest + "I", result, rel)[0]
+            struct.pack_into(dest + "I", result, rel, word - base_start + new_start)
+    return bytes(result)
 
 
-def _assemble(swapped, parse, new_index, new_ranges):
+def _index_gap(parse, data_end, length):
+    """Zero bytes between the end of an index buffer and the next block the parser knows (at most
+    INDEX_BLOCK_PAD - 1): they pad the buffer and move with it."""
+    starts = [start for start, size, _ in parse.blocks if size and start >= data_end]
+    gap = min(starts, default=length) - data_end
+    tail = parse.data[data_end:data_end + gap]
+    return gap if 0 < gap < INDEX_BLOCK_PAD and not any(tail) else 0
+
+
+def _assemble(swapped, parse, new_index, new_ranges, e):
+    """Rebuild the file in byte order e with the new index buffers; returns (bytes, position mapper).
+
+    A resized index buffer grows or shrinks by the smallest amount that keeps every later block at
+    the same position modulo INDEX_BLOCK_PAD, counting the zero padding behind the buffer.
+    """
     h = parse.h
-    blocks = sorted((vh["index_offset"], 2 * vh["index_count"], i) for i, vh in enumerate(parse.vertex_headers)
-                    if vh["index_count"])
+    blocks = []  # (start, buffer bytes + padding, vertex header index)
+    for i, vh in enumerate(parse.vertex_headers):
+        if vh["index_count"]:
+            end = vh["index_offset"] + 2 * vh["index_count"]
+            blocks.append((vh["index_offset"], 2 * vh["index_count"] + _index_gap(parse, end, len(parse.data)), i))
+    blocks.sort()
 
     def new_length(length, i):
         size = 2 * len(new_index[i])
@@ -329,21 +390,20 @@ def _assemble(swapped, parse, new_index, new_ranges):
     out, prev = bytearray(), 0
     for start, length, i in blocks:
         out += swapped[prev:start]
-        data = struct.pack(f">{len(new_index[i])}H", *new_index[i])
+        data = struct.pack(f"{e}{len(new_index[i])}H", *new_index[i])
         out += data + b"\0" * (new_length(length, i) - len(data))
         prev = start + length
     out += swapped[prev:]
     for field in parse.offset_fields:
         target = moved(field)
-        value = struct.unpack_from(">I", swapped, field)[0]
-        struct.pack_into(">I", out, target, moved(value))
+        value = struct.unpack_from(e + "I", swapped, field)[0]
+        struct.pack_into(e + "I", out, target, moved(value))
     for i, vh in enumerate(parse.vertex_headers):
-        struct.pack_into(">I", out, moved(vh["pos"]) + 24, len(new_index[i]))
+        struct.pack_into(e + "I", out, moved(vh["pos"]) + 24, len(new_index[i]))
     batch_table = moved(h[H_BATCHES])
     for i, (start, count) in new_ranges.items():
-        struct.pack_into(">I", out, batch_table + BATCH_SIZE * i + 8, start)  # index start
-        struct.pack_into(">I", out, batch_table + BATCH_SIZE * i + 16, count)  # index count
-    struct.pack_into(">I", out, 4, XBOX_WORD_04)
+        struct.pack_into(e + "I", out, batch_table + BATCH_SIZE * i + 8, start)  # index start
+        struct.pack_into(e + "I", out, batch_table + BATCH_SIZE * i + 16, count)  # index count
     return out, moved
 
 
@@ -372,9 +432,55 @@ def verify_pc_to_360(pc, out):
         raise VerifyError("the converted model's strips do not draw the PC triangles")
 
 
+def verify_360_to_pc(x360, out):
+    """The PC triangle lists must be exactly the triangles the 360 strips draw, batch by batch."""
+    source, result = _Parse(x360, ">").run(), _Parse(out, "<").run()
+    if len(source.vertex_headers) != len(result.vertex_headers):
+        raise VerifyError("the converted model has a different number of vertex buffers")
+    if _batch_triangles(x360, source, ">", True) != _batch_triangles(out, result, "<", False):
+        raise VerifyError("the converted model's triangles are not the ones the 360 strips draw")
+
+
+def batch_strips(x360):
+    """{batch index: index list} of a 360 model, as the game stores it (pass to pc_to_360 as strips)."""
+    parse = _Parse(x360, ">").run()
+    h = parse.h
+    out = {}
+    for i in range(h[H_BATCH_COUNT]):
+        vh, _, start, _, count = struct.unpack_from(">5I", x360, h[H_BATCHES] + BATCH_SIZE * i)
+        out[i] = list(struct.unpack_from(f">{count}H", x360, parse.vertex_headers[vh]["index_offset"] + 2 * start))
+    return out
+
+
+def reusable_strips(data, pc_original, x360_original):
+    """The game's own 360 strips for every batch whose PC triangle list the mod did not change, so
+    untouched geometry converts to the same bytes the game ships. {} when the layouts differ."""
+    try:
+        mine, theirs = _Parse(data, "<").run(), _Parse(pc_original, "<").run()
+        strips = batch_strips(x360_original)
+        if mine.h[H_BATCH_COUNT] != theirs.h[H_BATCH_COUNT] or len(strips) != mine.h[H_BATCH_COUNT]:
+            return {}
+        original = _batch_lists(pc_original, theirs)
+        return {i: strips[i] for i, indices in _batch_lists(data, mine).items() if indices == original[i]}
+    except (SchemaError, struct.error):
+        return {}
+
+
+def _batch_lists(data, parse):
+    """{batch index: index list} of a PC model."""
+    h = parse.h
+    out = {}
+    for i in range(h[H_BATCH_COUNT]):
+        vh, _, start, _, count = struct.unpack_from("<5I", data, h[H_BATCHES] + BATCH_SIZE * i)
+        out[i] = struct.unpack_from(f"<{count}H", data, parse.vertex_headers[vh]["index_offset"] + 2 * start)
+    return out
+
+
 def _convert(piece):
-    vanilla = (piece.pc_original, piece.x360_original) if piece.pc_original and piece.x360_original else None
-    return pc_to_360(piece.data, vanilla)
+    both = piece.pc_original and piece.x360_original
+    vanilla = (piece.pc_original, piece.x360_original) if both else None
+    strips = reusable_strips(piece.data, piece.pc_original, piece.x360_original) if both else None
+    return pc_to_360(piece.data, vanilla, strips)
 
 
 def _verify(piece, out):
