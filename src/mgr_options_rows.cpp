@@ -19,10 +19,12 @@ constexpr std::string_view kXenosScales[] = {"1", "1.5", "2", "3"};
 constexpr Choice kBool[] = {{"ON", "true"}, {"OFF", "false"}};
 constexpr Choice kWindowMode[] = {
     {"WINDOWED", "windowed"}, {"BORDERLESS", "borderless"}, {"FULLSCREEN", "fullscreen"}};
+// Left and right step through these like a slider; any whole 30..240 also works from mgr.toml.
 constexpr Choice kRate[] = {
-    {"30 FPS", "30"},        {"40 FPS", "40"},   {"50 FPS", "50"},   {"60 FPS", "60"},
-    {"90 FPS", "90"},        {"120 FPS", "120"}, {"144 FPS", "144"}, {"MATCH DISPLAY", "display"},
-    {"UNLOCKED", "unlocked"}};
+    {"30 FPS", "30"},   {"40 FPS", "40"},   {"45 FPS", "45"},   {"50 FPS", "50"},
+    {"60 FPS", "60"},   {"75 FPS", "75"},   {"90 FPS", "90"},   {"100 FPS", "100"},
+    {"120 FPS", "120"}, {"144 FPS", "144"}, {"165 FPS", "165"}, {"240 FPS", "240"},
+    {"MATCH DISPLAY", "display"}, {"UNLOCKED", "unlocked"}};
 constexpr Choice kPacing[] = {{"LOW LATENCY", "true"}, {"COMPATIBILITY", "false"}};
 constexpr Choice kFilter[] = {{"GAME DEFAULT", "game"}, {"OFF", "off"}, {"2X", "2x"}, {"4X", "4x"}, {"8X", "8x"}, {"16X", "16x"}};
 constexpr Choice kPrecision[] = {{"HIGH (ACCURATE)", "high"}, {"FAST (RESTART REQUIRED)", "fast"}};
@@ -37,6 +39,8 @@ constexpr Choice kAntiAliasing[] = {{"OFF", "off"},
                                     {"METALFX QUALITY", "metalfx_quality"},
                                     {"METALFX BALANCED", "metalfx_balanced"},
                                     {"METALFX PERFORMANCE", "metalfx_performance"}};
+constexpr Choice kPreset[] = {
+    {"LOW", "low"}, {"MEDIUM", "medium"}, {"HIGH", "high"}, {"ULTRA", "ultra"}, {"CUSTOM", "custom"}};
 constexpr Choice kShadow[] = {{"ORIGINAL (1024)", "0"}, {"2048", "2048"}, {"4096", "4096"}};
 constexpr Choice kAspect[] = {{"AUTOMATIC", "auto"}, {"16:9", "16:9"}, {"16:10", "16:10"}};
 constexpr Choice kGi[] = {{"OFF", "off"}, {"LOW", "low"}, {"HIGH", "high"}};
@@ -62,8 +66,15 @@ const std::span<const Choice> kScale = kScaleChoices;
 const Option kInternalResolution = {"mgr_resolution_scale", "INTERNAL RESOLUTION", "Render size. Applies when you close Options.", kScaleChoices};
 
 namespace {
+// Last row of every settings page: puts the page's settings back to their defaults.
+const Option kResetPage = {"action_reset_page", "RESET PAGE TO DEFAULTS",
+                           "Press twice. Language and saved data stay as they are.", {},
+                           Renderer::Any, kNoRetailByte, -1, Action::ResetPage};
 // Every graphics, video and screen option, in one scrolling page.
 const Option kVideo[] = {
+    {"mgr_quality_preset", "QUALITY PRESET",
+     "Sets anti-aliasing, shadows, lighting, filtering and model detail together.", kPreset,
+     Renderer::Native},
     {"mgr_window_mode", "WINDOW MODE",
      "Borderless skips the separate Space. Switching between the two applies next launch.",
      kWindowMode},
@@ -93,7 +104,9 @@ const Option kVideo[] = {
     {"mgr_film_grain", "FILM GRAIN", "", kBool},
     {"retail_captions", "CAPTIONS", "", kOnIsZero, Renderer::Any, 8},
     {"retail_map", "MAP ORIENTATION", "Which way the radar map turns.", kMap, Renderer::Any, 7},
-    {"retail_language", "LANGUAGE", "Applies when you close Options.", kLanguage, Renderer::Any, 6},
+    {"retail_language", "LANGUAGE", "Applies when you close Options.", kLanguage, Renderer::Any, 6,
+     kKeepOnReset},
+    kResetPage,
 };
 
 constexpr Choice kPrompts[] = {{"AUTOMATIC", "auto"}, {"KEYBOARD", "keyboard"}, {"XBOX", "xbox"},
@@ -102,24 +115,40 @@ constexpr Choice kSensitivity[] = {{"0.25", "0.25"}, {"0.5", "0.5"},   {"0.75", 
                                    {"1.0", "1"},     {"1.25", "1.25"}, {"1.5", "1.5"},
                                    {"1.75", "1.75"}, {"2.0", "2"},     {"2.5", "2.5"},
                                    {"3.0", "3"},     {"4.0", "4"},     {"5.0", "5"}};
+constexpr Choice kFov[] = {{"50%", "50"},   {"75%", "75"},   {"90%", "90"},
+                           {"100% (DEFAULT)", "100"}, {"110%", "110"}, {"125%", "125"},
+                           {"150%", "150"}, {"200%", "200"}};
+constexpr Choice kGyro[] = {{"OFF", "0"}, {"LOW", "50"}, {"MEDIUM", "100"}, {"HIGH", "200"}};
 constexpr Choice kRumbleStrength[] = {{"25", "25"}, {"50", "50"}, {"75", "75"}, {"100", "100"}};
 const Option kGame[] = {
     {"retail_controller", "CONTROLLER", "", kController, Renderer::Any, 0},
     {"retail_vibration", "VIBRATION", "", kOnIsOne, Renderer::Any, 5},
     {"retail_camera_vertical", "VERTICAL CAMERA", "", kCamera, Renderer::Any, 1},
     {"retail_camera_horizontal", "HORIZONTAL CAMERA", "", kCamera, Renderer::Any, 2},
-    {"retail_sensitivity_vertical", "VERTICAL SENSITIVITY", "", kSteps, Renderer::Any, 3},
-    {"retail_sensitivity_horizontal", "HORIZONTAL SENSITIVITY", "", kSteps, Renderer::Any, 4},
+    {"retail_sensitivity_vertical", "VERTICAL SENSITIVITY", "", kSteps, Renderer::Any, 3, 5},
+    {"retail_sensitivity_horizontal", "HORIZONTAL SENSITIVITY", "", kSteps, Renderer::Any, 4, 5},
     {"mgr_prompt_style", "BUTTON PROMPTS", "Automatic follows the last device used.", kPrompts},
     {"mgr_rumble_strength", "RUMBLE STRENGTH", "", kRumbleStrength},
     {"mnk_mouse", "MOUSE CAMERA", "", kBool},
     {"mnk_sensitivity", "MOUSE SENSITIVITY", "", kSensitivity},
+    {"mgr_fov_percent", "FIELD OF VIEW",
+     "Larger sees more of the room. Applies to the main view, not shadows.", kFov,
+     Renderer::Native},
+    {"mgr_hide_hud", "HIDE HUD", "Hides health, fuel and prompts, for screenshots.", kBool,
+     Renderer::Native},
+    {"mgr_gyro_aim", "GYRO AIM", "Aims cuts in Blade Mode with a controller's motion sensor.",
+     kGyro},
+    {"mgr_gyro_invert_y", "GYRO INVERT VERTICAL", "", kBool},
     {"mgr_pause_in_background", "PAUSE IN BACKGROUND", "", kBool},
     {"mgr_mute_in_background", "MUTE IN BACKGROUND", "", kBool},
     {"mgr_skip_intro_logos", "SKIP INTRO LOGOS", "Next launch.", kBool},
     {"mgr_skip_credits", "SKIP CREDITS", "", kBool},
     {"mgr_frametime_log", "FRAMETIME LOG", "Writes frame times to the logs folder. Next launch.",
      kBool},
+    {"action_export_logs", "EXPORT LOGS",
+     "Zips the latest logs and crash reports to the Desktop for a bug report.", {}, Renderer::Any,
+     kNoRetailByte, -1, Action::ExportLogs},
+    kResetPage,
 };
 
 // Keyboard and mouse binds, named after the PC release's actions. The values
@@ -175,6 +204,7 @@ const Option kControls[] = {
     {"pad_lstick_press", "PAD LEFT STICK PRESS", "", kPadInput},
     {"pad_back", "PAD CODEC", "", kPadInput},
     {"pad_start", "PAD PAUSE", "", kPadInput},
+    kResetPage,
 };
 
 const Option kCheats[] = {
@@ -182,6 +212,7 @@ const Option kCheats[] = {
   {"mgr_cheat_one_hit_kill", "ONE HIT KILL", "", kBool},
   {"mgr_cheat_infinite_blade_mode", "INFINITE BLADE MODE", "", kBool},
   {"mgr_cheat_infinite_items", "INFINITE ITEMS", "", kBool},
+  kResetPage,
 };
 
 // MSAA levels the GPU cannot run are left out.
