@@ -11,6 +11,9 @@ using namespace mgr_backup;
 
 namespace {
 const fs::path kSave = "B13EBABEBABEBABE/4B4E080A/00000001/SaveData/GameData_00";
+const std::string kA = "2026-01-01_10.00.00", kB = "2026-01-01_10.00.01",
+                  kC = "2026-01-01_10.00.02", kD = "2026-01-01_10.00.03",
+                  kE = "2026-01-01_10.00.04";
 const fs::path kDlc = "0000000000000000/4B4E080A/00000002/pack";
 
 void Write(const fs::path& path, const std::string& text) {
@@ -31,31 +34,37 @@ int main() {
   assert(backups == root / "user-backups");
   assert(BackupsDir(user / "") == backups);
 
-  assert(BackUp(user, "a") && !fs::exists(backups / "a"));  // no saves yet
+  assert(BackUp(user, kA) && !fs::exists(backups / kA));  // no saves yet
 
   Write(user / kSave, "one");
   Write(user / kDlc, "big");
-  assert(BackUp(user, "a") && Read(backups / "a" / kSave) == "one");
-  assert(!fs::exists(backups / "a" / kDlc));
-  assert(BackUp(user, "b") && !fs::exists(backups / "b"));  // unchanged
+  assert(BackUp(user, kA) && Read(backups / kA / kSave) == "one");
+  assert(!fs::exists(backups / kA / kDlc));
+  assert(BackUp(user, kB) && !fs::exists(backups / kB));  // unchanged
 
   Write(user / kSave, "two");
-  assert(BackUp(user, "b", 2));
+  assert(BackUp(user, kB, 2));
   Write(user / kSave, "three");
-  assert(BackUp(user, "c", 2));
-  assert(!fs::exists(backups / "a") && fs::exists(backups / "b") && fs::exists(backups / "c"));
+  assert(BackUp(user, kC, 2));
+  assert(!fs::exists(backups / kA) && fs::exists(backups / kB) && fs::exists(backups / kC));
 
   assert(!RequestRestore(user, "nothing"));
   assert(!RequestRestore(user, "../user"));
-  assert(!RestoreIfRequested(user, "d"));
+  assert(!RestoreIfRequested(user, kD));
 
   Write(user / kSave, "four");
-  assert(RequestRestore(user, "b"));
-  assert(RestoreIfRequested(user, "d"));
+  assert(RequestRestore(user, kB));
+  assert(RestoreIfRequested(user, kD));
   assert(Read(user / kSave) == "two");
-  assert(Read(backups / "d" / kSave) == "four");  // what was replaced is kept
+  assert(Read(backups / kD / kSave) == "four");  // what was replaced is kept
   assert(Read(user / kDlc) == "big");
-  assert(!RestoreIfRequested(user, "e"));  // done once
+  assert(!RestoreIfRequested(user, kE));  // done once
+
+  // A folder the player keeps among the backups is never pruned.
+  fs::create_directories(backups / "my 100% run");
+  Write(user / kSave, "five");
+  assert(BackUp(user, "2026-01-01_10.00.05", 1));
+  assert(fs::exists(backups / "my 100% run") && !fs::exists(backups / kD));
 
   fs::remove_all(root);
   std::puts("save backup checks passed");

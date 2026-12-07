@@ -1,5 +1,7 @@
 #include "mgr_setup_wizard_internal.h"
 
+#include <sys/stat.h>
+
 namespace mgr_setup_wizard_detail {
 
 namespace {
@@ -37,19 +39,40 @@ uint64_t SetupWizard::RequiredBytes() {
   return total;
 }
 
+uint64_t SetupWizard::DlcBytes() {
+  std::lock_guard lock(dlc_mutex_);
+  uint64_t total = 0;
+  for (const auto& d : dlc_) total += d.info.size;
+  return total;
+}
+
 void SetupWizard::ContentSpace(ui::Panel& p) {
   p.Heading("Install");
   p.Help("");
-  const uint64_t required = RequiredBytes() + kSpaceMargin;
+  // DLC lives in the data folder and needs the package plus its unpacked copy; the
+  // game and the title update go to the install location.
+  const uint64_t dlc = DlcBytes();
+  const uint64_t unpack = 2 * dlc;
+  const fs::path ancestor = ExistingAncestor(install_root_);
+  struct stat install_stat{}, data_stat{};
+  const bool shared =
+      install_root_ == data_root_ || (stat(ancestor.c_str(), &install_stat) == 0 &&
+                                      stat(ExistingAncestor(data_root_).c_str(), &data_stat) == 0 &&
+                                      install_stat.st_dev == data_stat.st_dev);
+  const uint64_t required = RequiredBytes() - dlc + (shared ? unpack : 0) + kSpaceMargin;
   std::error_code ec;
-  const auto space = fs::space(ExistingAncestor(install_root_), ec);
+  const auto space = fs::space(ancestor, ec);
+  std::error_code data_ec;
+  const auto data_space = fs::space(ExistingAncestor(data_root_), data_ec);
+  const bool data_fits = shared || data_ec || data_space.available >= unpack;
   p.Facts(
       {{"INSTALL TO", Tilde(install_root_), true},
        {"SPACE", "Needs " + GiB(required) + ", " +
                      (ec ? std::string("free space unknown") : GiB(space.available) + " free")}});
   const bool fits = ec || space.available >= required;
   if (!fits) p.Alert("There isn't enough free space.");
-  if (fits) p.Option("install", "Start");
+  if (fits && !data_fits) p.Alert("The data folder needs " + GiB(unpack) + " free for the DLC.");
+  if (fits && data_fits) p.Option("install", "Start");
   if (CanChooseLocation()) p.Option("change-location", "Change Location", {}, true);
 }
 

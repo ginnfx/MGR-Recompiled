@@ -9,9 +9,11 @@
 #include <rex/logging.h>
 
 #include <crt_externs.h>
+#include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <climits>
 #include <cstdlib>
@@ -53,6 +55,15 @@ static bool ConfirmRestart(NSString* title) {
   return [alert runModal] == NSAlertFirstButtonReturn;
 }
 
+// The new process image starts with only stdio; log, GPU and SDL files do not leak into it.
+static void CloseOnExec() {
+  const int limit = std::min(getdtablesize(), 4096);
+  for (int fd = 3; fd < limit; ++fd) {
+    const int flags = fcntl(fd, F_GETFD);
+    if (flags >= 0) fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+  }
+}
+
 static void RestartWithRequest(const char* env_name) {
   char path[PATH_MAX];
   uint32_t size = sizeof(path);
@@ -68,6 +79,7 @@ static void RestartWithRequest(const char* env_name) {
   env.push_back(nullptr);
   char** argv = *_NSGetArgv();
   argv[0] = path;
+  CloseOnExec();
   execve(path, argv, env.data());
   REXLOG_ERROR("Setup: could not restart {}", path);
 }

@@ -196,6 +196,8 @@ static InstallResult InstallUnchecked(GameSource& source, const fs::path& data_r
   fs::create_directories(data_root, ec);
   if (ec) return Failure("Could not create " + data_root.string() + ": " + ec.message());
   const uint64_t total = TotalBytes(manifest);
+  const fs::path partial = data_root / "game.partial";
+  fs::remove_all(partial, ec);  // a crashed run's leftovers must not count against the free space
   const fs::space_info space = fs::space(data_root, ec);
   if (!ec && space.available < total + kSpaceMarginBytes) {
     const auto need_gb = double(total + kSpaceMarginBytes) / 1e9;
@@ -203,8 +205,6 @@ static InstallResult InstallUnchecked(GameSource& source, const fs::path& data_r
                    std::to_string(int(need_gb + 0.99)) + " GB.");
   }
 
-  const fs::path partial = data_root / "game.partial";
-  fs::remove_all(partial, ec);
   uint64_t done = 0;
   InstallResult result{true, false, {}};
   for (const auto& entry : manifest) {

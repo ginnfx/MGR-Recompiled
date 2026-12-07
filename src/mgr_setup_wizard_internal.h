@@ -127,6 +127,7 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   void ContentDone(ui::Panel& p);
   void AdvanceWhenInstallFinished();  // install worker done: pick the next screen
   uint64_t RequiredBytes();
+  uint64_t DlcBytes();
   std::string DrawScreen(ImDrawList* dl, ImVec2 size, uint32_t pad, bool confirm);
   // The footer follows the last device used, or the BUTTON PROMPTS option when set.
   mgr_setup_ui::PromptKeys FooterKeys() const;

@@ -113,8 +113,12 @@ struct DlcPackage {
 
 // Content package files (STFS LIVE/PIRS) among the picked paths: files are kept,
 // folders are searched (a DLC folder, a console dump). Disc images are skipped.
+// The search is bounded (depth, file count), skips hidden folders, .app bundles
+// and Library, and stops early when `cancel` becomes true.
 [[nodiscard]] std::vector<std::filesystem::path> FindContentPackages(
-    const std::vector<std::filesystem::path>& picked);
+    const std::vector<std::filesystem::path>& picked, const std::atomic<bool>* cancel = nullptr);
+// True when the file starts with an STFS (LIVE/PIRS) header and is large enough to hold one.
+[[nodiscard]] bool LooksLikePackage(const std::filesystem::path& path);
 const char* Describe(DlcCheck check);
 
 // A pending package that fails its block hashes is renamed to <name>.damaged so

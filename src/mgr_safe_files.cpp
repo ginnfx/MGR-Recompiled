@@ -1,7 +1,9 @@
 #include "mgr_safe_files.h"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <cerrno>
-#include <fstream>
 
 namespace mgr_files {
 
@@ -35,17 +37,25 @@ bool ReplaceDir(const fs::path& staging, const fs::path& target, std::error_code
 bool WriteTextAtomically(const fs::path& path, std::string_view text, std::error_code& ec) {
   ec.clear();
   const fs::path draft = WithSuffix(path, ".new");
-  errno = 0;
-  {
-    std::ofstream out(draft, std::ios::binary | std::ios::trunc);
-    out.write(text.data(), std::streamsize(text.size()));
-    out.flush();
-    if (!out) {
-      ec = std::error_code(errno ? errno : EIO, std::generic_category());
-      std::error_code ignored;
-      fs::remove(draft, ignored);
-      return false;
-    }
+  // Flushed to disk before the rename, so a power cut cannot leave a zero-length file.
+  const int fd = open(draft.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  bool ok = fd >= 0;
+  for (size_t done = 0; ok && done < text.size();) {
+    const ssize_t n = write(fd, text.data() + done, text.size() - done);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0)
+      ok = false;
+    else
+      done += size_t(n);
+  }
+  ok = ok && fsync(fd) == 0;
+  const int saved = errno;
+  if (fd >= 0) close(fd);
+  if (!ok) {
+    ec = std::error_code(saved ? saved : EIO, std::generic_category());
+    std::error_code ignored;
+    fs::remove(draft, ignored);
+    return false;
   }
   fs::rename(draft, path, ec);
   if (ec) {

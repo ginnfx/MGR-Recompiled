@@ -359,6 +359,13 @@ void CopyModFolder(const Context& context, const fs::path& input) {
                 @"Every name for this mod is taken. Rename or remove some mods.");
     return;
   }
+  std::error_code reserve_ec;  // keeps a second drop of the same name from taking this folder
+  fs::create_directories(out_dir, reserve_ec);
+  if (reserve_ec) {
+    ShowProblem(@"Cannot create the mod folder",
+                ToNS(out_dir.string() + ": " + reserve_ec.message()));
+    return;
+  }
   NSString* text = [NSString stringWithFormat:@"Copying %@…", ToNS(out_dir.filename().string())];
   MgrModToolsProgress* progress = [[MgrModToolsProgress alloc] initWithText:text cancellable:NO];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -367,6 +374,8 @@ void CopyModFolder(const Context& context, const fs::path& input) {
     dispatch_async(dispatch_get_main_queue(), ^{
       [progress close];
       if (copied) return ShowInstalled(out_dir);
+      std::error_code release_ec;
+      fs::remove(out_dir, release_ec);  // drops the reservation; a real mod folder is never empty
       REXLOG_ERROR("Mods: copying {} failed: {}", input.string(), error);
       ShowProblem(@"Could not install the mod", ToNS(error));
     });
@@ -378,9 +387,8 @@ void ConvertDropped(const Context& context, const fs::path& input) {
   OfferDownload(context, [input](const Context& ready) { Convert(ready, input); });
 }
 
-void InstallDropped(const fs::path& input) {
-  const Context context = CurrentContext();
-  switch (mgr_modtools::ClassifyDrop(input)) {
+void HandleDrop(const Context& context, const fs::path& input, mgr_modtools::DropKind kind) {
+  switch (kind) {
     case mgr_modtools::DropKind::kModFolder: return CopyModFolder(context, input);
     case mgr_modtools::DropKind::kConvert: return ConvertDropped(context, input);
     case mgr_modtools::DropKind::kPcSave:
@@ -391,6 +399,17 @@ void InstallDropped(const fs::path& input) {
       return ShowProblem(@"This is not a mod the game can load",
                          @"Drop a mod folder, a .zip, a .dat or .dtt file, or a TexMod .tpf pack.");
   }
+}
+
+// Classifying walks the dropped folder, so it stays off the main thread.
+void InstallDropped(const fs::path& input) {
+  const Context context = CurrentContext();
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const auto kind = mgr_modtools::ClassifyDrop(input);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      HandleDrop(context, input, kind);
+    });
+  });
 }
 
 }  // namespace

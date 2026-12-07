@@ -91,9 +91,15 @@ void TestDroppedItems() {
   const fs::path mods = root / "mods";
   assert(mgr_modtools::InstallModFolder(root / "ready", mods / "ready", &error));
   assert(fs::is_regular_file(mods / "ready" / "pl" / "pl1010.dat"));
-  assert(!fs::exists(mods / ".ready.new"));
+  for (const auto& entry : fs::directory_iterator(mods))
+    assert(entry.path().filename() == "ready");  // no staging left
   // An existing folder is never overwritten.
   assert(!mgr_modtools::InstallModFolder(root / "ready", mods / "ready", &error) && !error.empty());
+  // A source that contains the mods folder is refused, a reserved empty folder is filled.
+  assert(!mgr_modtools::InstallModFolder(root, mods / "all", &error) && !fs::exists(mods / "all"));
+  fs::create_directories(mods / "reserved");
+  assert(mgr_modtools::InstallModFolder(root / "ready", mods / "reserved", &error));
+  assert(fs::is_regular_file(mods / "reserved" / "pl" / "pl1010.dat"));
   fs::remove_all(root);
 }
 
