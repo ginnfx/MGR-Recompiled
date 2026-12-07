@@ -3,11 +3,11 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$ROOT/private/logs" "$ROOT/private/user" "$ROOT/private/cache"
-N=$(ls "$ROOT"/private/logs/run-*.log 2>/dev/null | wc -l | tr -d ' ')
-LOG="$ROOT/private/logs/run-$(printf %02d $((N+1))).log"
+# Timestamp and pid in the name: deleting an old log never reuses a number, concurrent runs never share a file.
+LOG="$ROOT/private/logs/run-$(date +%Y%m%d-%H%M%S)-$$.log"
 echo "log: $LOG"
 # MGR_BUILD_DIR / MGR_GAME_ROOT: run another build (e.g. build-tu4) on another game root.
-cd "${MGR_BUILD_DIR:-$ROOT/build}"
+cd "${MGR_BUILD_DIR:-$ROOT/build}" || { echo "run.sh: no build dir ${MGR_BUILD_DIR:-$ROOT/build}" >&2; exit 1; }
 # Native (offline XenosRecomp) pixel shaders; MGR_NATIVE_PS=0 forces Xenia shaders.
 export MGR_NATIVE_SHADERS="${MGR_NATIVE_SHADERS:-$ROOT/private/mgr_native_shaders.xrnb}"
 # MGR_RUNTIME_DIR (scripts/run-variant.sh): load librexruntimerd.dylib from there.

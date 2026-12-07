@@ -43,6 +43,7 @@ fi
 
 NOTARY_ARGS=()
 if [[ -n "${APPLE_ID:-}" && -n "${TEAM_ID:-}" && -n "${APP_PASSWORD:-}" ]]; then
+  echo "notarize: warning: the password goes on notarytool's command line (visible in ps); a keychain profile avoids that" >&2
   NOTARY_ARGS=(--apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD")
 else
   NOTARY_ARGS=(--keychain-profile "$PROFILE")
