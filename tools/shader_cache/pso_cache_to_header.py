@@ -14,6 +14,7 @@ rows and from lines already in the output header.
 """
 import argparse
 import csv
+import math
 import sys
 from pathlib import Path
 
@@ -122,6 +123,8 @@ def emit_line(row):
                 parts.append(f".{field} = {{" + ", ".join(str(v) for v in strides[: last + 1]) + "}")
         elif kind == "float":
             val = float(raw)
+            if not math.isfinite(val):
+                raise SystemExit(f"non-finite value {raw!r} in column {col}")
             if val != default:
                 parts.append(f".{field} = {val}f")
         else:

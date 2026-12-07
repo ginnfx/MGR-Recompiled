@@ -9,7 +9,16 @@ from .formats import dat
 from .formats.passthrough import SAME_REASON
 from .registry import CONTAINER, CONVERT, SAME, SKIP, UNSUPPORTED, ConvertError, PairFormat, Piece, extension
 
+DAMAGED_KIND = "damaged_file"
 PC_HINT = " (install the PC game to let the converter tell unchanged files apart)"
+
+
+def damaged_item(name, fmt_name, err, fallback=False):
+    """FAILED item for a file that made a parser raise something other than a ConvertError."""
+    reason = f"{name}: damaged or unreadable ({type(err).__name__}: {err})"
+    if fallback:
+        reason += "; the game's original is used"
+    return rp.Item(name, rp.FAILED, fmt_name, DAMAGED_KIND, reason)
 
 
 class Pipeline:
@@ -21,11 +30,14 @@ class Pipeline:
         """files: {archive path: host path}; read(host path) -> bytes. Returns ({path: bytes}, items)."""
         archives, outputs, items = {}, {}, []
         for rel, host in sorted(files.items()):
-            data = read(host)
-            if dat.is_dat(data):
-                archives[rel] = data
-                continue
-            out, item = self._convert_loose(rel, data)
+            try:
+                data = read(host)
+                if dat.is_dat(data):
+                    archives[rel] = data
+                    continue
+                out, item = self._convert_loose(rel, data)
+            except Exception as err:  # one damaged file must not stop the rest
+                out, item = None, damaged_item(rel, "", err)
             items.append(item)
             if out is not None:
                 outputs[rel] = out
@@ -61,15 +73,24 @@ class Pipeline:
             if fallback is not None:
                 reason += "; the game's original is used"
             return fallback, rp.Item(piece.name, rp.FAILED, fmt.name, fmt.fail_kind, reason)
+        except Exception as err:
+            return fallback, damaged_item(piece.name, fmt.name, err, fallback is not None)
 
     # --- archives -------------------------------------------------------------------------------
 
     def _convert_archives(self, archives):
-        parsed = {p: dat.parse(b) for p, b in archives.items()}
+        parsed, outputs, items = {}, {}, []
+        for path, raw in archives.items():
+            try:
+                parsed[path] = dat.parse(raw)
+            except Exception as err:
+                items.append(damaged_item(path, "dat", err))
         pairs = self._convert_pairs(parsed)
-        outputs, items = {}, []
         for path in sorted(set(parsed) | {p for p, _ in pairs}):
-            data, item = self._convert_archive(path, parsed.get(path), pairs)
+            try:
+                data, item = self._convert_archive(path, parsed.get(path), pairs)
+            except Exception as err:
+                data, item = None, damaged_item(path, "dat", err)
             items.append(item)
             if data is not None:
                 outputs[path] = data
@@ -128,6 +149,9 @@ class Pipeline:
         except ConvertError as err:
             fail = rp.Item(base, rp.FAILED, pair.name, pair.fail_kind, str(err))
             return {k: (None, fail) for k in keys}
+        except Exception as err:
+            fail = damaged_item(base, pair.name, err)
+            return {k: (None, fail) for k in keys}
         return {k: (out, rp.Item(k[1], rp.CONVERTED, pair.name)) for k, out in zip(keys, outs)}
 
     def _convert_archive(self, path, archive, pairs):
@@ -143,7 +167,7 @@ class Pipeline:
         children, child_items = [], []
         for child in archive.children:
             original = base_360.child(child.name) if base_360 else None
-            new, item = self._convert_child(path, child, original, pairs, from_vanilla)
+            new, item = self._guarded_child(path, child, original, pairs, from_vanilla)
             child_items.append(item)
             if new is not None:
                 children.append(dat.Child(child.name, child.ext, new))
@@ -166,6 +190,13 @@ class Pipeline:
         if rp.FAILED in statuses:
             status = rp.PARTIAL
         return out, rp.Item(path, status, "dat", children=child_items)
+
+    def _guarded_child(self, path, child, original, pairs, from_vanilla, pc_child=None):
+        try:
+            return self._convert_child(path, child, original, pairs, from_vanilla, pc_child)
+        except Exception as err:
+            fallback = original.data if original else None
+            return fallback, damaged_item(child.name, "", err, fallback is not None)
 
     def _convert_child(self, path, child, original, pairs, from_vanilla, pc_child=None):
         """pc_child: name -> the PC vanilla child; for a nested archive it looks inside that archive."""
@@ -198,7 +229,7 @@ class Pipeline:
         children, items = [], []
         for nested in parsed.children:
             nested_original = base.child(nested.name) if base else None
-            new, item = self._convert_child(child.name, nested, nested_original, {}, False, pc_lookup)
+            new, item = self._guarded_child(child.name, nested, nested_original, {}, False, pc_lookup)
             items.append(item)
             if new is not None:
                 children.append(dat.Child(nested.name, nested.ext, new))

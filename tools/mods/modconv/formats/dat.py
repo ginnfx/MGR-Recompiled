@@ -12,7 +12,7 @@ import struct
 import zlib
 from dataclasses import dataclass, field
 
-from ..registry import CONTAINER, Format, VerifyError
+from ..registry import CONTAINER, ConvertError, Format, VerifyError
 
 MAGIC = b"DAT\0"
 HEADER_SIZE = 32
@@ -22,6 +22,10 @@ FILE_ALIGN = 2048
 HASH_MASK = 0x7FFFFFFF
 MIN_SHIFT = 24  # 128 buckets
 MAX_SHIFT = 30  # 2 buckets
+
+
+class DatError(ConvertError):
+    """The archive cannot be read as a DAT/DTT."""
 
 
 @dataclass(frozen=True)
@@ -69,12 +73,25 @@ def detect_endian(data):
         return ">"
     if struct.unpack("<I", data[8:12])[0] == HEADER_SIZE:
         return "<"
-    raise ValueError("DAT header: positions offset is not 0x20 in either byte order")
+    raise DatError("DAT header: positions offset is not 0x20 in either byte order")
+
+
+def _check_region(data, name, offset, size):
+    if offset < 0 or size < 0 or offset + size > len(data):
+        raise DatError(f"DAT {name} table (0x{offset:x}, {size} bytes) is outside the {len(data)}-byte archive")
 
 
 def parse(data):
+    """Read a DAT/DTT; every damaged-file failure is a DatError."""
     if not is_dat(data):
-        raise ValueError("not a DAT/DTT archive")
+        raise DatError("not a DAT/DTT archive")
+    try:
+        return _parse(data)
+    except (struct.error, IndexError, UnicodeDecodeError, OverflowError) as err:
+        raise DatError(f"DAT archive is damaged ({type(err).__name__}: {err})") from err
+
+
+def _parse(data):
     e = detect_endian(data)
     count, pos_off, ext_off, name_off, size_off, hash_off = struct.unpack(e + "6I", data[4:28])
     if count == 0:
@@ -83,9 +100,14 @@ def parse(data):
         layout = Layout(pos_off, ext_off, name_off, size_off, hash_off, name_len, (),
                         data[hash_off:hash_end], len(data))
         return DatArchive(e, (), layout)
+    _check_region(data, "position", pos_off, 4 * count)
+    _check_region(data, "extension", ext_off, 4 * count)
+    _check_region(data, "size", size_off, 4 * count)
+    _check_region(data, "name", name_off, 4)
     offsets = struct.unpack(e + f"{count}I", data[pos_off:pos_off + 4 * count])
     sizes = struct.unpack(e + f"{count}I", data[size_off:size_off + 4 * count])
     name_len = struct.unpack(e + "I", data[name_off:name_off + 4])[0]
+    _check_region(data, "name", name_off + 4, name_len * count)
     children = []
     for i in range(count):
         ext = data[ext_off + 4 * i:ext_off + 4 * i + 4].split(b"\0")[0].decode("ascii")
@@ -93,7 +115,7 @@ def parse(data):
         name = raw.split(b"\0")[0].decode("ascii")
         end = offsets[i] + sizes[i]
         if end > len(data):
-            raise ValueError(f"DAT child {name} runs past the end of the archive")
+            raise DatError(f"DAT child {name} runs past the end of the archive")
         children.append(Child(name, ext, data[offsets[i]:end]))
     hash_end = _hashmap_end(data, e, hash_off, count) if hash_off else hash_off
     last_end = max(o + s for o, s in zip(offsets, sizes))

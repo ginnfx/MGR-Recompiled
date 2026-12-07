@@ -22,6 +22,11 @@ PC_SAVE_NAME = "mgr.sav"
 PC_SAVE_SIZE = 109728
 OTHER_ARCHIVES = {b"7z\xbc\xaf": "7-Zip", b"Rar!": "RAR"}
 HEAD_SIZE = 8
+MAX_ZIP_MEMBER_BYTES = 1 << 30   # one unpacked file
+MAX_ZIP_TOTAL_BYTES = 4 << 30    # everything a ZIP unpacks to
+MAX_ZIP_ENTRIES = 100_000
+COPY_CHUNK = 1 << 20
+UNSAFE_PATH = "unsafe_path"
 
 
 class InputError(RuntimeError):
@@ -33,6 +38,7 @@ class ModInput:
     kind: str
     name: str     # default name for the output mod folder
     files: dict   # {archive path: host path}
+    skipped: tuple = ()  # ((name, reason)) of entries left out because their path is unsafe
 
 
 def _is_container(path):
@@ -72,7 +78,7 @@ def save_member_in_zip(path):
             names = archive.namelist()
     except (zipfile.BadZipFile, OSError):
         return None
-    if not _is_save_bundle(names):
+    if any(_unsafe_name(n) for n in names) or not _is_save_bundle(names):
         return None
     return next(n for n in names if os.path.basename(n).lower() == PC_SAVE_NAME)
 
@@ -85,6 +91,8 @@ def _read_head(path):
 def archive_path(rel, top_folders):
     """Archive path for a file inside a mod folder, or None for files outside the game tree."""
     parts = [p for p in rel.replace("\\", "/").split("/") if p]
+    if ".." in parts:
+        return None
     lower = [p.lower() for p in parts]
     if "gamedata" in lower:
         parts = parts[len(lower) - lower[::-1].index("gamedata"):]
@@ -93,7 +101,8 @@ def archive_path(rel, top_folders):
     return "/".join(parts) if parts else None
 
 
-def folder_files(root, top_folders):
+def folder_files(root, top_folders, skipped=None):
+    """{archive path: host path}; skipped (a list) collects (name, reason) of unsafe names."""
     out = {}
     for folder, dirs, names in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -101,29 +110,58 @@ def folder_files(root, top_folders):
             if name.lower() in SKIP_NAMES or name.startswith("."):
                 continue
             full = os.path.join(folder, name)
-            rel = archive_path(os.path.relpath(full, root), top_folders)
+            relative = os.path.relpath(full, root)
+            rel = archive_path(relative, top_folders)
             if rel:
                 out[rel] = full
+            elif skipped is not None and ".." in relative.replace("\\", "/").split("/"):
+                skipped.append((relative, "its path climbs out of the mod folder"))
     return out
 
 
+def _unsafe_name(name):
+    parts = name.replace("\\", "/").split("/")
+    return name.replace("\\", "/").startswith("/") or ".." in parts
+
+
+def _check_zip_sizes(path, infos):
+    base = os.path.basename(path)
+    if len(infos) > MAX_ZIP_ENTRIES:
+        raise InputError(f"{base}: too large to unpack ({len(infos)} entries)")
+    total = 0
+    for info in infos:
+        if info.file_size > MAX_ZIP_MEMBER_BYTES:
+            raise InputError(f"{base}: {info.filename} is too large to unpack ({info.file_size} bytes)")
+        total += info.file_size
+    if total > MAX_ZIP_TOTAL_BYTES:
+        raise InputError(f"{base}: too large to unpack ({total} bytes in all)")
+
+
 def _unpack_zip(path, dest):
-    """Extract a ZIP into dest, refusing absolute paths, '..' and encrypted entries."""
+    """Extract a ZIP into dest, skipping absolute paths and '..' and refusing encrypted or oversized
+    entries. Returns ((name, reason)) for the skipped entries."""
+    skipped = []
     try:
         with zipfile.ZipFile(path) as archive:
-            for info in archive.infolist():
+            infos = [i for i in archive.infolist() if not i.is_dir()]
+            _check_zip_sizes(path, infos)
+            for info in infos:
                 name = info.filename.replace("\\", "/")
-                if info.is_dir() or name.startswith("/") or ".." in name.split("/"):
+                if _unsafe_name(info.filename):
+                    skipped.append((info.filename, "its path leaves the mod folder"))
                     continue
                 if info.flag_bits & 0x1:
                     raise InputError(f"{os.path.basename(path)}: {name} is password protected")
                 target = os.path.join(dest, *name.split("/"))
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with archive.open(info) as src, open(target, "wb") as out:
-                    while chunk := src.read(1 << 20):
+                    while chunk := src.read(COPY_CHUNK):
                         out.write(chunk)
     except zipfile.BadZipFile as err:
         raise InputError(f"{os.path.basename(path)}: damaged ZIP ({err})") from err
+    except OSError as err:
+        raise InputError(f"{os.path.basename(path)}: cannot unpack ({err})") from err
+    return tuple(skipped)
 
 
 def _stem(path):
@@ -136,7 +174,9 @@ def open_input(path, sources):
     if not os.path.exists(path):
         raise InputError(f"{path} does not exist")
     if os.path.isdir(path):
-        yield ModInput(MOD_FOLDER, _stem(path), folder_files(path, sources.top_folders()))
+        skipped = []
+        files = folder_files(path, sources.top_folders(), skipped)
+        yield ModInput(MOD_FOLDER, _stem(path), files, tuple(skipped))
         return
     head = _read_head(path)
     base = os.path.basename(path)
@@ -146,11 +186,12 @@ def open_input(path, sources):
     if head.startswith(ZIP_MAGIC):
         member = save_member_in_zip(path)
         with tempfile.TemporaryDirectory(prefix="modconv-") as tmp:
-            _unpack_zip(path, tmp)
+            skipped = list(_unpack_zip(path, tmp))
             if member is not None:
                 yield ModInput(SAVE, _stem(path), {member: os.path.join(tmp, *member.split("/"))})
                 return
-            yield ModInput(ZIP, _stem(path), folder_files(tmp, sources.top_folders()))
+            files = folder_files(tmp, sources.top_folders(), skipped)
+            yield ModInput(ZIP, _stem(path), files, tuple(skipped))
         return
     if head.startswith(TPF_MAGIC) and base.lower().endswith(".tpf"):
         yield ModInput(TEXMOD, _stem(path), {base: path})

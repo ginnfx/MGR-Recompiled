@@ -20,6 +20,14 @@ class Swapper:
         self.e = endian
         self.out = bytearray(data)
 
+    def u8(self, offset):
+        self._check(offset, 1)
+        return self.data[offset]
+
+    def require(self, offset, size):
+        """Raise SchemaError unless size bytes at offset lie inside the file."""
+        self._check(offset, size)
+
     def u16(self, offset):
         self._check(offset, 2)
         return struct.unpack_from(self.e + "H", self.data, offset)[0]
