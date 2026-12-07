@@ -31,6 +31,8 @@ DIMENSION_2D = 1
 SWIZZLE_WORD = {xenos.A8R8G8B8.xenos_id: 0xC14}
 DEFAULT_SWIZZLE_WORD = 0xD10
 DDS_HEADER_SIZE = 128
+MAX_TEXTURE_SIDE = XENOS_SIZE_MASK + 1  # the 360 size words hold side - 1 in 13 bits
+WTA_HEADER_SIZE = 32
 # bit count and R, G, B, A masks of an uncompressed 32-bit BGRA DDS
 DDS_A8R8G8B8_MASKS = (32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)
 # TexMod packs often store the same layout with no alpha channel declared.
@@ -52,9 +54,19 @@ class WtaTable:
 
 
 def parse_wta(data, endian):
-    magic, _, count, off_o, off_s, off_f, off_i, off_info = struct.unpack(endian + "8I", data[:32])
+    if len(data) < WTA_HEADER_SIZE:
+        raise TextureError("not a WTA/WTB texture table (shorter than its header)")
+    magic, _, count, off_o, off_s, off_f, off_i, off_info = struct.unpack(endian + "8I", data[:WTA_HEADER_SIZE])
     if magic != WTA_MAGIC:
         raise TextureError("not a WTA/WTB texture table")
+    # Every texture needs a table entry in the file, so a count past this cannot be genuine.
+    if count > len(data) // 4:
+        raise TextureError(f"WTA/WTB texture count {count} does not fit a {len(data)}-byte file")
+    for off in (off_o, off_s, off_f, off_i):
+        if off and (off < WTA_HEADER_SIZE or off + 4 * count > len(data)):
+            raise TextureError(f"WTA/WTB table at 0x{off:x} runs past the end of the file")
+    if off_info and (off_info < WTA_HEADER_SIZE or off_info + INFO_SIZE * count > len(data)):
+        raise TextureError(f"WTA/WTB texture headers at 0x{off_info:x} run past the end of the file")
 
     def table(off):
         return struct.unpack(endian + f"{count}I", data[off:off + 4 * count]) if off else (0,) * count
@@ -91,10 +103,20 @@ class Dds:
     levels: tuple
 
 
+def check_size(width, height, name):
+    """The 360 texture header stores each side minus one in 13 bits."""
+    if not 0 < width <= MAX_TEXTURE_SIDE or not 0 < height <= MAX_TEXTURE_SIDE:
+        raise TextureError(f"{name}: texture size {width}x{height} is outside 1..{MAX_TEXTURE_SIDE}, "
+                           "which the 360 game cannot hold")
+
+
 def parse_dds(data, name):
     if data[:4] != b"DDS ":
         raise TextureError(f"{name}: texture data is not a DDS file")
+    if len(data) < DDS_HEADER_SIZE:
+        raise TextureError(f"{name}: DDS is shorter than its {DDS_HEADER_SIZE}-byte header")
     height, width = struct.unpack("<II", data[12:20])
+    check_size(width, height, name)
     mip_count = max(struct.unpack("<I", data[28:32])[0], 1)
     fourcc = data[84:88]
     fmt = DDS_FOURCC.get(fourcc)
@@ -129,6 +151,7 @@ def opaque_if_undeclared(data, dds):
 
 
 def xbox_header(dds, layout):
+    check_size(dds.width, dds.height, "texture")
     fmt = dds.fmt
     words = (
         FETCH_TYPE_TEXTURE | (layout.pitch_div32 << 22) | (1 << 31),

@@ -58,6 +58,8 @@ def swap_vorbis_wem(data, endian):
     if data[:4] != want or data[8:12] != WAVE:
         raise SchemaError(f"not a {want.decode()} WAVE file")
     tag = codec_tag(data)
+    if tag is None:
+        raise SchemaError("WEM has no fmt chunk first, so its codec cannot be read")
     if tag != VORBIS_TAG:
         raise SchemaError(f"WEM codec 0x{tag:04x} is not Vorbis (0xffff); only Vorbis sounds are converted")
     s = Swapper(data, endian)
