@@ -70,7 +70,7 @@ bool DecodeTextureFetch(u32 texture_va, TextureFetchDesc& out) {
   desc.dimension = fetch.dimension;
   desc.endian = fetch.endianness;
   desc.tiled = fetch.tiled != 0;
-  desc.base_address = fetch.base_address << 12;
+  desc.base_address = u32(fetch.base_address) << 12;
   switch (fetch.dimension) {
     case xe::DataDimension::k1D:
       desc.width = fetch.size_1d.width + 1;

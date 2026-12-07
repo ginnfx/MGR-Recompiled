@@ -30,6 +30,11 @@ gpu::GuestTexture* ResolveDestination(u32 texture_va);
 // it (directly or through another header over the same memory), or nullptr.
 gpu::GuestTexture* LookupPresentTexture(u32 texture_va);
 
+// Once per present: every few hundred presents, frees texture mirrors whose
+// guest memory was written or freed since they were built (a stale mirror is
+// rebuilt on its next bind anyway, so dropping it loses nothing).
+void SweepStaleMirrors(u32 present);
+
 // Re-resolves the bound vertex/index buffer headers from the device (the
 // engine re-points them) and re-copies buffers the guest has rewritten since.
 // Call before each draw.

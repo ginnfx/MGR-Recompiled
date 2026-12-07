@@ -176,9 +176,18 @@ bool TryResolveAndEnqueueLocked(const PipelineState &entry) {
   return true;
 }
 
-void DrainPendingLocked() {
+// Only entries that wait on the object just created can have become
+// resolvable, so the rest are skipped with a hash compare instead of a full
+// resolve (three locked lookups) each.
+bool WaitsOn(const PipelineState& entry, u64 hash) {
+  return HashFromPtr(entry.vertexShader) == hash || HashFromPtr(entry.pixelShader) == hash ||
+         HashFromPtr(entry.vertexDeclaration) == hash;
+}
+
+void DrainPendingLocked(u64 created_hash) {
   for (size_t i = 0; i < g_replayPending.size();) {
-    if (TryResolveAndEnqueueLocked(g_replayPending[i])) {
+    if (WaitsOn(g_replayPending[i], created_hash) &&
+        TryResolveAndEnqueueLocked(g_replayPending[i])) {
       g_replayPending[i] = g_replayPending.back();
       g_replayPending.pop_back();
     } else {
@@ -618,16 +627,14 @@ void OnMSAAChanged() {
             twins.size(), ms);
 }
 
-void OnShaderCreated(u64) {
+void OnShaderCreated(u64 hash) {
   std::lock_guard<std::mutex> lock(g_replayMutex);
-  if (g_replayActive && !g_replayPending.empty())
-    DrainPendingLocked();
+  if (g_replayActive && !g_replayPending.empty()) DrainPendingLocked(hash);
 }
 
-void OnVertexDeclarationCreated(u64) {
+void OnVertexDeclarationCreated(u64 hash) {
   std::lock_guard<std::mutex> lock(g_replayMutex);
-  if (g_replayActive && !g_replayPending.empty())
-    DrainPendingLocked();
+  if (g_replayActive && !g_replayPending.empty()) DrainPendingLocked(hash);
 }
 
 } // namespace mgrn::gpu

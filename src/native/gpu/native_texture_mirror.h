@@ -13,6 +13,7 @@
  */
 #pragma once
 
+#include <cstddef>
 #include <string_view>
 #include <vector>
 
@@ -33,8 +34,12 @@ GuestTexture *GetOrCreateNativeMirror(u32 guest_va, u32 name_va = 0);
 // native mirror), or nullptr if neither.
 GuestTexture *ResolveGuestTexture(u32 guest_va);
 
-// Queues the host GuestTexture for deferred teardown.
-void EvictNativeTexture(u32 guest_va);
+// Queues the host GuestTexture for deferred teardown. True when a mirror
+// existed at guest_va.
+bool EvictNativeTexture(u32 guest_va);
+
+// Live mirrors, for the release log.
+size_t NativeMirrorCount();
 
 // One live native texture: its D3DTexture VA and the allocation's sequence
 // number. The sequence is what a caller tracking per-instance state keys on,

@@ -11,12 +11,14 @@
 #include "gpu/device.h"
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <format>
 #include <cstdlib>
 #include <cstdio>
+#include <unordered_map>
 #include <vector>
 
 #include <plume_render_interface.h>
@@ -45,6 +47,10 @@ namespace mgrn::gpu {
 namespace {
 // Guards ShaderCacheEntry::guestShader, read by PSO replay on worker threads.
 std::mutex g_guestShaderMutex;
+// Every live shader per content hash, guarded by g_guestShaderMutex. The game
+// creates equal shaders more than once, so when the one the cache entry names
+// is destroyed the entry moves to another live one instead of going empty.
+std::unordered_map<u64, std::vector<GuestShader*>> g_liveShadersByHash;
 
 ShaderCacheEntry *FindShaderCacheEntry(u64 hash) {
   auto *end = g_shaderCacheEntries + g_shaderCacheEntryCount;
@@ -172,6 +178,7 @@ GuestShader *CreateShader(const be_u32 *function, ResourceType type) {
     if (entry->guestShader == nullptr) {
       entry->guestShader = shader;
     }
+    g_liveShadersByHash[hash].push_back(shader);
     shader->shaderCacheEntry = entry;
   } else {
     MGRN_WARN("Shader cache miss: hash=0x{:016X} len={} type={}", hash, hash_len,
@@ -226,9 +233,15 @@ plume::RenderShader *GetOrLinkShader(GuestShader *gs, u32 specConstants) {
       std::fclose(f);
     }
   }
-  return PublishShader(gs,
-                       device->createShader(spirv.data(), spirv.size(), "main",
-                                            plume::RenderShaderFormat::SPIRV));
+  auto created =
+      device->createShader(spirv.data(), spirv.size(), "main", plume::RenderShaderFormat::SPIRV);
+  if (!created) {
+    static std::atomic<u32> noted{0};
+    if (noted.fetch_add(1, std::memory_order_relaxed) < 16)
+      MGRN_ERROR("GetOrLinkShader: createShader failed (hash=0x{:016X}, {} bytes)", entry->hash,
+                 spirv.size());
+  }
+  return PublishShader(gs, std::move(created));
 #else
   const u8 *cache = DxilCache();
   if (!cache)
@@ -292,12 +305,21 @@ GuestShader *FindGuestShaderByHash(u64 hash) {
 void ForgetGuestShader(GuestShader *shader) {
   if (!shader || !shader->shaderCacheEntry)
     return;
-  ShaderCacheEntry *entry = FindShaderCacheEntry(shader->shaderCacheEntry->hash);
+  const u64 hash = shader->shaderCacheEntry->hash;
+  ShaderCacheEntry* entry = FindShaderCacheEntry(hash);
   if (!entry)
     return;
   std::lock_guard lock(g_guestShaderMutex);
-  if (entry->guestShader == shader)
-    entry->guestShader = nullptr;
+  GuestShader* next = nullptr;
+  if (auto it = g_liveShadersByHash.find(hash); it != g_liveShadersByHash.end()) {
+    auto& live = it->second;
+    live.erase(std::remove(live.begin(), live.end(), shader), live.end());
+    if (live.empty())
+      g_liveShadersByHash.erase(it);
+    else
+      next = live.front();
+  }
+  if (entry->guestShader == shader) entry->guestShader = next;
 }
 
 } // namespace mgrn::gpu

@@ -18,7 +18,9 @@
 #include "mgr_frame_pace.h"
 #include "mgr_timing.h"
 #include <rex/cvar.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -90,12 +92,14 @@ void LogPresentTimes(VideoState &s) {
   if (count < kPresentStatsEvery)
     return;
   const auto spread = mgr_frame_pace::SpreadOf(times, count);
-  std::fprintf(stderr,
-               "[mgr-present] pacing=%d vsync=%d direct=%d presents=%u interval mean=%.2f ms "
-               "sd=%.2f ms maxdev=%.2f ms\n",
-               int(REXCVAR_GET(mgr_present_pacing)), int(Settings::Get().Vsync()),
-               int(s.swap_chain_framebuffer_only), spread.intervals, spread.mean_ms,
-               spread.stddev_ms, spread.max_dev_ms);
+  // Still drained above, but only reported while pacing is being checked.
+  if (REXCVAR_GET(mgr_present_pacing))
+    std::fprintf(stderr,
+                 "[mgr-present] pacing=%d vsync=%d direct=%d presents=%u interval mean=%.2f ms "
+                 "sd=%.2f ms maxdev=%.2f ms\n",
+                 int(REXCVAR_GET(mgr_present_pacing)), int(Settings::Get().Vsync()),
+                 int(s.swap_chain_framebuffer_only), spread.intervals, spread.mean_ms,
+                 spread.stddev_ms, spread.max_dev_ms);
   count = 0;
 }
 
@@ -277,13 +281,19 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
 namespace {
 
 // Guest-pixel rectangles to host pixels of a target at 'scale'.
-std::vector<plume::RenderRect>
-ScaleClearRects(const std::vector<plume::RenderRect> &guest_rects, float scale) {
+std::vector<plume::RenderRect> ScaleClearRects(const std::vector<plume::RenderRect>& guest_rects,
+                                               float scale, u32 width, u32 height) {
+  // Outward rounding, so a fractional scale never leaves the far edge's last
+  // pixel uncleared; clamped, since a clear rect must stay inside the target.
+  auto lo = [&](i32 v, u32 limit) { return std::clamp(i32(std::floor(v * scale)), 0, i32(limit)); };
+  auto hi = [&](i32 v, u32 limit) { return std::clamp(i32(std::ceil(v * scale)), 0, i32(limit)); };
   std::vector<plume::RenderRect> host;
   host.reserve(guest_rects.size());
-  for (const auto &r : guest_rects)
-    host.emplace_back(i32(r.left * scale), i32(r.top * scale),
-                      i32(r.right * scale), i32(r.bottom * scale));
+  for (const auto& r : guest_rects) {
+    const plume::RenderRect h(lo(r.left, width), lo(r.top, height), hi(r.right, width),
+                              hi(r.bottom, height));
+    if (h.right > h.left && h.bottom > h.top) host.push_back(h);
+  }
   return host;
 }
 
@@ -317,7 +327,10 @@ void ClearLocked(VideoState &s, u32 flags, plume::RenderColor color,
   if (!Video::BindDrawFramebufferLocked(clear_color))
     return;
   const GuestTexture *scaled = rt ? rt : ds;
-  const auto rects = ScaleClearRects(guest_rects, scaled->renderScale);
+  const auto rects =
+      ScaleClearRects(guest_rects, scaled->renderScale, scaled->width, scaled->height);
+  if (!guest_rects.empty() && rects.empty())
+    return;  // every rect fell outside the target: clearing all of it would be wrong
   const plume::RenderRect *rect_data = rects.empty() ? nullptr : rects.data();
   const u32 rect_count = u32(rects.size());
   if (clear_color)
@@ -373,11 +386,31 @@ void Video::Present(GuestTexture *frontBuffer) {
     RebuildSwapChain(s);
   }
 
-  if (s.framebuffers.empty()) {
+  // Every abandoned frame is still paced, or the guest loop runs uncapped.
+  auto abandon = [&] {
     AbandonFrame(s, lock);
     if (lock.owns_lock())
       lock.unlock();
     PaceFrame(true);
+  };
+
+  if (s.framebuffers.empty()) {
+    abandon();
+    return;
+  }
+
+  // Decided before the acquire: an acquired image that is never presented is
+  // lost, and once all of them are, the next acquire waits forever.
+  GuestTexture* rt = SelectPresentSource(s, frontBuffer);
+  const bool have_rt_blit = rt && rt->texture && rt->descriptorIndex != kInvalidDescriptorIndex &&
+                            rt->sampleCount == plume::RenderSampleCount::COUNT_1;
+  if (!have_rt_blit) {
+    static std::atomic<u32> s_log{0};
+    const u32 n = s_log.fetch_add(1, std::memory_order_relaxed);
+    if (n < 5) {
+      MGRN_ERROR("Present #{} skipped: no drawable RT", n);
+    }
+    abandon();
     return;
   }
 
@@ -394,7 +427,7 @@ void Video::Present(GuestTexture *frontBuffer) {
                   .get(),
               &texture_index)) {
         CheckDeviceRemoved("swapchain acquire");
-        AbandonFrame(s, lock);
+        abandon();
         return;
       }
     }
@@ -402,21 +435,6 @@ void Video::Present(GuestTexture *frontBuffer) {
 
   plume::RenderTexture *back = s.swap_chain->getTexture(texture_index);
   plume::RenderFramebuffer *back_fb = s.framebuffers[texture_index].get();
-
-  GuestTexture *rt = SelectPresentSource(s, frontBuffer);
-
-  const bool have_rt_blit =
-      rt && rt->texture && rt->descriptorIndex != kInvalidDescriptorIndex &&
-      rt->sampleCount == plume::RenderSampleCount::COUNT_1;
-  if (!have_rt_blit) {
-    static std::atomic<u32> s_log{0};
-    const u32 n = s_log.fetch_add(1, std::memory_order_relaxed);
-    if (n < 5) {
-      MGRN_ERROR("Present #{} skipped: no drawable RT", n);
-    }
-    AbandonFrame(s, lock);
-    return;
-  }
 
   BeginCommandList(s);
   RecordPresentPass(s, rt, back, back_fb);
@@ -477,18 +495,6 @@ void Video::Present(GuestTexture *frontBuffer) {
     MGRN_CPU_ZONE("PaceFrame");
     PaceFrame();
   }
-}
-
-void Video::SkipPresent() {
-  auto &s = state();
-  if (s.shutting_down.load(std::memory_order_acquire))
-    return;
-  std::unique_lock lock(s.mutex);
-  if (!s.ready || s.shutting_down.load(std::memory_order_acquire) ||
-      s.frame_present_committed) {
-    return;
-  }
-  AbandonFrame(s, lock);
 }
 
 void Video::PresentOverlayFrame() {

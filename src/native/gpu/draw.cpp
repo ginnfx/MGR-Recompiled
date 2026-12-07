@@ -111,7 +111,11 @@ DepthBias ReadDepthBias(const D3DDevice &dev, u32 mode, bool polygonal) {
   const float offset = RegisterFloat(dev, kRegPolyOffsetFrontScale + pair + 1);
   const bool float_depth = ReadDeviceRegister(dev, kRegDepthInfo) & kDepthInfoFloat24;
   const float units = float_depth ? kPolyOffsetUnitsFloat24 : kPolyOffsetUnitsUnorm24;
-  return {i32(std::lround(offset * units)), scale * kPolyOffsetSlopeUnit};
+  // Guest floats: a NaN or huge offset must not reach the i32 conversion.
+  const float bias = offset * units;
+  const i32 depth_bias =
+      std::isfinite(bias) ? i32(std::lround(std::clamp(bias, -1.0e9f, 1.0e9f))) : 0;
+  return {depth_bias, std::isfinite(scale) ? scale * kPolyOffsetSlopeUnit : 0.0f};
 }
 
 bool IsPolygonal(plume::RenderPrimitiveTopology topology) {

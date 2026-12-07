@@ -409,7 +409,7 @@ ConstantAllocation UploadSharedConstants(u32 device_guest) {
     }
   }
 
-  // Shader bool constants: VS at device+0x2700, PS at device+0x2710, 4 BE
+  // Shader bool constants: VS at device+0x2780, PS at device+0x2790, 4 BE
   // dwords each. Shaders branch on BOOL_BIT(n) of a 256-bit register file
   // (VS 0..127, PS 128..255).
   if (device_guest) {

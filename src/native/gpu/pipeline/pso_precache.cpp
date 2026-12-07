@@ -38,6 +38,28 @@ std::condition_variable g_queueCv;
 // coverage), the set a draw in the first frames after a load needs warm.
 std::deque<WorkItem> g_priorityQueue;
 std::deque<WorkItem> g_queue;
+// Shaders and declarations of the items workers are building right now,
+// guarded by g_queueMutex. The release path frees a destroyed shader or
+// declaration only once no queued or running item points at it.
+std::unordered_multiset<const void*> g_building;
+
+void NoteBuildingLocked(const PipelineState& state, bool starting) {
+  for (const void* object :
+       {static_cast<const void*>(state.vertexShader), static_cast<const void*>(state.pixelShader),
+        static_cast<const void*>(state.vertexDeclaration)}) {
+    if (!object) continue;
+    if (starting) {
+      g_building.insert(object);
+    } else if (auto it = g_building.find(object); it != g_building.end()) {
+      g_building.erase(it);
+    }
+  }
+}
+
+bool UsesObject(const PipelineState& state, const void* object) {
+  return state.vertexShader == object || state.pixelShader == object ||
+         state.vertexDeclaration == object;
+}
 
 std::mutex g_dedupMutex;
 std::unordered_set<u64> g_queuedOrDone;
@@ -82,6 +104,12 @@ std::once_flag g_startOnce;
 // other threads or the boot replay path.
 thread_local TokenPtr t_currentLoadToken;
 
+// A throw leaves no pipeline, so the key must not stay marked as queued or done.
+void ForgetQueued(const PipelineState& state) {
+  std::lock_guard<std::mutex> lock(g_dedupMutex);
+  g_queuedOrDone.erase(HashPipelineState(state));
+}
+
 void ProcessItem(WorkItem &item) {
   try {
     if (!GetOrCreatePipeline(item.state)) {
@@ -98,8 +126,10 @@ void ProcessItem(WorkItem &item) {
     }
   } catch (const std::exception &e) {
     MGRN_ERROR("pso_precache GetOrCreatePipeline exception: {}", e.what());
+    ForgetQueued(item.state);
   } catch (...) {
     MGRN_ERROR("pso_precache GetOrCreatePipeline unknown exception");
+    ForgetQueued(item.state);
   }
 
   // Release even on a nullptr build or thrown compile so the gate cannot hang.
@@ -126,6 +156,7 @@ void WorkerLoop() {
       } else {
         continue;
       }
+      NoteBuildingLocked(item.state, true);
     }
     try {
       ProcessItem(item);
@@ -133,6 +164,10 @@ void WorkerLoop() {
       MGRN_ERROR("pso_precache worker exception: {}", e.what());
     } catch (...) {
       MGRN_ERROR("pso_precache worker unknown exception");
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_queueMutex);
+      NoteBuildingLocked(item.state, false);
     }
     NoteItemDone();
   }
@@ -157,6 +192,18 @@ void StartWorkerPool() {
 } // namespace
 
 bool PrecacheEnabled() { return Settings::Get().PSOPrecache(); }
+
+bool PrecacheReferences(const void* object) {
+  if (!object) return false;
+  std::lock_guard<std::mutex> lock(g_queueMutex);
+  if (g_building.count(object)) return true;
+  for (const auto* queue : {&g_priorityQueue, &g_queue}) {
+    for (const WorkItem& item : *queue) {
+      if (UsesObject(item.state, object)) return true;
+    }
+  }
+  return false;
+}
 
 namespace {
 

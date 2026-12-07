@@ -64,6 +64,15 @@ bool WriteFile(const std::filesystem::path& path, const std::vector<uint8_t>& da
     if (!f.write(reinterpret_cast<const char*>(data.data()),
                  static_cast<std::streamsize>(data.size()))) {
       MGRN_WARN("pipeline cache: cannot write {}", tmp.string());
+      f.close();
+      std::filesystem::remove(tmp, ec);
+      return false;
+    }
+    // A full disk can fail only at flush; never rename a short file over the good one.
+    f.close();
+    if (!f) {
+      MGRN_WARN("pipeline cache: cannot finish {}", tmp.string());
+      std::filesystem::remove(tmp, ec);
       return false;
     }
   }
