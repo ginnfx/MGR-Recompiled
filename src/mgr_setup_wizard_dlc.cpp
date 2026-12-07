@@ -15,7 +15,7 @@ void SetupWizard::PickDlc() {
   }
   dlc_checking_ = 1;  // shows "Checking…" while folders are searched
   worker_ = std::thread([this, picked = std::move(picked)] {
-    const auto packages = mgr_install::FindContentPackages(picked);
+    const auto packages = mgr_install::FindContentPackages(picked, &cancel_);
     dlc_checking_ = int(packages.size());
     {
       std::lock_guard lock(dlc_mutex_);
@@ -29,6 +29,12 @@ void SetupWizard::PickDlc() {
 }
 
 void SetupWizard::CheckPicked(const fs::path& path) {
+  if (!mgr_install::IsPendingPackageFile(path)) {  // the unpacker skips these names
+    const std::string file = path.filename().string();
+    std::lock_guard lock(dlc_mutex_);
+    notes_[file] = file + ": rename the file, .partial and .damaged are reserved";
+    return;
+  }
   mgr_install::DlcPackage info;
   try {
     info = mgr_install::CheckDlcPackage(path);
@@ -44,6 +50,11 @@ void SetupWizard::CheckPicked(const fs::path& path) {
   if (maybe_tu) tu = mgr_install::CheckTitleUpdate(path);
   const std::string file = path.filename().string();
   const std::string label = info.name.empty() ? file : info.name;
+  // Same file name, size and header title: packages that only share a generic name stay separate.
+  const auto same = [&](const Dlc& d) {
+    return d.path.filename() == path.filename() && d.info.size == info.size &&
+           d.info.name == info.name;
+  };
   std::lock_guard lock(dlc_mutex_);
   if (tu.check == mgr_install::TitleUpdateCheck::kOk) {
     REXLOG_INFO("Setup: title update 4 {}", file);
@@ -53,14 +64,13 @@ void SetupWizard::CheckPicked(const fs::path& path) {
     notes_[file] = file + ": " + mgr_install::Describe(tu.check);
   } else if (info.check == DlcCheck::kOk) {
     notes_.erase(file);  // a good copy of a package that was also picked damaged
-    const bool known = std::any_of(dlc_.begin(), dlc_.end(),
-                                   [&](const Dlc& d) { return d.path.filename() == path.filename(); });
+    const bool known = std::any_of(dlc_.begin(), dlc_.end(), [&](const Dlc& d) { return same(d); });
     if (!known) dlc_.push_back({path, info});
   } else if (info.check == DlcCheck::kAvatarItem) {
     avatar_files_.insert(file);
   } else if (info.check == DlcCheck::kDamaged) {
-    const bool have_good = std::any_of(dlc_.begin(), dlc_.end(),
-                                       [&](const Dlc& d) { return d.path.filename() == path.filename(); });
+    const bool have_good =
+        std::any_of(dlc_.begin(), dlc_.end(), [&](const Dlc& d) { return same(d); });
     if (!have_good) notes_[file] = label + ": " + mgr_install::Describe(info.check);
   } else {
     notes_[file] = label + ": " + mgr_install::Describe(info.check);

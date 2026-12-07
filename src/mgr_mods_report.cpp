@@ -1,6 +1,10 @@
 #include "mgr_mods_report.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -80,9 +84,10 @@ class Parser {
     const size_t start = pos_;
     while (pos_ < s_.size() && std::string_view("+-.eE0123456789").find(s_[pos_]) != std::string_view::npos) ++pos_;
     if (start == pos_) return Fail("unexpected character");
-    std::istringstream in{std::string(s_.substr(start, pos_ - start))};
-    double value = 0;
-    if (!(in >> value)) return Fail("bad number");
+    const std::string token(s_.substr(start, pos_ - start));
+    char* end = nullptr;
+    const double value = std::strtod(token.c_str(), &end);
+    if (end != token.c_str() + token.size() || !std::isfinite(value)) return Fail("bad number");
     out.v = value;
     return true;
   }
@@ -136,7 +141,10 @@ class Parser {
           pos_ += 2;
           uint32_t low = 0;
           if (!Hex4(low)) return false;
-          cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+          cp = low >= 0xDC00 && low < 0xE000 ? 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00)
+                                             : 0xFFFD;
+        } else if (cp >= 0xD800 && cp < 0xE000) {
+          cp = 0xFFFD;  // a lone surrogate has no UTF-8 form
         }
         AppendUtf8(out, cp);
         return true;
@@ -215,9 +223,13 @@ std::string Text(const Object& object, std::string_view key) {
   return value && value->string() ? *value->string() : std::string();
 }
 
+constexpr int kMaxCount = 1000000;
+constexpr uintmax_t kMaxReportBytes = 16u << 20;
+
 int Count(const Object* counts, std::string_view key) {
   const Value* value = counts ? Field(*counts, key) : nullptr;
-  return value && value->number() ? int(*value->number()) : 0;
+  if (!value || !value->number()) return 0;
+  return int(std::clamp(*value->number(), 0.0, double(kMaxCount)));
 }
 
 // Mirrors Report.problems(): a failed archive child is listed on its own, else the item's reason.
@@ -252,7 +264,7 @@ std::optional<ModconvReport> ParseModconvReport(std::string_view json, std::stri
   const Object* top = root.object();
   if (!top) return fail("report is not a JSON object");
   const Value* version = Field(*top, "version");
-  if (!version || !version->number() || int(*version->number()) != kModconvReportVersion)
+  if (!version || !version->number() || *version->number() != double(kModconvReportVersion))
     return fail("report version is not " + std::to_string(kModconvReportVersion));
   ModconvReport report;
   if (const Value* input = Field(*top, "input"); input && input->object()) report.input_kind = Text(*input->object(), "kind");
@@ -270,6 +282,12 @@ std::optional<ModconvReport> ParseModconvReport(std::string_view json, std::stri
 }
 
 std::optional<ModconvReport> ReadModconvReport(const std::filesystem::path& file, std::string* error) {
+  std::error_code size_ec;
+  const auto size = std::filesystem::file_size(file, size_ec);
+  if (!size_ec && size > kMaxReportBytes) {
+    if (error) *error = "report is too large";
+    return std::nullopt;
+  }
   std::ifstream in(file, std::ios::binary);
   if (!in) return std::nullopt;
   std::ostringstream text;

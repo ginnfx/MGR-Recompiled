@@ -33,7 +33,8 @@ ImU32 WithAlpha(ImU32 color, float alpha) {
 ImFont* AddFont(ImFontAtlas* atlas, const char* file, float size,
               const ImWchar* glyphs = kGlyphRanges) {
   const fs::path path = AssetDir() / "fonts" / file;
-  if (!fs::exists(path)) return nullptr;
+  std::error_code exists_ec;
+  if (!fs::exists(path, exists_ec)) return atlas->AddFontDefault();
   ImFontConfig cfg;
   cfg.RasterizerDensity = 2.0f;  // sharp on Retina; layout stays in points
   // One atlas sample per glyph pixel: oversampling plus the design-unit scale
@@ -42,7 +43,8 @@ ImFont* AddFont(ImFontAtlas* atlas, const char* file, float size,
   cfg.OversampleV = 1;
   cfg.PixelSnapH = true;
   cfg.GlyphRanges = glyphs;
-  return atlas->AddFontFromFileTTF(path.c_str(), size, &cfg);
+  ImFont* font = atlas->AddFontFromFileTTF(path.c_str(), size, &cfg);
+  return font ? font : atlas->AddFontDefault();
 }
 
 void DrawTick(ImDrawList* dl, ImVec2 p, int state) {

@@ -12,6 +12,8 @@
 #include <string>
 #include <string_view>
 
+#include "mgr_safe_files.h"
+
 namespace mgr_bundle {
 
 inline constexpr const char* kDataFolderName = "MGR-Recompiled";
@@ -75,9 +77,8 @@ inline bool SetContentRoot(const std::filesystem::path& data_root,
     return !ec;
   }
   std::filesystem::create_directories(data_root, ec);
-  std::ofstream out(file, std::ios::trunc);
-  out << content_root.string() << '\n';
-  return bool(out);
+  const std::string text = content_root.string() + '\n';
+  return mgr_files::WriteTextAtomically(file, text, ec);
 }
 
 inline DataLayout Layout(const std::filesystem::path& root) {

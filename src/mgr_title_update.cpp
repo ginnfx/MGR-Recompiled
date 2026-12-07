@@ -39,6 +39,11 @@ bool LinkTree(const fs::path& source, const fs::path& dest, std::string& error) 
       fs::create_directories(target, ec);
     } else if (it->is_regular_file(ec)) {
       fs::create_hard_link(it->path(), target, ec);
+      // game/ on another volume than the TU4 tree: links cannot cross, so copy.
+      if (ec == std::errc::cross_device_link) {
+        ec.clear();
+        fs::copy_file(it->path(), target, fs::copy_options::overwrite_existing, ec);
+      }
     }
     if (ec) {
       error = "Could not link " + it->path().string() + ": " + ec.message();
@@ -70,6 +75,9 @@ bool CopyOut(rfs::Entry* entry, const fs::path& target, std::string& error) {
     ok = ok && bool(out);
   }
   file->Destroy();
+  // A full disk can fail only when the last block is flushed.
+  out.close();
+  ok = ok && !out.fail();
   if (!ok) error = "Could not extract " + entry->path() + " from the title update";
   return ok;
 }
@@ -77,7 +85,15 @@ bool CopyOut(rfs::Entry* entry, const fs::path& target, std::string& error) {
 // default.xexp goes beside default.xex; everything else under update/.
 bool Extract(rfs::Entry* dir, const fs::path& game_root, const fs::path& relative, std::string& error) {
   for (const auto& child : dir->children()) {
-    const fs::path rel = relative / child->name();
+    // Package names are untrusted: a "..", "." or a separator would write
+    // outside update/ (for example over default.xex).
+    const std::string& name = child->name();
+    if (name.empty() || name == "." || name == ".." ||
+        name.find_first_of("/\\") != std::string::npos) {
+      error = "The title update package has an invalid file name.";
+      return false;
+    }
+    const fs::path rel = relative / name;
     const bool is_dir = child->attributes() & rfs::kFileAttributeDirectory;
     const fs::path target = (rel == kTitleUpdatePatchFile) ? game_root / rel
                                                             : game_root / kTitleUpdateDataDir / rel;
@@ -99,6 +115,9 @@ bool CopyFolder(const fs::path& folder, const fs::path& game_root, std::string& 
   fs::create_directories(game_root / kTitleUpdateDataDir, ec);
   for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
     const fs::path name = it->path().filename();
+    // Only the update itself: the patch and its data folder, not whatever else
+    // sits in the folder the player picked.
+    if (name != kTitleUpdatePatchFile && name != "patch_data") continue;
     const fs::path target =
         name == kTitleUpdatePatchFile ? game_root / name : game_root / kTitleUpdateDataDir / name;
     // Same as CopyOut: never write through a hard link into game/.
@@ -174,6 +193,34 @@ InstallResult InstallTitleUpdate(const fs::path& package, const fs::path& data_r
     const std::string reason = ec.message();
     fs::remove_all(partial, ec);
     return Fail("Could not finish the title update install: " + reason);
+  }
+  return {true, false, {}};
+}
+
+InstallResult RelinkTitleUpdate(const fs::path& data_root) {
+  const fs::path final_root = TitleUpdateGameRoot(data_root);
+  std::error_code ec;
+  if (!fs::is_regular_file(final_root / kTitleUpdatePatchFile, ec))
+    return {true, false, {}};  // no title update installed: nothing to refresh
+  const fs::path game = mgr_bundle::ContentRoot(data_root) / "game";
+  fs::path partial = final_root;
+  partial += kPartialSuffix;
+  fs::remove_all(partial, ec);
+  std::string error;
+  // The links point at the old game/ files; rebuild them against the new
+  // install and carry over the update's own files.
+  const bool ok =
+      LinkTree(game, partial, error) && (fs::remove(partial / kTitleUpdatePatchFile, ec), true) &&
+      (fs::copy_file(final_root / kTitleUpdatePatchFile, partial / kTitleUpdatePatchFile, ec),
+       !ec) &&
+      (fs::copy(final_root / kTitleUpdateDataDir, partial / kTitleUpdateDataDir,
+                fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec),
+       !ec) &&
+      mgr_files::ReplaceDir(partial, final_root, ec);
+  if (!ok) {
+    const std::string reason = error.empty() ? ec.message() : error;
+    fs::remove_all(partial, ec);
+    return Fail("Could not refresh title update 4 after the reinstall: " + reason);
   }
   return {true, false, {}};
 }

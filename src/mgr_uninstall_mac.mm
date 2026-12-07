@@ -7,6 +7,10 @@
 
 #include <rex/logging.h>
 
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <set>
 #include <string>
@@ -48,7 +52,9 @@ struct Choice {
 std::optional<Choice> Ask(const mgr_uninstall::Plan& plan, bool can_trash_app) {
   NSAlert* alert = [[NSAlert alloc] init];
   alert.messageText = @"Uninstall MGR Recompiled?";
-  alert.informativeText = @"The checked items go to the Trash. The game quits afterwards.";
+  alert.informativeText =
+      @"The checked items go to the Trash. With every item checked the whole data folder goes, "
+      @"including files this list does not show. The game quits afterwards.";
   [alert addButtonWithTitle:@"Move to Trash"];
   [alert addButtonWithTitle:@"Cancel"];
 
@@ -119,5 +125,10 @@ void MgrUninstall() {
   for (const auto& error : errors) REXLOG_ERROR("Uninstall: {}", error);
   REXLOG_INFO("Uninstall: {} part(s){} moved to the Trash", choice->parts.size(), choice->app ? " and the app" : "");
   ShowDone(errors);
+  if (!choice->parts.empty()) {
+    // A normal shutdown would save the pipeline cache and logs into the folder just trashed.
+    std::fflush(nullptr);
+    _exit(EXIT_SUCCESS);
+  }
   [NSApp terminate:nil];
 }

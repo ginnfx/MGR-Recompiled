@@ -169,6 +169,9 @@ void TestReport() {
   assert(error.find("version") != std::string::npos);
   assert(!mgr_mods::ParseModconvReport(R"({"version": 2, "items": [)", &error));
   assert(!mgr_mods::ParseModconvReport("[1] x", &error));
+  assert(
+      !mgr_mods::ParseModconvReport(R"({"version": 2-1, "items": []})", &error));  // not a number
+  assert(!mgr_mods::ParseModconvReport(R"({"version": 1e999, "items": []})", &error));
   assert(!mgr_mods::ParseModconvReport(std::string(100, '['), &error));  // nesting limit
   assert(!mgr_mods::ReadModconvReport("/nonexistent/modconv-report.json"));
 }

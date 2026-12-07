@@ -56,6 +56,7 @@ bool HasInfoString(NSString* key) {
 }
 
 void AddMenuItem() {
+  if (g_menu_item) return;
   NSMenu* app_menu = NSApp.mainMenu.itemArray.firstObject.submenu;
   if (!app_menu) {
     REXLOG_ERROR("Updater: no application menu; \"Check for Updates\" is unavailable");
@@ -86,7 +87,12 @@ void MgrClearUpdateReminder() {
 void MgrSetUpdateNotice(MgrUpdateNotice notice) { g_notice = std::move(notice); }
 
 void MgrStartUpdater() {
-  if (g_controller || !HasInfoString(@"SUFeedURL") || !HasInfoString(@"SUPublicEDKey")) return;
+  // Started during setup, before the menu bar exists: the second call adds the item.
+  if (g_controller) {
+    AddMenuItem();
+    return;
+  }
+  if (!HasInfoString(@"SUFeedURL") || !HasInfoString(@"SUPublicEDKey")) return;
   g_driver = [[MgrUpdaterDriver alloc] init];
   g_controller = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:YES
                                                                updaterDelegate:nil
