@@ -54,7 +54,8 @@ void SetupWizard::ContentSpace(ui::Panel& p) {
   const uint64_t dlc = DlcBytes();
   const uint64_t unpack = 2 * dlc;
   const fs::path ancestor = ExistingAncestor(install_root_);
-  struct stat install_stat{}, data_stat{};
+  struct stat install_stat = {};
+  struct stat data_stat = {};
   const bool shared =
       install_root_ == data_root_ || (stat(ancestor.c_str(), &install_stat) == 0 &&
                                       stat(ExistingAncestor(data_root_).c_str(), &data_stat) == 0 &&
