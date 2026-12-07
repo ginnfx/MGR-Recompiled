@@ -14,7 +14,7 @@ class CpkArchive:
     def __init__(self, path):
         self.path = path
         toc = mgr_cpk.read_toc(path)
-        self._toc_off = toc["toc_off"]
+        self._base = toc["base"]
         self._entries = {}
         for row in toc["files"]:
             name = (row["DirName"] + "/" if row["DirName"] else "") + row["FileName"]
@@ -29,8 +29,10 @@ class CpkArchive:
     def read(self, name):
         row = self._entries[name.lower()]
         with open(self.path, "rb") as f:
-            f.seek(row["FileOffset"] + self._toc_off)
+            f.seek(row["FileOffset"] + self._base)
             raw = f.read(row["FileSize"])
+        if len(raw) != row["FileSize"]:
+            raise ValueError(f"{self.path}: {name} is cut short ({len(raw)} of {row['FileSize']} bytes)")
         if raw[:8] == b"CRILAYLA":
             return crilayla.decompress(raw)
         return raw

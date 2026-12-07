@@ -15,7 +15,12 @@ def swap_sop(data, endian):
         raise SchemaError("not a SOP file")
     s = Swapper(data, endian)
     count = s.u32(8)
-    raw = {s.u32(12 + 4 * i) + SOP_ENTRY_BYTES_AT for i in range(count)}
+    table_end = 12 + 4 * count
+    s.require(12, 4 * count)
+    entries = [s.u32(12 + 4 * i) for i in range(count)]
+    if any(off < table_end or off + SOP_ENTRY_BYTES_AT + 4 > len(data) for off in entries):
+        raise SchemaError("SOP entry offset points into the header or past the end of the file")
+    raw = {off + SOP_ENTRY_BYTES_AT for off in entries}
     for offset in range(4, len(data), 4):
         if offset not in raw:
             s.swap(offset, 4)

@@ -99,6 +99,7 @@ def test_inputs_detect_folder_zip_tpf_and_save(tmp_path):
     (tmp_path / "pack.tpf").write_bytes(inputs.TPF_MAGIC + b"\0" * 10)
     (tmp_path / "MGR.sav").write_bytes(b"\0" * 10)
     found = {}
+    assert not (tmp_path / "evil.dat").exists()
     for name in ("mod", "mod.zip", "pack.tpf", "MGR.sav"):
         with inputs.open_input(str(tmp_path / name), FakeSources()) as mod:
             found[name] = (mod.kind, sorted(mod.files))
@@ -106,6 +107,7 @@ def test_inputs_detect_folder_zip_tpf_and_save(tmp_path):
     assert found["mod.zip"] == (inputs.ZIP, ["pl/pl1010.dat"])
     assert found["pack.tpf"][0] == inputs.TEXMOD
     assert found["MGR.sav"][0] == inputs.SAVE
+    assert not (tmp_path / "evil.dat").exists() and not list(tmp_path.parent.glob("evil.dat"))
 
 
 def test_7z_input_asks_to_unpack(tmp_path):

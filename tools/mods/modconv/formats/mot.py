@@ -38,7 +38,7 @@ def swap_mot(data, endian):
         rec = records_off + MOT_RECORD_SIZE * i
         if i == record_count and (rec + MOT_RECORD_SIZE > len(data) or s.i16(rec) != MOT_TERMINATOR_BONE):
             break
-        interpolation, key_count = data[rec + 3], s.u16(rec + 4)
+        interpolation, key_count = s.u8(rec + 3), s.u16(rec + 4)
         value = s.u32(rec + 8)
         s.swap(rec, 2)  # bone
         s.swap(rec + 4, 2, 2)  # key count, pad

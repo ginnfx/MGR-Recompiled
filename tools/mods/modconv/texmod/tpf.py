@@ -6,12 +6,15 @@ rather than text, so zipfile cannot open them. Decrypting the 12-byte header and
 the deflate stream by hand gives the DDS payload.
 """
 import io
+import os
 import struct
 import zipfile
 import zlib
 from dataclasses import dataclass
 
 XOR_KEY = b"\xa4\x3f"
+MAX_ENTRY_BYTES = 512 << 20  # one unpacked texture; a DDS this size does not fit the 360 game anyway
+MAX_PACK_BYTES = 2 << 30
 # TexMod's fixed ZipCrypto key (opentpf / SaltTPF), not a text password.
 ZIPCRYPTO_KEY = bytes([
     0x73, 0x2A, 0x63, 0x7D, 0x5F, 0x0A, 0xA6, 0xBD,
@@ -108,8 +111,22 @@ def _entry_bytes(archive, raw, info):
     return raw[start:start + info.compress_size]
 
 
+def _inflate(path, info, payload, limit):
+    """Raw-deflate payload, never producing more than limit bytes (the size the entry declares)."""
+    inflater = zlib.decompressobj(-15)
+    try:
+        out = inflater.decompress(payload, limit + 1)
+    except zlib.error as err:
+        raise PackError(f"{path}: {info.filename} is damaged ({err})") from err
+    if len(out) > limit:
+        raise PackError(f"{path}: {info.filename} expands past its declared size ({limit} bytes)")
+    return out
+
+
 def read_pack(path):
     """All texture entries of a .tpf, DDS payload decrypted. texmod.def is skipped."""
+    if os.path.getsize(path) > MAX_PACK_BYTES:
+        raise PackError(f"{path}: pack is too large")
     with open(path, "rb") as handle:
         raw = _de_xor(handle.read())
     try:
@@ -121,11 +138,14 @@ def read_pack(path):
         for info in bundle.infolist():
             if info.is_dir() or info.filename.lower().endswith(".def"):
                 continue
+            limit = min(info.file_size, MAX_ENTRY_BYTES)
+            if info.file_size > MAX_ENTRY_BYTES:
+                raise PackError(f"{path}: {info.filename} is too large ({info.file_size} bytes)")
             payload = _entry_bytes(path, raw, info)
             if info.flag_bits & 0x1:
                 payload = _decrypt(payload)[12:]
             if info.compress_type == zipfile.ZIP_DEFLATED:
-                payload = zlib.decompress(payload, -15)
+                payload = _inflate(path, info, payload, limit)
             elif info.compress_type != zipfile.ZIP_STORED:
                 raise PackError(f"{path}: {info.filename} uses compression {info.compress_type}")
             if payload[:4] != b"DDS ":
