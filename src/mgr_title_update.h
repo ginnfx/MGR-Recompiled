@@ -31,6 +31,9 @@ inline constexpr const char* kTitleUpdatePatchFile = "default.xexp";
 
 // Removes data_root/game-tu4 (hard links and extracted files only).
 [[nodiscard]] InstallResult RemoveTitleUpdate(const std::filesystem::path& data_root);
+// After the game is reinstalled: rebuilds the TU4 tree's links against the new
+// game/ (they still point at the old files), keeping the update's own files.
+[[nodiscard]] InstallResult RelinkTitleUpdate(const std::filesystem::path& data_root);
 
 // A sibling default.xexp would make the disc build patch guest memory while
 // running disc code (the patched image also outgrows the v4 image size).

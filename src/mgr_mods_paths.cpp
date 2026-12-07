@@ -1,6 +1,7 @@
 #include "mgr_mods_paths.h"
 
 #include "mgr_mods_report.h"
+#include "mgr_safe_files.h"
 
 #include <algorithm>
 #include <cctype>
@@ -121,6 +122,11 @@ GameFileList GameFiles(const std::filesystem::path& mod_dir) {
   return list;
 }
 
+bool CanBeDisabled(std::string_view name) {
+  return name.find(',') == std::string_view::npos && !name.empty() && name.front() != ' ' &&
+         name.back() != ' ';
+}
+
 }  // namespace
 
 std::set<std::string> DisabledSet(std::string_view list) {
@@ -168,9 +174,8 @@ std::string ReadDisabledFile(const std::filesystem::path& mods_root) {
 bool WriteDisabledFile(const std::filesystem::path& mods_root, std::string_view list) {
   std::error_code ec;
   std::filesystem::create_directories(mods_root, ec);
-  std::ofstream out(mods_root / kDisabledFile, std::ios::trunc);
-  out << list << '\n';
-  return static_cast<bool>(out);
+  const std::string text = std::string(list) + '\n';
+  return mgr_files::WriteTextAtomically(mods_root / kDisabledFile, text, ec);
 }
 
 std::string DisplayName(std::string_view name, size_t max_chars) {
@@ -237,17 +242,24 @@ std::vector<ModSummary> ListMods(const std::filesystem::path& mods_root, std::st
   };
   std::vector<Found> found;
   std::error_code ec;
-  for (const auto& entry : std::filesystem::directory_iterator(mods_root, ec)) {
+  std::filesystem::directory_iterator it(mods_root, ec);
+  for (const std::filesystem::directory_iterator end; !ec && it != end; it.increment(ec)) {
+    const auto& entry = *it;
     const std::string name = entry.path().filename().string();
-    if (name.empty() || name.front() == '.' || !entry.is_directory(ec)) continue;
+    std::error_code type_ec;
+    if (name.empty() || name.front() == '.' || !entry.is_directory(type_ec)) continue;
     Found item;
     item.mod.name = name;
     item.mod.enabled = !IsDisabled(disabled_list, name);
+    if (!CanBeDisabled(name))
+      item.mod.problems.push_back(
+          "Rename the folder: names with commas or edge spaces cannot be turned off");
     auto game_files = GameFiles(entry.path());
     item.files = std::move(game_files.files);
     item.mod.files = item.files.size();
     item.mod.pc_files = game_files.pc_files;
-    item.mod.problems = ReportProblems(entry.path());
+    for (auto& problem : ReportProblems(entry.path()))
+      item.mod.problems.push_back(std::move(problem));
     found.push_back(std::move(item));
   }
   std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.mod.name < b.mod.name; });

@@ -55,9 +55,11 @@ enum class DropKind {
 };
 [[nodiscard]] DropKind ClassifyDrop(const std::filesystem::path& input);
 
-// Copies a ready mod folder to dest, which must not exist. The copy is built
-// beside dest under a hidden name first, so the loader never sees half a mod.
-// Links are skipped. On failure returns false with the reason in error.
+// Copies a ready mod folder to dest, which must not exist (an empty folder the
+// caller made to reserve the name is fine). The copy is built beside dest under a
+// hidden name unique to this call, so the loader never sees half a mod. Refuses a
+// source that contains the mods folder or is too big. Links are skipped. On failure returns false
+// with the reason in error.
 [[nodiscard]] bool InstallModFolder(const std::filesystem::path& input,
                                     const std::filesystem::path& dest, std::string* error);
 

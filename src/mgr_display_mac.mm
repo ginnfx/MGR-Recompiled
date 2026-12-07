@@ -25,7 +25,12 @@ uint32_t DisplayModeHz() {
 // read on the main thread only; other threads see the last value read there.
 std::atomic<uint32_t> variable_max_hz{0};
 void ProbeVariableRefresh() {
-  if (![NSThread isMainThread]) return;
+  if (![NSThread isMainThread]) {  // refresh the cached value for the next caller
+    dispatch_async(dispatch_get_main_queue(), ^{
+      ProbeVariableRefresh();
+    });
+    return;
+  }
   NSScreen* screen = NSScreen.mainScreen;
   if (!screen) return;
   const double fastest = screen.minimumRefreshInterval, slowest = screen.maximumRefreshInterval;
@@ -63,6 +68,33 @@ bool MgrDisplayPixelSize(uint32_t& width, uint32_t& height) {
 }
 
 namespace {
+// Backgrounds cleared for direct presentation, put back when fullscreen ends.
+NSMapTable<CALayer*, id>* ClearedBackgrounds() {
+  static NSMapTable* table = [NSMapTable strongToStrongObjectsMapTable];
+  return table;
+}
+
+void RestoreAncestorBackgrounds() {
+  NSMapTable* table = ClearedBackgrounds();
+  for (CALayer* layer in table.keyEnumerator.allObjects) {
+    CGColorRef color = (__bridge CGColorRef)[table objectForKey:layer];
+    layer.backgroundColor = color;
+  }
+  [table removeAllObjects];
+}
+
+void RestoreOnFullscreenExit(NSWindow* window) {
+  static bool registered = false;
+  if (registered) return;
+  registered = true;
+  [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidExitFullScreenNotification
+                                                  object:window
+                                                   queue:NSOperationQueue.mainQueue
+                                              usingBlock:^(NSNotification*) {
+                                                RestoreAncestorBackgrounds();
+                                              }];
+}
+
 // What a layer above the game layer paints, for the probe line.
 NSString* AncestorSummary(CALayer* layer, bool clear) {
   NSMutableString* out = [NSMutableString string];
@@ -71,7 +103,11 @@ NSString* AncestorSummary(CALayer* layer, bool clear) {
     const bool contents = up.contents != nil;
     [out appendFormat:@" %s{bg=%d,contents=%d,opaque=%d%s}", object_getClassName(up), background,
                       contents, up.opaque, (clear && background) ? ",bg-cleared" : ""];
-    if (clear && background) up.backgroundColor = nullptr;
+    if (clear && background) {
+      if (![ClearedBackgrounds() objectForKey:up])
+        [ClearedBackgrounds() setObject:(__bridge id)up.backgroundColor forKey:up];
+      up.backgroundColor = nullptr;
+    }
   }
   return out;
 }
@@ -98,6 +134,10 @@ void MgrPresentProbe(void* window, void* layer, uint32_t swap_width, uint32_t sw
     }
     // A fullscreen game gets direct presentation only when nothing above its layer
     // paints; a plain window background is the usual culprit.
+    if (!fullscreen)
+      RestoreAncestorBackgrounds();
+    else
+      RestoreOnFullscreenExit(nswindow);
     NSString* above = AncestorSummary(metal, fullscreen && framebuffer_only);
     std::fprintf(stderr,
                  "[mgr-present] probe: fullscreen=%d screen=%ldx%ld scale=%.1f safe_top=%.0fpt "

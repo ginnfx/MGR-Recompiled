@@ -28,9 +28,15 @@ void SetupWizard::StartInstall() {
   Go(Screen::kInstall);
   worker_ = std::thread([this, dlc = std::move(dlc), title_update = std::move(title_update)] {
     mgr_install::InstallResult result{true, false, {}};
-    if (!add_content_)
+    if (!add_content_) {
       result = mgr_install::InstallFrom(
           *source_, data_root_, [this](uint64_t done, uint64_t) { done_bytes_ = done; }, cancel_);
+      // A reinstall keeps an installed title update, now relinked to the new game files.
+      if (result.ok && !title_update) {
+        result = mgr_install::RelinkTitleUpdate(data_root_);
+        if (!result.ok) REXLOG_WARN("Setup: {}", result.error);
+      }
+    }
     // A cancel that skips DLC or the title update counts as cancelled, so the
     // wizard goes back instead of saying everything went in.
     bool stopped = false;
