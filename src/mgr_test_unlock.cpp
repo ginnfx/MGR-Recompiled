@@ -47,11 +47,8 @@ void MgrTestUnlockInstall() {
       [](std::string_view, std::string_view value) { UnlockTestAchievement(value); });
 }
 
-#ifdef Game_IsChapterCleared
 REX_EXTERN(MGR_IMP(Game_IsChapterCleared));
-#endif
 
-#ifdef Game_IsChapterCleared
 extern "C" REX_FUNC(Game_IsChapterCleared) {
   static const bool unlock_all = [] {
     const char* value = std::getenv("MGR_TEST_UNLOCK_CHAPTERS");
@@ -61,4 +58,3 @@ extern "C" REX_FUNC(Game_IsChapterCleared) {
   // Callers test the entry for non-zero; keep a stored non-zero entry as it is.
   if (unlock_all && ctx.r3.u32 == 0) ctx.r3.u64 = 1;
 }
-#endif

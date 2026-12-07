@@ -32,6 +32,7 @@ class SpriteTexture {
 
   uint32_t buffer_ = 0;  // WTB buffer; its magic proves the texture memory is still ours
   uint32_t data_ = 0;
+  uint32_t fingerprint_ = 0;  // hash of the WTB header and the first texture's table entries
   std::vector<uint8_t> original_;
   std::vector<mgr_pictures::Region> written_;
 };

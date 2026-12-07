@@ -58,13 +58,11 @@ REX_EXTERN(Game_OptionGroupSetActive);  // OptionGroup::setActive(group, active)
 REX_EXTERN(Game_PlayMenuSound);  // native menu sound, shared-string argument
 REX_EXTERN(Game_OptionsControllerDiagram);  // legend of a controller type
 REX_EXTERN(Game_OptionsDescriptionUpdate);  // existing description animation/update
-#ifdef Game_OptionsRowHelpText
-REX_EXTERN(Game_OptionsRowHelpText);  // existing help text for a retail row
-#endif
-REX_EXTERN(Game_OptionGroupExit);  // OptionGroup exit: commit working bytes (r4 = 1) or restore the entry copy (r4 = 0)
-#ifdef Game_SaveDataRequest
-REX_EXTERN(Game_SaveDataRequest);  // save-data request (mode r3, flag r4); the retail YES path uses (6, -1)
-#endif
+REX_EXTERN(Game_OptionsRowHelpText);        // existing help text for a retail row
+REX_EXTERN(Game_OptionGroupExit);  // OptionGroup exit: commit working bytes (r4 = 1) or restore the
+                                   // entry copy (r4 = 0)
+REX_EXTERN(Game_SaveDataRequest);  // save-data request (mode r3, flag r4); the retail YES path uses
+                                   // (6, -1)
 REX_EXTERN(Game_UiSetNodeY);  // Ui::setNodeY(owner, node, f1 = y), rounded like the retail cursor
 
 namespace {
@@ -756,9 +754,7 @@ void RetailPage(PPCContext& ctx, uint8_t* base) {
     W32(base, container + kNodeY,
         std::bit_cast<uint32_t>(std::bit_cast<float>(menu.lifted_y) - menu.cursor_bias));
   }
-#ifdef Game_OptionsRowHelpText
   Call(ctx, base, Game_OptionsRowHelpText, menu.object, row);
-#endif
   MoveCursor(base, CursorY(row));
   PlaceCursor(ctx, base);
   std::fprintf(stderr, "[mgr-native-options] retail audio row=%d lift=%.1f\n", row,
@@ -778,9 +774,7 @@ bool RetailWrap(PPCContext& ctx, uint8_t* base, bool up, bool down) {
   base[menu.object + kRow] = uint8_t(next); base[menu.object + kRowChanged] = 1;
   MoveCursor(base, CursorY(next));
   PlaceCursor(ctx, base);
-#ifdef Game_OptionsRowHelpText
   Call(ctx, base, Game_OptionsRowHelpText, menu.object, uint32_t(next));
-#endif
   Call(ctx, base, Game_OptionsDescriptionUpdate, U32(base, menu.object + kDescription));
   Sound(ctx, base, kSoundMove);
   std::fprintf(stderr, "[mgr-native-options] retail wrap row=%d\n", next);
@@ -798,11 +792,7 @@ void CommitRetailOptions(PPCContext& ctx, uint8_t* base) {
   if (!RetailChangesPending(base)) return;
   Call(ctx, base, Game_OptionGroupExit, menu.object, 1);
   // 82C39DD8 returns 0 when the write could not be started (82C39E88), else 1.
-#ifdef Game_SaveDataRequest
   const uint32_t accepted = Call(ctx, base, Game_SaveDataRequest, kSaveSettingsMode, kSaveNoFlag);
-#else
-  const uint32_t accepted = 0;  // TU4: save request not mapped yet
-#endif
   std::memcpy(Guest(base, menu.object + kEntryOptions), Guest(base, menu.object + kWorkOptions), kOptionBytes);
   std::fprintf(stderr, "[mgr-native-options] committed retail options; %s\n",
                accepted ? "save requested" : "SAVE REQUEST FAILED");
@@ -1055,6 +1045,16 @@ void RunAction(PPCContext& ctx, uint8_t* base) {
   if (action == Action::ExportLogs) { ExportLogs(); menu.status_row = menu.row; }
   Sound(ctx, base, kSoundSelect);
 }
+// An action can change the row count (MSAA rows, RESET PAGE, a quality preset): keep the highlight
+// on a real row.
+void ClampRow(PPCContext& ctx, uint8_t* base) {
+  if (menu.page == Page::Retail || menu.row < RowCount()) return;
+  Highlight(ctx, base, Slot(), false);
+  menu.row = std::max(0, RowCount() - 1);
+  ScrollToRow();
+  Highlight(ctx, base, Slot(), true);
+  base[menu.object + kRow] = uint8_t(Slot());
+}
 void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   if (menu.page == Page::Controls && menu.row < int(Options().size()) &&
       mgr_options_rows::IsKeyRow(Options()[menu.row])) {
@@ -1070,13 +1070,18 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
     if (root.empty()) return;
     const mgr_mods::DisabledLists lists{mgr_mods::ReadDisabledFile(root), rex::cvar::GetFlagByName("mgr_mods_disabled")};
     const auto next = mgr_mods::ToggleMod(lists, name);
+    // The file is written first: the config only changes when the file did, so the menu and the
+    // next launch agree.
+    if (next.file != lists.file && !mgr_mods::WriteDisabledFile(root, next.file)) {
+      std::fprintf(stderr, "[mgr-native-options] mods: could not write the disabled list\n");
+      MgrShowToast({"Mods", "Could not save the mod list"});
+      return;
+    }
     // A mod turned off in the config comes back on through the cvar, saved like every other row.
     if (next.config != lists.config && rex::cvar::SetFlagByName("mgr_mods_disabled", next.config)) menu.dirty = true;
-    if (next.file == lists.file || mgr_mods::WriteDisabledFile(root, next.file)) {
-      RefreshMods();
-      Sound(ctx, base, kSoundMove);
-      menu.row = std::min(menu.row, std::max(0, int(Options().size()) - 1));
-    }
+    RefreshMods();
+    Sound(ctx, base, kSoundMove);
+    menu.row = std::min(menu.row, std::max(0, int(Options().size()) - 1));
     return;
   }
   if (menu.row >= int(Options().size()) || Options()[menu.row].choices.empty()) return;
@@ -1165,6 +1170,7 @@ bool MgrNativeOptionsUpdate(PPCContext& ctx, uint8_t* base, uint32_t object) {
       StartBinding(ctx, base, false);
   } else if (menu.page != Page::Categories && (repeat & (kRepeatLeft | kRepeatRight)))
     AdjustOption(ctx, base, repeat & kRepeatRight);
+  ClampRow(ctx, base);
   if (menu.page != Page::Retail) Labels(base);
   // After a move or a change: the CONTROLLER row swaps the picture for the diagram.
   if (menu.page == Page::Game && (up || down || (repeat & (kRepeatLeft | kRepeatRight))))

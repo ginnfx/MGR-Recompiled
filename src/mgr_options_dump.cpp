@@ -19,6 +19,10 @@ constexpr uint32_t kCursorNode = mgr::game::OptionMenuField(860),
 uint32_t U32(const uint8_t* base, uint32_t a) {
   uint32_t v; std::memcpy(&v, REX_RAW_ADDR(a), 4); return __builtin_bswap32(v);
 }
+// The widget of a node, 0 for a missing node (Node returns 0).
+uint32_t NodeWidget(const uint8_t* base, uint32_t node) {
+  return node ? U32(base, node + 1008) : 0;
+}
 uint32_t Node(const uint8_t* base, uint32_t owner, uint32_t id) {
   const uint32_t ui = U32(base, owner + 24);
   if (!ui || id >= U32(base, ui + 124)) return 0;
@@ -46,7 +50,7 @@ void MgrDumpOptionsLayout(uint8_t* base, uint32_t object) {
     const uint32_t owner = object + offset, group_ui = U32(base, owner + 24);
     std::fprintf(out, "group@+%u ui=%08X nodes=%u text ids:", offset, group_ui, group_ui ? U32(base, group_ui + 124) : 0);
     for (uint32_t id = 0; group_ui && id < U32(base, group_ui + 124); ++id) {
-      const uint32_t node = Node(base, owner, id), widget = U32(base, node + 1008);
+      const uint32_t node = Node(base, owner, id), widget = NodeWidget(base, node);
       if (widget && U32(base, widget) == kTextVtable)
         std::fprintf(out, " %u(x=%.0f,y=%.0f)", id, std::bit_cast<float>(U32(base, node)), std::bit_cast<float>(U32(base, node + 4)));
     }
@@ -75,15 +79,19 @@ void MgrDumpOptionsLayout(uint8_t* base, uint32_t object) {
     const uint32_t owner_ui = U32(base, owner + 24);
     std::fprintf(out, "widgets owner=%08X:", owner);
     for (uint32_t id = 0; owner_ui && id < U32(base, owner_ui + 124); ++id) {
-      const uint32_t node = Node(base, owner, id), widget = U32(base, node + 1008);
+      const uint32_t node = Node(base, owner, id), widget = NodeWidget(base, node);
       if (widget) std::fprintf(out, " %u:%08X/vt%08X", id, widget, U32(base, widget));
     }
     std::fprintf(out, "\n");
   }
   // Sprite widgets (vtable 821CBF14): raw words and one pointer level down.
   for (uint32_t id : {2u, 3u, 9u, 33u, 34u}) {
-    const uint32_t widget = U32(base, Node(base, object, id) + 1008);
+    const uint32_t widget = NodeWidget(base, Node(base, object, id));
     std::fprintf(out, "sprite node %u widget %08X:", id, widget);
+    if (!widget) {
+      std::fprintf(out, " missing\n");
+      continue;
+    }
     for (uint32_t off = 0; off < 320; off += 4) std::fprintf(out, " %u=%08X", off, U32(base, widget + off));
     std::fprintf(out, "\n");
     for (uint32_t off = 4; off < 320; off += 4) {
@@ -97,8 +105,14 @@ void MgrDumpOptionsLayout(uint8_t* base, uint32_t object) {
   // The controller diagram's texture buffer (guest F1D5F000 in the 2026-11-26 trace):
   // header words and the first texture bytes, to compare with core.wtb.
   {
-    const uint32_t widget = U32(base, Node(base, object, 9) + 1008);
-    const uint32_t holder = U32(base, widget + 44), buffer = U32(base, holder + 4);
+    const uint32_t widget = NodeWidget(base, Node(base, object, 9));
+    const uint32_t holder = widget ? U32(base, widget + 44) : 0,
+                   buffer = holder ? U32(base, holder + 4) : 0;
+    if (!buffer) {
+      std::fprintf(out, "texture buffer missing\n");
+      std::fclose(out);
+      return;
+    }
     std::fprintf(out, "texture buffer %08X header:", buffer);
     for (uint32_t off = 0; off < 0xE0; off += 4) std::fprintf(out, " %08X", U32(base, buffer + off));
     std::fprintf(out, "\ntexture data @+0x1000:");

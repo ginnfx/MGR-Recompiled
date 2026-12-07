@@ -12,6 +12,7 @@
 
 #include "perf_logger.h"
 #include <rex/cvar.h>
+#include "mgr_game_version.h"
 #include "mgr_input_prompts.h"
 #include "mgr_test_script.h"
 #include "mgr_timing.h"
@@ -133,8 +134,8 @@ struct FrameMeter {
 }  // namespace
 
 void MgrD3DTraceOnPresent();  // mgr_d3d_trace.cpp
-#if MGR_D3D_CENSUS
-void MgrD3DCensusOnPresent();  // mgr_d3d_census.cpp
+#if MGR_D3D_CENSUS && MGR_GAME_VERSION == MGR_GAME_V4
+void MgrD3DCensusOnPresent();  // mgr_d3d_census.cpp (v4 build only)
 #endif
 
 float MgrGuestFPS() { return guest_fps.load(std::memory_order_relaxed); }
@@ -146,7 +147,7 @@ extern "C" REX_FUNC(__imp__VdSwap) {
   static FrameMeter meter;  // VdSwap is only called from the guest render thread
   meter.OnFrame();
   MgrD3DTraceOnPresent();
-#if MGR_D3D_CENSUS
+#if MGR_D3D_CENSUS && MGR_GAME_VERSION == MGR_GAME_V4
   MgrD3DCensusOnPresent();
 #endif
   MgrTimingOnPresent(base);
