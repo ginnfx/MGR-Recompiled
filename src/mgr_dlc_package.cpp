@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <system_error>
@@ -310,9 +311,19 @@ InstallResult QueueDlcPackage(const fs::path& package, const fs::path& data_root
   std::error_code ec;
   const fs::path dir = data_root / "dlc";
   fs::create_directories(dir, ec);
-  const fs::path partial = dir / (package.filename().string() + ".partial");
+  const uintmax_t size = fs::file_size(package, ec);
+  if (ec) return {false, false, "Could not read the DLC package: " + ec.message()};
+  // A different package with the same file name gets its own queue name.
+  fs::path target = dir / package.filename();
+  for (int n = 2; fs::exists(target, ec); ++n) {
+    if (fs::file_size(target, ec) == size) return {true, false, {}};  // already queued
+    target =
+        dir / (package.stem().string() + "-" + std::to_string(n) + package.extension().string());
+  }
+  const fs::path partial = fs::path(target).concat(".partial");
+  ec.clear();
   if (!ec) fs::copy_file(package, partial, fs::copy_options::overwrite_existing, ec);
-  if (!ec) fs::rename(partial, dir / package.filename(), ec);
+  if (!ec) fs::rename(partial, target, ec);
   if (ec) {
     const std::string reason = ec.message();
     fs::remove(partial, ec);
@@ -332,7 +343,21 @@ bool IsPendingPackageFile(const std::filesystem::path& package) {
   return ext != ".partial" && ext != ".damaged";
 }
 
-std::vector<fs::path> FindContentPackages(const std::vector<fs::path>& picked) {
+bool LooksLikePackage(const fs::path& path) { return HasPackageMagic(path); }
+
+namespace {
+constexpr int kMaxSearchDepth = 8;
+constexpr size_t kMaxSearchFiles = 50000;
+
+// Folders a content search never enters: hidden ones, app bundles, Library.
+bool SkipsSearch(const fs::path& dir) {
+  const std::string name = dir.filename().string();
+  return (!name.empty() && name.front() == '.') || name == "Library" || dir.extension() == ".app";
+}
+}  // namespace
+
+std::vector<fs::path> FindContentPackages(const std::vector<fs::path>& picked,
+                                          const std::atomic<bool>* cancel) {
   std::vector<fs::path> found;
   auto keep = [&](const fs::path& path) {
     const auto normal = path.lexically_normal();
@@ -352,8 +377,15 @@ std::vector<fs::path> FindContentPackages(const std::vector<fs::path>& picked) {
       continue;
     }
     auto options = fs::directory_options::skip_permission_denied;
+    size_t visited = 0;
     for (fs::recursive_directory_iterator it(path, options, ec), end; !ec && it != end; it.increment(ec)) {
+      if ((cancel && cancel->load()) || ++visited > kMaxSearchFiles) break;
       std::error_code type_error;
+      if (it->is_directory(type_error)) {
+        if (SkipsSearch(it->path()) || it.depth() >= kMaxSearchDepth)
+          it.disable_recursion_pending();
+        continue;
+      }
       if (it->is_regular_file(type_error)) add(it->path());
     }
   }

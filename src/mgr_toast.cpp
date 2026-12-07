@@ -36,7 +36,7 @@ std::mutex g_host_mutex;
 using Clock = std::chrono::steady_clock;
 
 constexpr float kToastSeconds = 4.5f;  // the SDK toast's time on screen
-constexpr size_t kMaxQueued = 8;
+constexpr size_t kMaxQueued = 32;      // a save import can unlock many achievements at once
 constexpr size_t kDrawerZOrder = 32;
 // Above the game's keyboard driver (0) and ImGui's collector (64), so list
 // keys never reach the game while the list is open.
@@ -140,6 +140,7 @@ class ToastHost final : private ToastDrawers,
       list_open_ = !list_open_;
       open = list_open_;
       scroll_ = 0.0f;
+      max_scroll_ = 0.0f;
       UpdateGateLocked();
     }
     if (open)
@@ -152,6 +153,9 @@ class ToastHost final : private ToastDrawers,
   // Presenting thread, only while the gate is open.
   void OnDraw(ImGuiIO& io) override {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
+    // A font that failed to load falls back to ImGui's default instead of crashing the first draw.
+    if (!fonts.strong) fonts.strong = ImGui::GetFont();
+    if (!fonts.plain) fonts.plain = ImGui::GetFont();
     if (IsListOpen()) DrawList(dl, io.DisplaySize);
     if (const auto confirm = Confirm()) MgrDrawConfirmPopup(dl, io.DisplaySize, fonts, *confirm);
     DrawToast(dl, io.DisplaySize);

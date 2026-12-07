@@ -80,7 +80,7 @@ bool BuildMergedTree(const fs::path& merged, std::string& error) {
   for (const auto& [archive, file] : mod_files) {
     const fs::path link = merged / archive;
     fs::create_directories(link.parent_path(), ec);
-    if (!ec) fs::create_symlink(file.host, link, ec);
+    if (!ec) fs::create_symlink(fs::absolute(file.host, ec), link, ec);
     if (ec) {
       error = link.string() + ": " + ec.message();
       return false;
@@ -156,15 +156,19 @@ fs::path MgrModsRoot() { return g_mods_root; }
 
 void MgrModsSetup(rex::filesystem::VirtualFileSystem* vfs, const fs::path& game_root, const fs::path& mods_root) {
   mod_files.clear();
-  g_mods_root = mods_root;
   std::error_code ec;
+  g_mods_root = mods_root.empty() ? mods_root : fs::absolute(mods_root, ec);
+  ec.clear();
   if (!REXCVAR_GET(mgr_mods_enabled) || !vfs || mods_root.empty() || !fs::is_directory(mods_root, ec)) return;
   std::vector<fs::path> mods;
   auto disabled = DisabledMods();
   for (const auto& name : mgr_mods::DisabledSet(mgr_mods::ReadDisabledFile(mods_root))) disabled.insert(name);
-  for (const auto& entry : fs::directory_iterator(mods_root, ec)) {
+  fs::directory_iterator entries(mods_root, ec);
+  for (const fs::directory_iterator end; !ec && entries != end; entries.increment(ec)) {
+    const auto& entry = *entries;
     const std::string name = entry.path().filename().string();
-    if (!entry.is_directory() || name.starts_with('.')) continue;
+    std::error_code type_ec;
+    if (!entry.is_directory(type_ec) || name.starts_with('.')) continue;
     if (disabled.contains(name)) REXLOG_INFO("Mods: {} disabled", name);
     else mods.push_back(entry.path());
   }
@@ -176,7 +180,7 @@ void MgrModsSetup(rex::filesystem::VirtualFileSystem* vfs, const fs::path& game_
   DropFoldersPresentInGame(game_root, folders);
   if (mod_files.empty()) return;
 
-  const fs::path merged = mods_root / kMergedDir;
+  const fs::path merged = g_mods_root / kMergedDir;
   std::string error;
   if (!BuildMergedTree(merged, error) || !MountFolders(vfs, merged, folders)) {
     REXLOG_ERROR("Mods: setup failed ({}); playing without mods", error.empty() ? "mount" : error);

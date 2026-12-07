@@ -58,8 +58,13 @@ void MgrInstallPendingDlc(const std::filesystem::path& pending_dir) {
   std::filesystem::directory_iterator item(pending_dir, ec);
   for (const std::filesystem::directory_iterator end; !ec && item != end; item.increment(ec)) {
     std::error_code type_error;
-    if (item->is_regular_file(type_error) && mgr_install::IsPendingPackageFile(item->path()))
-      InstallPackage(*content, item->path());
+    if (!item->is_regular_file(type_error) || !mgr_install::IsPendingPackageFile(item->path()))
+      continue;
+    if (!mgr_install::LooksLikePackage(item->path())) {
+      REXLOG_WARN("DLC: {} is not a content package; left alone", item->path().filename().string());
+      continue;
+    }
+    InstallPackage(*content, item->path());
   }
   if (ec) REXLOG_ERROR("DLC: could not read {}: {}", pending_dir.string(), ec.message());
 }

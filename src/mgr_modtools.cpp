@@ -4,7 +4,10 @@
 
 #include <CommonCrypto/CommonDigest.h>
 
+#include <unistd.h>
+
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cctype>
 #include <span>
@@ -16,6 +19,9 @@ namespace {
 
 constexpr size_t kReadChunk = 1 << 16;
 constexpr int kMaxFolderSuffix = 1000;
+constexpr size_t kMaxFolderFiles = 20000;  // a mod folder is hundreds of files, not a home folder
+constexpr int kMaxFolderDepth = 8;
+constexpr uintmax_t kMaxModBytes = uintmax_t{8} << 30;
 
 std::string Trimmed(std::string text) {
   const auto first = text.find_first_not_of(" \t\r\n");
@@ -46,8 +52,11 @@ mgr_mods::FileProblem ProblemOf(const std::filesystem::path& file, const std::st
 DropKind ClassifyFolder(const std::filesystem::path& folder) {
   std::error_code ec;
   bool loadable = false;
+  size_t visited = 0;
   for (std::filesystem::recursive_directory_iterator it(folder, ec), end; !ec && it != end;
        it.increment(ec)) {
+    if (++visited > kMaxFolderFiles) return DropKind::kUnsupported;
+    if (it.depth() >= kMaxFolderDepth) it.disable_recursion_pending();
     if (!it->is_regular_file(ec)) continue;
     const auto path = mgr_mods::ArchivePath(std::filesystem::relative(it->path(), folder, ec));
     if (!path) continue;
@@ -58,6 +67,29 @@ DropKind ClassifyFolder(const std::filesystem::path& folder) {
       loadable = true;
   }
   return loadable && !ec ? DropKind::kModFolder : DropKind::kUnsupported;
+}
+
+// True when `inner` is `outer` or lies under it (symlinks resolved).
+bool ContainsPath(const std::filesystem::path& outer, const std::filesystem::path& inner) {
+  std::error_code ec;
+  const auto a = std::filesystem::weakly_canonical(outer, ec);
+  const auto b = std::filesystem::weakly_canonical(inner, ec);
+  const auto rel = b.lexically_relative(a);
+  return !rel.empty() && *rel.begin() != "..";
+}
+
+bool FolderTooBig(const std::filesystem::path& folder) {
+  std::error_code ec;
+  uintmax_t bytes = 0;
+  size_t visited = 0;
+  for (std::filesystem::recursive_directory_iterator it(folder, ec), end; !ec && it != end;
+       it.increment(ec)) {
+    if (++visited > kMaxFolderFiles * 5) return true;
+    std::error_code size_ec;
+    if (it->is_regular_file(size_ec)) bytes += it->file_size(size_ec);
+    if (bytes > kMaxModBytes) return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -78,10 +110,22 @@ bool InstallModFolder(const std::filesystem::path& input, const std::filesystem:
                       std::string* error) {
   namespace fs = std::filesystem;
   const fs::path source = input.has_filename() ? input : input.parent_path();
-  const fs::path staging = dest.parent_path() / ("." + dest.filename().string() + ".new");
+  static std::atomic<unsigned> counter{0};
+  const fs::path staging =
+      dest.parent_path() / ("." + dest.filename().string() + ".new-" + std::to_string(getpid()) +
+                            "-" + std::to_string(counter++));
   std::error_code ec;
-  if (fs::exists(dest, ec)) {
+  // An empty folder is a reservation made by the caller; anything else is a real mod.
+  if (fs::exists(dest, ec) && !(fs::is_directory(dest, ec) && fs::is_empty(dest, ec))) {
     *error = dest.string() + " already exists.";
+    return false;
+  }
+  if (ContainsPath(source, dest.parent_path())) {
+    *error = "This folder contains the mods folder. Drop the mod's own folder instead.";
+    return false;
+  }
+  if (FolderTooBig(source)) {
+    *error = "This folder is too big for a mod. Drop the mod's own folder instead.";
     return false;
   }
   fs::remove_all(staging, ec);

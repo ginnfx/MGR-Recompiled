@@ -137,11 +137,19 @@ class MgrApp : public rex::ReXApp {
     game_root_ = paths.game_data_root;
 #if MGR_GAME_VERSION == MGR_GAME_V4
     if (mgr_install::HasStrayPatchFile(game_root_)) {
+      // A packaged app has no console to show a message in, so move the patch
+      // aside and boot the disc game instead of quitting with no explanation.
+      std::error_code ec;
+      const auto stray = game_root_ / "default.xexp";
+      auto aside = stray;
+      aside += ".ignored";
+      std::filesystem::rename(stray, aside, ec);
       std::fprintf(stderr,
-                   "[mgr] %s/default.xexp is a title update patch next to the disc executable. The disc "
-                   "build cannot run it; remove the file (title update 4 installs to game-tu4).\n",
-                   game_root_.c_str());
-      std::exit(EXIT_FAILURE);
+                   "[mgr] %s is a title update patch next to the disc executable; %s "
+                   "(title update 4 installs to game-tu4 through setup).\n",
+                   stray.c_str(),
+                   ec ? "it could not be moved aside" : "moved it to default.xexp.ignored");
+      if (ec) std::exit(EXIT_FAILURE);
     }
 #endif
   }
@@ -163,8 +171,22 @@ class MgrApp : public rex::ReXApp {
     auto finish = [this, defaults, data_root, resume = std::move(resume)](bool installed) {
       // Title update 4 added just now: continue in the TU4 build (and back).
       if (installed) SwitchBuildIfNeeded(data_root);
+      // Setup may have moved the game ("Change Location"): the defaults were
+      // computed before it wrote game-location, so rebuild the game paths.
+      rex::PathConfig paths = defaults;
+      if (installed) {
+        bundle_layout_ = mgr_bundle::Layout(data_root);
+        if (rex::cvar::GetFlagSource("game_data_root") == rex::cvar::Source::kDefault) {
+#if MGR_GAME_VERSION == MGR_GAME_TU4
+          paths.game_data_root = mgr_install::TitleUpdateGameRoot(data_root);
+#else
+          paths.game_data_root = bundle_layout_->game;
+#endif
+          game_root_ = paths.game_data_root;
+        }
+      }
       if (installed || mgr_install::IsInstalled(bundle_layout_->game))
-        resume(defaults);
+        resume(paths);
       else
         app_context().QuitFromUIThread();
     };
@@ -302,11 +324,24 @@ class MgrApp : public rex::ReXApp {
     return std::filesystem::exists(game) ? MgrSetupReason::kDamaged : MgrSetupReason::kFirstRun;
   }
 
+  // A crash between the two renames of an install swap leaves game.old and no
+  // game/: put the old copy back instead of sending the player to setup.
+  static void RecoverInterruptedInstall(const std::filesystem::path& game) {
+    std::error_code ec;
+    auto old = game;
+    old += ".old";
+    if (std::filesystem::exists(game, ec) || !mgr_install::IsInstalled(old)) return;
+    std::filesystem::rename(old, game, ec);
+    std::fprintf(stderr, "[mgr] restored %s from an interrupted install: %s\n", game.c_str(),
+                 ec ? ec.message().c_str() : "ok");
+  }
+
   // The .app bundle is read-only: defaults move to Application Support, while
   // an explicit --flag or REX_* value still wins (#383: mgr.toml loads later).
   void ApplyBundlePaths(rex::PathConfig& paths, const std::filesystem::path& root) {
     bundle_root_ = root;
     bundle_layout_ = mgr_bundle::Layout(root);
+    RecoverInterruptedInstall(bundle_layout_->game);
     const auto is_default = [](const char* name) {
       return rex::cvar::GetFlagSource(name) == rex::cvar::Source::kDefault;
     };
