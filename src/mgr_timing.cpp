@@ -4,6 +4,7 @@
 #include "mgr_timing.h"
 #include "mgr_frame_pace.h"
 #include "mgr_game_addresses.h"
+#include "mgr_guest_ranges.h"
 
 #include <rex/chrono/clock.h>
 #include <rex/cvar.h>
@@ -197,6 +198,11 @@ extern "C" REX_FUNC(Game_DevicePresent) {
   const uint64_t configuration = Configuration().load(std::memory_order_relaxed);
   const bool enabled = MgrTimingMode(configuration & 0xFF) != MgrTimingMode::kOriginal;
   const uint32_t device = ctx.r3.u32;
+  // The offsets are assumed from v4: never touch a device pointer that cannot hold them.
+  if (!device || !MgrIsOrdinaryGuestRange(device, kDeviceRefreshHz + sizeof(uint32_t))) {
+    MGR_IMP(Game_DevicePresent)(ctx, base);
+    return;
+  }
   const uint32_t interval = U32(base, device + kDeviceSwapInterval);
   bool restore_interval = false;
   if (enabled) {

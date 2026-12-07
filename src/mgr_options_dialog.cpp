@@ -176,12 +176,14 @@ bool IsPendingRestart(const char* cvar, const std::string& requested) {
 bool DrawOption(const Option& option) {
   bool changed = false;
   const std::string current = rex::cvar::GetFlagByName(option.cvar);
-  const Choice* selected = &option.choices.front();
+  const Choice* selected = nullptr;
   for (const Choice& choice : option.choices) {
     if (current == choice.value) selected = &choice;
   }
+  // A value the list does not offer (set in the native menu or the config) shows as itself.
+  const std::string selected_label = selected ? selected->label : current;
   if (game_style) {
-    std::string shown = selected->label;
+    std::string shown = selected_label;
     if (std::string_view(option.cvar) == "mgr_resolution_scale") {
       const auto status = MgrGetResolutionStatus();
       const std::string state = current == status.requested ? status.state : "requested";
@@ -190,14 +192,16 @@ bool DrawOption(const Option& option) {
     } else if (std::string_view(option.cvar) == "mgr_render_target_precision") {
       const auto active = MgrActiveRenderTargetPrecision();
       const bool matches = current == active;
-      shown = selected->label;
+      shown = selected_label;
       shown += matches ? " - ACTIVE" :
           std::string(" - ACTIVE: ") + Uppercase(active) + " - RESTART TO APPLY";
     }
     const int step = MenuRow(option.cvar, option.label, shown.c_str(), option.help);
     if (!step) return false;
-    const auto index = selected - option.choices.data();
-    const auto& next = option.choices[(index + step + option.choices.size()) % option.choices.size()];
+    const auto count = option.choices.size();
+    const auto index =
+        selected ? size_t(selected - option.choices.data()) : (step > 0 ? count - 1 : 0);
+    const auto& next = option.choices[(index + count + step) % count];
     const bool applied = rex::cvar::SetFlagByName(option.cvar, next.value);
     if (!applied) menu_help = "This setting could not be applied.";
     return applied && current != next.value;
@@ -209,7 +213,7 @@ bool DrawOption(const Option& option) {
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", option.help);
   ImGui::SameLine(row_x + row_width * 0.48f);
   ImGui::SetNextItemWidth(row_width * 0.42f);
-  if (ImGui::BeginCombo("##v", selected->label)) {
+  if (ImGui::BeginCombo("##v", selected_label.c_str())) {
     for (const Choice& choice : option.choices) {
       if (ImGui::Selectable(choice.label, &choice == selected)) {
         rex::cvar::SetFlagByName(option.cvar, choice.value);

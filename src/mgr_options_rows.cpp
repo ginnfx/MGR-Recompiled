@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
+#include <memory>
+#include <mutex>
 #include <string_view>
 #include <vector>
 
@@ -217,10 +219,32 @@ const Option kCheats[] = {
   kResetPage,
 };
 
-// MSAA levels the GPU cannot run are left out.
+// A list that depends on the GPU's MSAA limit. It is rebuilt when that limit changes (a first call
+// before the GPU is up sees 1), and older lists stay alive for spans already handed out.
+template <typename T>
+class ByMsaa {
+ public:
+  template <typename Build>
+  std::span<const T> Get(Build&& build) {
+    const int max = mgrn::MgrNativeMaxMSAA();
+    std::lock_guard lock(mutex_);
+    if (generations_.empty() || max != built_for_) {
+      generations_.push_back(std::make_unique<const std::vector<T>>(build()));
+      built_for_ = max;
+    }
+    return *generations_.back();
+  }
+
+ private:
+  std::mutex mutex_;
+  std::vector<std::unique_ptr<const std::vector<T>>> generations_;
+  int built_for_ = -1;
+};
+
 // The anti-aliasing choices without MSAA levels this GPU cannot draw.
 std::span<const Choice> SupportedAntiAliasing() {
-  static const std::vector<Choice> shown = [] {
+  static ByMsaa<Choice> cache;
+  return cache.Get([] {
     std::vector<Choice> levels;
     std::copy_if(std::begin(kAntiAliasing), std::end(kAntiAliasing), std::back_inserter(levels),
                  [](const Choice& c) {
@@ -229,18 +253,17 @@ std::span<const Choice> SupportedAntiAliasing() {
                           std::atoi(c.value + 4) <= mgrn::MgrNativeMaxMSAA();
                  });
     return levels;
-  }();
-  return shown;
+  });
 }
 
 std::span<const Choice> SupportedMsaa() {
-  static const std::vector<Choice> shown = [] {
+  static ByMsaa<Choice> cache;
+  return cache.Get([] {
     std::vector<Choice> levels;
     std::copy_if(std::begin(kMsaa), std::end(kMsaa), std::back_inserter(levels),
                  [](const Choice& c) { return std::atoi(c.value) <= mgrn::MgrNativeMaxMSAA(); });
     return levels;
-  }();
-  return shown;
+  });
 }
 std::span<const Choice> XenosScaleChoices() {
   static const std::vector<Choice> shown = [] {
@@ -276,23 +299,23 @@ std::vector<Option> ForRenderer(std::span<const Option> all) {
 }  // namespace
 
 std::span<const Option> VideoRows() {
-  static const std::vector<Option> rows = ForRenderer(kVideo);
-  return rows;
+  static ByMsaa<Option> cache;
+  return cache.Get([] { return ForRenderer(kVideo); });
 }
 std::span<const Option> VideoRowsWithoutMsaa() {
-  static const std::vector<Option> rows = [] {
+  static ByMsaa<Option> cache;
+  return cache.Get([] {
     std::vector<Option> shown;
     const auto all = VideoRows();
     std::copy_if(all.begin(), all.end(), std::back_inserter(shown), [](const Option& option) {
       return std::string_view(option.key) != "mgr_transparency_aa";
     });
     return shown;
-  }();
-  return rows;
+  });
 }
 std::span<const Option> GameRows() {
-  static const std::vector<Option> rows = ForRenderer(kGame);
-  return rows;
+  static ByMsaa<Option> cache;
+  return cache.Get([] { return ForRenderer(kGame); });
 }
 
 std::span<const Option> CheatRows() { return kCheats; }
