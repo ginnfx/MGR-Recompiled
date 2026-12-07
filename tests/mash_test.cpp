@@ -22,6 +22,13 @@ int main() {
   assert(MgrMashButtons(kMashButtonB, kMashDefaultMask, -1, kHalf) == kMashButtonB);
   // Empty mask: no change.
   assert(MgrMashButtons(kMashButtonA, 0, kHalf, kHalf) == kMashButtonA);
+  // Out-of-range half periods are clamped, so a tiny value cannot alias into "always down".
+  assert(MgrMashButtons(kMashButtonA, kMashDefaultMask, kMashMinHalfPeriodMs, 8) == 0);
+  assert(MgrMashButtons(kMashButtonA, kMashDefaultMask, kMashMinHalfPeriodMs - 1, 8) ==
+         kMashButtonA);
+  assert(MgrMashButtons(kMashButtonA, kMashDefaultMask, kMashMaxHalfPeriodMs, 5000) == 0);
+  assert(MgrMashButtons(kMashButtonA, kMashDefaultMask, kMashMaxHalfPeriodMs - 1, 5000) ==
+         kMashButtonA);
   std::puts("mash ok");
   return 0;
 }

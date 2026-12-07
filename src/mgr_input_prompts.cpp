@@ -84,10 +84,15 @@ class AtlasPatcher {
     auto* heap = memory.GetPhysicalHeap();
     while (budget) {
       rex::memory::HeapAllocationInfo info{};
-      if (scan_cursor_ >= kPhysicalSize || !heap->QueryRegionInfo(scan_cursor_, &info) ||
-          !info.region_size) {
+      if (scan_cursor_ >= kPhysicalSize) {
         scan_cursor_ = 0;  // wrapped: one full sweep done
         return;
+      }
+      if (!heap->QueryRegionInfo(scan_cursor_, &info) || !info.region_size) {
+        // An unqueryable gap: skip its page rather than starting over at the same gap.
+        scan_cursor_ = (scan_cursor_ / kGuestPageSize + 1) * kGuestPageSize;
+        budget -= std::min(budget, kGuestPageSize);
+        continue;
       }
       const uint32_t region_end = info.base_address + info.region_size;
       if (!IsReadable(info)) {

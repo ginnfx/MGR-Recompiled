@@ -16,4 +16,8 @@ inline constexpr size_t kMaxLabel = 28;
 // `english` in the language (a retail LANGUAGE byte), or unchanged.
 [[nodiscard]] std::string Translate(std::string_view english, int language);
 
+// Number of rows in the translation table, and the English text of row `index` (for tests).
+[[nodiscard]] size_t EntryCount();
+[[nodiscard]] std::string_view EnglishAt(size_t index);
+
 }  // namespace mgr_options_i18n

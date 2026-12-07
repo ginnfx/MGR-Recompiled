@@ -23,6 +23,10 @@ constexpr float kCellFill = 0.82f;
 // Scenes are laid out on a 400x320 stage.
 constexpr int kStageWidth = 400, kStageHeight = 320;
 // The stage sits in a square panel, scaled up to kPictureSize.
+// Bounds that keep hand-edited cvar text from stalling or corrupting a picture.
+constexpr float kMinResolutionScale = 1.0f, kMaxResolutionScale = 4.0f, kMinCell = 4.0f;
+constexpr float kMaxSharpening = 1.4f, kMinBrightness = 0.1f, kMaxBrightness = 4.0f;
+constexpr int kMaxSamples = 16;
 constexpr int kPanelWidth = 400, kPanelHeight = 400;
 
 bool IsOn(std::string_view value) { return value == "true" || value == "1"; }
@@ -30,7 +34,7 @@ double Number(std::string_view value, double fallback = 0) {
   char* end = nullptr;
   const std::string text(value);
   const double v = std::strtod(text.c_str(), &end);
-  return end == text.c_str() ? fallback : v;
+  return end == text.c_str() || !std::isfinite(v) ? fallback : v;
 }
 Color Gray(float v, float a = 1.0f) { return {v, v, v, a}; }
 Color Tint(Color c, float a) { return {c.r, c.g, c.b, c.a * a}; }
@@ -78,8 +82,8 @@ float EdgeCoverage(float cx, float cy, float cell, float slope, float offset) {
 float Quantise(float v, int levels) { return levels <= 1 ? (v >= 0.5f ? 1.0f : 0.0f) : std::round(v * levels) / levels; }
 
 void InternalResolution(Canvas& c, std::string_view value) {
-  const float scale = float(Number(value, 1));
-  const float cell = 28.0f / scale;
+  const float scale = std::clamp(float(Number(value, 1)), kMinResolutionScale, kMaxResolutionScale);
+  const float cell = std::max(28.0f / scale, kMinCell);
   const float cx = 200, cy = 150, radius = 96;
   PixelGrid(c, 100, 50, 200, 200, cell, [&](float x, float y, float) {
     return std::hypot(x - cx, y - cy) < radius ? 1.0f : 0.0f;
@@ -109,7 +113,7 @@ void Upscaling(Canvas& c, std::string_view value) {
 }
 
 void AntiAliasing(Canvas& c, std::string_view value) {
-  const int samples = int(Number(value));
+  const int samples = int(std::clamp(Number(value), 0.0, double(kMaxSamples)));
   constexpr float kCell = 16.0f, kX = 56, kY = 40, kW = 288, kH = 240;
   PixelGrid(c, kX, kY, kW, kH, kCell, [&](float x, float y, float cell) {
     return Quantise(EdgeCoverage(x, y, cell, 0.55f, 170), samples);
@@ -142,7 +146,7 @@ void ShadowResolution(Canvas& c, std::string_view value) {
 }
 
 void Brightness(Canvas& c, std::string_view value) {
-  const float level = float(Number(value, 1));
+  const float level = std::clamp(float(Number(value, 1)), kMinBrightness, kMaxBrightness);
   for (int i = 0; i < 8; ++i) {
     const float base = (float(i) + 0.5f) / 8.0f;
     c.Rect(50 + i * 38.0f, 150, 38, 100, Gray(std::clamp(std::pow(base, 1.0f / level), 0.0f, 1.0f)));
@@ -157,7 +161,7 @@ void Brightness(Canvas& c, std::string_view value) {
 }
 
 void Sharpening(Canvas& c, std::string_view value) {
-  const float amount = float(Number(value));
+  const float amount = std::clamp(float(Number(value)), 0.0f, kMaxSharpening);
   const float blur = 22.0f * (1.0f - 0.7f * amount) + 2.0f;
   const auto smooth = [](float t) { t = std::clamp(t * 0.5f + 0.5f, 0.0f, 1.0f); return t * t * (3 - 2 * t); };
   for (int x = 60; x < 340; ++x) {

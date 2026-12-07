@@ -177,6 +177,8 @@ bool ParseFrames(const std::string& spec, std::vector<uint64_t>& out) {
   } else if (std::sscanf(spec.c_str(), "%llu%c", &start, &tail) != 1) {
     return false;
   }
+  constexpr unsigned long long kMaxFrameEvents = 100000;
+  if (count > kMaxFrameEvents) return false;
   for (unsigned long long i = 0; i < count; ++i) out.push_back(start + i * every);
   return true;
 }
@@ -322,12 +324,13 @@ void ApplyHoldToMash(uint8_t* base, uint32_t buttons_at) {
   const uint16_t mashed =
       MgrMashButtons(LoadGuestU16(base, buttons_at), mask, now_ms, half_period_ms);
   StoreGuestU16(base, buttons_at, mashed);
-  static uint16_t previous = 0;
-  static uint32_t presses = 0;
-  if ((mashed & mask) && !(previous & mask) && ++presses % kMashLogEvery == 0) {
-    std::fprintf(stderr, "[mgr-mash] %u presses sent\n", presses);
+  static std::atomic<uint16_t> previous{0};
+  static std::atomic<uint32_t> presses{0};
+  const uint16_t was = previous.exchange(mashed);
+  if ((mashed & mask) && !(was & mask)) {
+    const uint32_t count = presses.fetch_add(1) + 1;
+    if (count % kMashLogEvery == 0) std::fprintf(stderr, "[mgr-mash] %u presses sent\n", count);
   }
-  previous = mashed;
 }
 
 constexpr uint32_t kXInputErrorSuccess = 0;
@@ -374,6 +377,7 @@ void PushKeyEdges(Script& s, const Event& e, uint64_t frame) {
 // physical 4K/64K/16M pages).
 void LogGuestMemory(uint64_t frame) {
   auto* memory = REX_KERNEL_MEMORY();
+  if (!memory) return;
   std::string line;
   const struct { bool physical; uint32_t page; const char* name; } heaps[] = {
       {false, 0x1000, "v4k"}, {false, 0x10000, "v64k"},
@@ -510,7 +514,8 @@ extern "C" REX_FUNC(__imp__XamInputGetState) {
   }
   const bool mash = player_one && state;
   if (!s.active() || !state || !player_one) {
-    if (mash) ApplyHoldToMash(base, state + kStateButtonsOffset);
+    if (mash && ctx.r3.u32 == kXInputErrorSuccess)
+      ApplyHoldToMash(base, state + kStateButtonsOffset);
     return;
   }
   if (ctx.r3.u32 != kXInputErrorSuccess) std::memset(base + state, 0, kStateSize);

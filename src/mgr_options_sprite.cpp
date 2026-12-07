@@ -26,12 +26,26 @@ constexpr uint32_t kMaxTextureOffset = 0x1000000;
 // Table offsets inside the WTB header stay within its first page.
 constexpr uint32_t kWtbHeaderLimit = 0x1000;
 
+// FNV-1a over the WTB header words and the first offset/size entries: another WTB loaded at the
+// same address would differ here even though its magic matches.
+constexpr uint32_t kFingerprintHeaderBytes = 32;
+
 uint32_t U32(const uint8_t* base, uint32_t address) {
   uint32_t v;
   std::memcpy(&v, REX_RAW_ADDR(address), 4);
   return __builtin_bswap32(v);
 }
 
+uint32_t Fingerprint(const uint8_t* base, uint32_t buffer) {
+  uint32_t hash = 2166136261u;
+  const auto mix = [&](uint32_t word) { hash = (hash ^ word) * 16777619u; };
+  for (uint32_t off = 0; off < kFingerprintHeaderBytes; off += 4) mix(U32(base, buffer + off));
+  const uint32_t offset_table = U32(base, buffer + kWtbOffsetTable),
+                 size_table = U32(base, buffer + kWtbSizeTable);
+  if (offset_table <= kWtbHeaderLimit - 4) mix(U32(base, buffer + offset_table));
+  if (size_table <= kWtbHeaderLimit - 4) mix(U32(base, buffer + size_table));
+  return hash;
+}
 }  // namespace
 
 bool SpriteTexture::Attach(uint8_t* base, uint32_t widget) {
@@ -58,6 +72,7 @@ bool SpriteTexture::Attach(uint8_t* base, uint32_t widget) {
     return false;
   }
   buffer_ = buffer;
+  fingerprint_ = Fingerprint(base, buffer);
   data_ = buffer + first_offset;
   original_.assign(REX_RAW_ADDR(data_), REX_RAW_ADDR(data_) + kTextureBytes);
   written_.clear();
@@ -101,7 +116,7 @@ void SpriteTexture::Restore(uint8_t* base) {
   if (!data_) return;
   // The texture memory may have been freed or reused since Attach (stale session):
   // only write back while the WTB buffer is still the one we attached to.
-  if (U32(base, buffer_) != kWtbMagic) {
+  if (U32(base, buffer_) != kWtbMagic || Fingerprint(base, buffer_) != fingerprint_) {
     std::fprintf(stderr, "[mgr-options-sprite] buffer %08X is gone, not restoring\n", buffer_);
     Forget();
     return;
