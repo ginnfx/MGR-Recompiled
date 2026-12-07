@@ -15,7 +15,7 @@ set(MGR_GAME_VARIANT "v4" CACHE STRING "Game executable: v4 (disc) or tu4 (title
 set_property(CACHE MGR_GAME_VARIANT PROPERTY STRINGS v4 tu4)
 if(MGR_GAME_VARIANT STREQUAL "tu4")
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/rexglue-tu4.cmake")
-        message(FATAL_ERROR "Run experiments/lock.sh scripts/codegen-tu4.sh first")
+        message(FATAL_ERROR "Run scripts/codegen-tu4.sh first (inside experiments/lock.sh where you have it)")
     endif()
     include(generated/rexglue-tu4.cmake)
     set(MGR_GAME_VERSION_VALUE 44)  # MGR_GAME_TU4 (src/mgr_game_version.h)
@@ -249,6 +249,9 @@ target_link_libraries(mgr_prompt_checks PRIVATE rex::runtime "-framework CoreTex
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 target_sources(mgr PRIVATE src/mgr_native_math.cpp)
 set_source_files_properties(src/mgr_native_math.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+# The oracles compare against the v4 generated bodies (generated/default, v4 function names), so
+# they are built for the v4 variant only.
+if(MGR_GAME_VARIANT STREQUAL "v4")
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/native-math-oracle.cpp"
     COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tools/codegen/extract_oracle.py"
         --generated "${CMAKE_SOURCE_DIR}/generated/default"
@@ -261,6 +264,7 @@ add_executable(mgr_native_math_checks EXCLUDE_FROM_ALL tests/mgr_native_math_che
 target_include_directories(mgr_native_math_checks PRIVATE src generated/default)
 target_link_libraries(mgr_native_math_checks PRIVATE rex::runtime)
 mgr_apply_compiler_options(mgr_native_math_checks)
+endif()
 
 # D3D-library call census for native renderer bring-up (run with MGR_D3D_CENSUS=1).
 option(MGR_D3D_CENSUS "Wrap every XDK D3D function to count calls per frame" OFF)
@@ -271,6 +275,7 @@ endif()
 
 # Native guest memcpy (MGR_NATIVE_MEMORY=0 restores the guest body).
 target_sources(mgr PRIVATE src/mgr_native_memory.cpp)
+if(MGR_GAME_VARIANT STREQUAL "v4")
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/native-memory-oracle.cpp"
     COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tools/codegen/extract_oracle.py"
         --memory-only --generated "${CMAKE_SOURCE_DIR}/generated/default"
@@ -282,6 +287,7 @@ add_executable(mgr_native_memory_checks EXCLUDE_FROM_ALL tests/mgr_native_memory
 target_include_directories(mgr_native_memory_checks PRIVATE src generated/default)
 target_link_libraries(mgr_native_memory_checks PRIVATE rex::runtime)
 mgr_apply_compiler_options(mgr_native_memory_checks)
+endif()
 
 # Resolve arena unit test; header-only SDK code from the patched vendor tree.
 add_executable(mgr_resolve_arena_checks EXCLUDE_FROM_ALL tests/resolve_arena_test.cpp)
@@ -386,11 +392,11 @@ endif()
 # `ninja -C build mgr_tests && ctest --test-dir build` runs every host-only check.
 enable_testing()
 add_executable(mgr_mods_checks EXCLUDE_FROM_ALL tests/mods_test.cpp src/mgr_mods_paths.cpp
-               src/mgr_mods_report.cpp)
+               src/mgr_mods_report.cpp src/mgr_safe_files.cpp)
 target_include_directories(mgr_mods_checks PRIVATE src)
 target_compile_options(mgr_mods_checks PRIVATE -UNDEBUG)
 add_executable(mgr_modtools_checks EXCLUDE_FROM_ALL tests/modtools_test.cpp src/mgr_modtools.cpp
-               src/mgr_mods_paths.cpp src/mgr_mods_report.cpp)
+               src/mgr_mods_paths.cpp src/mgr_mods_report.cpp src/mgr_safe_files.cpp)
 target_include_directories(mgr_modtools_checks PRIVATE src)
 target_compile_options(mgr_modtools_checks PRIVATE -UNDEBUG)
 add_executable(mgr_save_backup_checks EXCLUDE_FROM_ALL tests/save_backup_test.cpp
@@ -413,7 +419,7 @@ target_compile_options(mgr_gyro_checks PRIVATE -UNDEBUG)
 add_executable(mgr_mash_checks EXCLUDE_FROM_ALL tests/mash_test.cpp)
 target_include_directories(mgr_mash_checks PRIVATE src)
 target_compile_options(mgr_mash_checks PRIVATE -UNDEBUG)
-add_executable(mgr_uninstall_checks EXCLUDE_FROM_ALL tests/uninstall_test.cpp src/mgr_uninstall.cpp)
+add_executable(mgr_uninstall_checks EXCLUDE_FROM_ALL tests/uninstall_test.cpp src/mgr_uninstall.cpp src/mgr_safe_files.cpp)
 target_include_directories(mgr_uninstall_checks PRIVATE src)
 target_compile_options(mgr_uninstall_checks PRIVATE -UNDEBUG)
 add_executable(mgr_first_run_checks EXCLUDE_FROM_ALL tests/first_run_test.cpp src/mgr_first_run.cpp)
@@ -440,8 +446,10 @@ set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_rat
     mgr_scaled_texture_address_checks
     mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_window_mode_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_scaled_extent_checks mgr_bundle_paths_checks mgr_game_install_checks
     mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks mgr_save_backup_checks mgr_rumble_checks mgr_menu_extras_checks mgr_fov_checks mgr_gyro_checks mgr_mash_checks
-    mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
-    mgr_native_math_checks mgr_native_memory_checks)
+    mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks)
+if(MGR_GAME_VARIANT STREQUAL "v4")
+  list(APPEND MGR_TEST_TARGETS mgr_native_math_checks mgr_native_memory_checks)
+endif()
 if(TARGET mgr_rational_shader_gpu_checks)
   list(APPEND MGR_TEST_TARGETS mgr_rational_shader_gpu_checks)
 endif()
@@ -488,5 +496,17 @@ foreach(_mode enabled disabled forced)
     add_test(NAME timing_${_mode} COMMAND mgr_timing_checks ${_mode})
 endforeach()
 add_test(NAME package_version COMMAND "${CMAKE_SOURCE_DIR}/tests/package_version_test.sh")
-add_test(NAME native_math COMMAND mgr_native_math_checks)
-add_test(NAME native_memory COMMAND mgr_native_memory_checks)
+if(MGR_GAME_VARIANT STREQUAL "v4")
+  add_test(NAME native_math COMMAND mgr_native_math_checks)
+  add_test(NAME native_memory COMMAND mgr_native_memory_checks)
+endif()
+# The mod converter's Python tests; skipped when this Python has no pytest.
+execute_process(COMMAND ${Python3_EXECUTABLE} -c "import pytest" RESULT_VARIABLE _mgr_pytest_missing
+                OUTPUT_QUIET ERROR_QUIET)
+if(_mgr_pytest_missing EQUAL 0)
+  add_test(NAME mod_converter
+           COMMAND ${Python3_EXECUTABLE} -m pytest "${CMAKE_SOURCE_DIR}/tools/mods/tests" -q -p no:cacheprovider)
+  set_tests_properties(mod_converter PROPERTIES TIMEOUT 900)
+else()
+  message(STATUS "pytest not found for ${Python3_EXECUTABLE}: the mod_converter test is not registered")
+endif()

@@ -39,10 +39,15 @@ NUMBER='(0|[1-9][0-9]*)'
 if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then die "MGR_BUILD_JOBS must be a positive integer"; fi
 [[ -d "$ROOT/generated" ]] || die "missing generated/; run: tools/sdk/mac-arm64/bin/rexglue codegen mgr_manifest.toml"
 [[ -f "$ROOT/generated/tu4/mgr_init.cpp" && -f "$ROOT/generated/rexglue-tu4.cmake" ]] ||
-  die "missing generated/tu4; run: experiments/lock.sh scripts/codegen-tu4.sh"
+  die "missing generated/tu4; run scripts/codegen-tu4.sh (inside experiments/lock.sh where you have it)"
+# codegen-tu4.sh points generated/rexglue.cmake at generated/tu4 while it runs.
+! grep -q 'generated/tu4' "$ROOT/generated/rexglue.cmake" ||
+  die "generated/rexglue.cmake points at the TU4 output: scripts/codegen-tu4.sh is running or was interrupted"
 [[ -f "$ROOT/private/mgr_native_shaders.xrnb" ]] || die "missing private/mgr_native_shaders.xrnb (renderer shader cache)"
-[[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]] ||
+if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]]; then
+  [[ "${MGR_REQUIRE_CLEAN:-0}" != 1 ]] || die "working tree has uncommitted changes (a release must be clean)"
   echo "package-macos: warning: working tree has uncommitted changes" >&2
+fi
 
 # Without a public key the app could not verify an update, so it ships without
 # the updater. A release must have one: set MGR_REQUIRE_UPDATER=1.
@@ -158,6 +163,7 @@ version_le() { [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" == "$1" ]
 for f in "${MACHO[@]}"; do
   name="${f#"$APP"/}"
   minos="$(otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2; exit}')"
+  [[ -n "$minos" ]] || die "$name has no LC_BUILD_VERSION (cannot check its minimum macOS)"
   version_le "$minos" "$MIN_MACOS" || die "$name requires macOS $minos (> $MIN_MACOS)"
   if otool -l "$f" | grep -E '^ +(path|name) ' | grep -Eq '/Users/|/opt/|/usr/local/'; then
     die "$name has a machine-specific rpath or load path"

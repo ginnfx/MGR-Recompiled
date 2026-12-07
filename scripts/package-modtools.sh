@@ -67,9 +67,12 @@ find "$WORK/dist/$TOOL" -name '*.framework' -type d -prune \
   -exec codesign --force --sign "$SIGN_IDENTITY" {} \;
 codesign --force --sign "$SIGN_IDENTITY" "$WORK/dist/$TOOL/$TOOL"
 
-# Smoke test without any Python on PATH.
+# Smoke test without any Python on PATH: start, then --self-test loads every format (numpy), the
+# bundled CRILAYLA helper and converts one synthetic texture, as a real conversion does.
 env -i PATH=/usr/bin:/bin HOME="$WORK" "$WORK/dist/$TOOL/$TOOL" --help >/dev/null ||
   die "the frozen converter does not start"
+env -i PATH=/usr/bin:/bin HOME="$WORK" "$WORK/dist/$TOOL/$TOOL" --self-test ||
+  die "the frozen converter failed its self-test (missing numpy, helper or format module?)"
 
 rm -f "$DIST/$NAME" "$DIST/$NAME.sha256"
 ditto -c -k --keepParent "$WORK/dist/$TOOL" "$DIST/$NAME"

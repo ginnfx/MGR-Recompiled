@@ -23,5 +23,7 @@ for target in xex dlc; do
   mkdir -p "$OUT/corpus-$target"
   echo "== fuzzing $target for ${SECONDS_EACH}s"
   "$OUT/$target" -max_total_time="$SECONDS_EACH" -max_len=65536 -print_final_stats=1 \
-    -artifact_prefix="$ROOT/build/fuzz-crash-" "$OUT/corpus-$target" 2>&1 | tail -12
+    -artifact_prefix="$ROOT/build/fuzz-crash-" "$OUT/corpus-$target" > "$OUT/$target.log" 2>&1 \
+    || { tail -40 "$OUT/$target.log"; echo "fuzz: $target failed; crash input (if any) is $ROOT/build/fuzz-crash-*" >&2; exit 1; }
+  tail -12 "$OUT/$target.log"
 done
