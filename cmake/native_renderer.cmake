@@ -28,7 +28,7 @@ set(MGR_DXC "DYLD_LIBRARY_PATH=${MGR_DXC_BIN}/lib/arm64" "${MGR_DXC_BIN}/bin/arm
 set(MGR_NATIVE_HLSL_DIR ${CMAKE_SOURCE_DIR}/src/native/gpu/shaders/hlsl)
 set(MGR_NATIVE_HOST_SHADER_HEADERS "")
 function(mgr_native_host_shader STEM PROFILE)
-    file(GLOB hlsl_includes "${MGR_NATIVE_HLSL_DIR}/*.hlsli")
+    file(GLOB hlsl_includes CONFIGURE_DEPENDS "${MGR_NATIVE_HLSL_DIR}/*.hlsli")
     set(format_args -spirv -fvk-use-dx-layout)
     if(PROFILE MATCHES "^vs")
         list(APPEND format_args -fvk-invert-y)

@@ -1,8 +1,6 @@
 #!/bin/bash
-# Send key presses to the running mgr window. Usage: autopress.sh <keycode> <count> <interval>
-# keycodes: 36 Return(Start)  49 Space(A)
-for _ in $(seq "$2"); do
-  osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "mgr") to true' \
-            -e "tell application \"System Events\" to key code $1" >/dev/null 2>&1
-  sleep "$3"
-done
+# Retired: it made the game frontmost for every key press, which steals the owner's focus.
+# Drive the game with a frame-keyed MGR_TEST_SCRIPT instead (see scripts/bench-postfx.sh and
+# src/mgr_test_script.cpp): hidden window, scripted pad input.
+echo "autopress.sh is retired (it steals focus); use MGR_TEST_SCRIPT, see scripts/bench-postfx.sh" >&2
+exit 1

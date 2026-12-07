@@ -30,7 +30,26 @@ FEED="$ROOT/dist/feed-$VERSION"
 # GitHub release. Short lines, one change per line (see CONTRIBUTING.md).
 NOTES="$ROOT/release-notes/$VERSION.md"
 [[ -f "$NOTES" ]] || { echo "release: write $NOTES first" >&2; exit 1; }
-# Checked before the long builds.
+# Checked before the long builds: ship only a clean tree that is already pushed, so the tag
+# printed at the end names the commit the files were built from.
+[[ -z "$(git -C "$ROOT" status --porcelain)" ]] ||
+  { echo "release: the working tree is not clean (commit or remove the changes first)" >&2; exit 1; }
+git -C "$ROOT" fetch --quiet origin main 2>/dev/null ||
+  echo "release: warning: could not fetch origin/main; checking against the last fetched copy" >&2
+git -C "$ROOT" merge-base --is-ancestor HEAD origin/main ||
+  { echo "release: HEAD is not on origin/main; push and merge it first" >&2; exit 1; }
+# Tests first: a failure must not be found after the disk image went to Apple.
+python3 -c 'import pytest' 2>/dev/null ||
+  { echo "release: pytest not found: pip install pytest (the converter tests run before packaging)" >&2; exit 1; }
+python3 -m pytest "$ROOT/tools/mods/tests" -q -p no:cacheprovider ||
+  { echo "release: the mod converter tests failed" >&2; exit 1; }
+# The feed must be signed with the key whose public half the app ships.
+KEY_FILE="$ROOT/cmake/macos/sparkle-public-key.txt"
+if [[ -z "${MGR_ED_KEY_FILE:-}" && -f "$KEY_FILE" ]]; then
+  KEYCHAIN_KEY="$("$SPARKLE/bin/generate_keys" -p 2>/dev/null | tr -d '[:space:]')"
+  [[ "$KEYCHAIN_KEY" == "$(tr -d '[:space:]' < "$KEY_FILE")" ]] ||
+    { echo "release: the signing key in the keychain does not match $KEY_FILE" >&2; exit 1; }
+fi
 [[ -n "${DMGBUILD:-$(command -v dmgbuild || true)}" ]] ||
   { echo "release: dmgbuild not found: pip install dmgbuild==1.6.5, or set DMGBUILD" >&2; exit 1; }
 if [[ "${SIGN_IDENTITY:--}" != "-" ]]; then
@@ -39,15 +58,17 @@ if [[ "${SIGN_IDENTITY:--}" != "-" ]]; then
 fi
 
 MGR_VERSION="$VERSION" "$ROOT/scripts/package-modtools.sh"
-MGR_REQUIRE_UPDATER=1 MGR_REQUIRE_DMGBUILD=1 "$ROOT/scripts/package-macos.sh"
+MGR_VERSION="$VERSION" MGR_REQUIRE_CLEAN=1 MGR_REQUIRE_UPDATER=1 MGR_REQUIRE_DMGBUILD=1 \
+  "$ROOT/scripts/package-macos.sh"
+# Tests run in the release tree before anything is sent to Apple.
+cmake --build "$ROOT/build-release" --target mgr_tests --parallel "${MGR_BUILD_JOBS:-4}"
+ctest --test-dir "$ROOT/build-release" --output-on-failure
 # Stapling changes the disk image, so it comes before the feed signs it.
 if [[ "${SIGN_IDENTITY:--}" != "-" ]]; then
   "$ROOT/scripts/notarize.sh" "$ROOT/dist/$NAME"
 else
   echo "release: warning: ad-hoc signed, not notarized; players must use Open Anyway" >&2
 fi
-cmake --build "$ROOT/build-release" --target mgr_tests --parallel "${MGR_BUILD_JOBS:-4}"
-ctest --test-dir "$ROOT/build-release" --output-on-failure
 
 rm -rf "$FEED" && mkdir -p "$FEED"
 cp "$ROOT/dist/$NAME" "$FEED/"
