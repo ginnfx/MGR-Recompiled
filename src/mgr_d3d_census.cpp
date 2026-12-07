@@ -1,3 +1,7 @@
+// Keyed by raw disc v4 addresses; compiled only for the v4 build.
+#include "mgr_game_version.h"
+#if MGR_GAME_VERSION == MGR_GAME_V4
+
 // Opt-in call census of the whole statically linked XDK D3D library (built
 // only with -DMGR_D3D_CENSUS=ON). Every wrapped function still runs its guest
 // body. With MGR_D3D_CENSUS=1 it counts calls per guest frame, the distinct
@@ -124,3 +128,5 @@ void MgrD3DCensusOnPresent() {
   }
 MGR_D3D_CENSUS_LIST(MGR_CENSUS_WRAP)
 #undef MGR_CENSUS_WRAP
+
+#endif  // MGR_GAME_VERSION == MGR_GAME_V4

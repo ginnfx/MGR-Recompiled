@@ -33,16 +33,21 @@ struct GyroState {
 };
 GyroState gyro;  // only the guest input thread calls MgrGyroBlend
 
+// Opens the gyro pad of player one: the one SDL numbers 0, else one with no number yet (-1). Pads
+// numbered 1 or higher belong to other players and are never used.
 void FindGyroPad() {
   int count = 0;
   SDL_JoystickID* ids = SDL_GetGamepads(&count);
-  for (int i = 0; ids && i < count && !gyro.pad; ++i) {
-    SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
-    if (pad && SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO) &&
-        SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true)) {
-      gyro.pad = pad;
-    } else if (pad) {
-      SDL_CloseGamepad(pad);
+  for (const int wanted_index : {0, -1}) {
+    for (int i = 0; ids && i < count && !gyro.pad; ++i) {
+      if (SDL_GetGamepadPlayerIndexForID(ids[i]) != wanted_index) continue;
+      SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
+      if (pad && SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO) &&
+          SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true)) {
+        gyro.pad = pad;
+      } else if (pad) {
+        SDL_CloseGamepad(pad);
+      }
     }
   }
   SDL_free(ids);

@@ -64,6 +64,16 @@ void Translations() {
     }
 }
 
+void EveryLabelFits() {
+  using namespace mgr_options_i18n;
+  assert(EntryCount() > 0);
+  for (size_t i = 0; i < EntryCount(); ++i)
+    for (int language = 2; language <= 6; ++language) {
+      const std::string out = Translate(EnglishAt(i), language);
+      assert(!out.empty() && out.size() <= kMaxLabel);
+    }
+}
+
 void LogExport() {
   using namespace mgr_crash_export;
   const fs::path root = fs::temp_directory_path() / "mgr_menu_extras_test";
@@ -100,6 +110,7 @@ void LogExport() {
 int main() {
   Presets();
   Translations();
+  EveryLabelFits();
   LogExport();
   std::puts("menu_extras: ok");
   return 0;

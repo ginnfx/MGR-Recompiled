@@ -28,6 +28,7 @@ constexpr size_t kMaxText = 180;
 constexpr uint32_t kMaxLines = 3;
 constexpr uint32_t kMcdMinSize = 40, kMcdMaxSize = 0x40000;
 constexpr uint32_t kHeaderCopy = 64, kAllocSlack = 16384;
+constexpr uint32_t kMaxGlyphCount = 4096;  // a bogus guest count must not size the allocation
 // Glyph word 0x8001 draws a space; 0x8000 ends a line.
 constexpr uint16_t kGlyphSpace = 0x8001, kGlyphLineEnd = 0x8000;
 constexpr uint32_t kLineStride = 24;
@@ -106,6 +107,11 @@ bool TextOverrides::Attach(uint8_t* base, uint32_t menu_object, uint32_t widget,
     }
     return false;
   }
+  const uint32_t glyph_count = U32(base, source + 20);
+  if (glyph_count > kMaxGlyphCount) {
+    std::fprintf(stderr, "[mgr-native-text] bad glyph count %u source=%08X\n", glyph_count, source);
+    return false;
+  }
   NativeText& t = text_[widget];
   t.widget = widget;
   t.original_context = context;
@@ -113,7 +119,8 @@ bool TextOverrides::Attach(uint8_t* base, uint32_t menu_object, uint32_t widget,
   t.original_line = U32(base, widget + 172);
   t.original_alignment = U32(base, widget + 12);
   t.font = font;
-  t.allocation = REX_KERNEL_STATE()->memory()->SystemHeapAlloc(size + kHeaderCopy + U32(base, source + 20) * 40 + kAllocSlack);
+  t.allocation = REX_KERNEL_STATE()->memory()->SystemHeapAlloc(size + kHeaderCopy +
+                                                               glyph_count * 40 + kAllocSlack);
   if (!t.allocation) return false;
   std::memcpy(Guest(base, t.allocation), Guest(base, core_context), kHeaderCopy);
   t.mcd = t.allocation + kHeaderCopy;
