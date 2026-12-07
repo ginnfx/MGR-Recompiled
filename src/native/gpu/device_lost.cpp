@@ -75,10 +75,10 @@ bool ReportDeviceLost(const char *context, const char *reason, u32 code) {
   rex::FlushLogging();
   mgrn::platform::ShowFatalError(
       "Graphics Device Lost",
-      fmt::format("The graphics device was lost, so reblue has to close.\n\n"
+      fmt::format("The graphics device was lost, so the game has to close.\n\n"
                   "Reason: {} ({:#010x})",
                   reason, code));
-  // Parks this thread. The sequence skips the GPU drain because DeviceIsLost()
+  // Exits the process. The sequence skips the GPU drain because DeviceIsLost()
   // is already latched (fences never signal on a removed device).
   mgrn::RequestShutdown(mgrn::ShutdownReason::Fatal, 1);
   return true;

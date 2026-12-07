@@ -70,6 +70,15 @@ bool SwapOverlayHook(gpu::Video::OverlayDrawHook hook) {
   gpu::Video::SetOverlayDrawHook(std::move(hook));
   return true;
 }
+
+// Present calls the hook under s.mutex, so it is replaced under that lock too.
+// If the renderer stays busy past the wait, set it anyway (the old behaviour)
+// rather than leave a hook that points at a drawer being torn down.
+void SetOverlayHookLocked(gpu::Video::OverlayDrawHook hook) {
+  if (SwapOverlayHook(hook)) return;
+  MGRN_WARN("Overlay hook: renderer busy, replaced without the lock");
+  gpu::Video::SetOverlayDrawHook(std::move(hook));
+}
 }  // namespace
 
 bool NativeRendererActive() { return g_active.load(std::memory_order_relaxed); }
@@ -108,7 +117,7 @@ std::unique_ptr<rex::ui::ImmediateDrawer> MgrNativeCreateOverlayDrawer() {
 bool MgrNativeStartOverlayOnly(rex::ui::Window* window, rex::ui::ImGuiDrawer* drawer,
                                rex::ui::WindowedAppContext& context) {
   if (!NativeRendererActive() || !drawer || !MgrNativeStart(window)) return false;
-  gpu::Video::SetOverlayDrawHook(
+  SetOverlayHookLocked(
       [drawer](plume::RenderCommandList* cmd, plume::RenderFramebuffer* fb, u32 w, u32 h) {
         gpu::OverlayUIDrawContext ctx(w, h, cmd, fb);
         drawer->Draw(ctx);
@@ -144,7 +153,7 @@ bool MgrNativeStartOverlayOnly(rex::ui::Window* window, rex::ui::ImGuiDrawer* dr
 void MgrNativeStopOverlayOnly() {
   g_overlay_stop = true;
   if (g_overlay_ticker.joinable()) g_overlay_ticker.join();
-  gpu::Video::SetOverlayDrawHook(nullptr);
+  SetOverlayHookLocked(nullptr);
 }
 
 void MgrNativeSetGameOverlay(rex::ui::ImGuiDrawer* drawer, std::function<bool()> is_active) {

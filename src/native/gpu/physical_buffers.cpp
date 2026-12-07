@@ -14,6 +14,7 @@
 #include "gpu/physical_buffers.h"
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -79,7 +80,8 @@ mgrn::gpu::GuestBufferEvictedFn g_evictedListener = nullptr;
 // Advanced once per drained frame slot. Per-buffer records idle this long are
 // evicted: the engine re-points per-frame headers at new memory and frees
 // effect/UI buffers, and nothing else ever removes those records.
-u32 g_registryTick = 0;
+// Advanced on the drain thread, read on guest threads.
+std::atomic<u32> g_registryTick{0};
 constexpr u32 kIdleEvictTicks = 600;
 constexpr u32 kIdleSweepInterval = 64;
 
@@ -126,9 +128,10 @@ CreatePhysicalPlumeBuffer(plume::RenderDevice *device, u32 base_va, u32 size,
     return nullptr;
   }
   const auto *src8 = mgrn::mem::at<const u8>(base_va);
-  if (!src8) {
-    MGRN_WARN("CreatePhysicalPlumeBuffer: base_va 0x{:08X} did not translate",
-            base_va);
+  // The whole range must be guest memory, not just its first byte.
+  if (!src8 || !size || u64(base_va) + size > 0x100000000ull ||
+      !mgrn::mem::try_at<const u8>(base_va + size - 1)) {
+    MGRN_WARN("CreatePhysicalPlumeBuffer: [0x{:08X}+0x{:X}] did not translate", base_va, size);
     return nullptr;
   }
   void *mapped = plume_buffer->map();
@@ -262,6 +265,9 @@ mgrn::gpu::GuestBuffer *RegisterPhysicalBufferOnce(u32 base_va, u32 size,
   auto it = g_physicalBuffers.find(base_va);
   if (it != g_physicalBuffers.end()) {
     auto *cached = it->second.buffer.get();
+    // A hit counts as a use, under the same lock as the lookup, so the idle
+    // sweep cannot free it before the caller finishes registering it.
+    cached->lastUseTick = g_registryTick.load(std::memory_order_relaxed);
     if (cached->dataSize == size && cached->type == rtype) {
       return cached; // the same mesh is still at this address
     }
@@ -291,7 +297,7 @@ mgrn::gpu::GuestBuffer *RegisterPhysicalBufferOnce(u32 base_va, u32 size,
   guest_buffer->format = plume::RenderFormat::UNKNOWN;
   guest_buffer->elementSize = element_size;
   guest_buffer->writeStamp = stamp;
-  guest_buffer->lastUseTick = g_registryTick;
+  guest_buffer->lastUseTick = g_registryTick.load(std::memory_order_relaxed);
 
   mgrn::gpu::GuestBuffer *raw = guest_buffer.get();
   g_physicalBuffers[base_va] = PhysicalBufferRecord{std::move(guest_buffer)};
@@ -369,6 +375,10 @@ mgrn::gpu::GuestBuffer *GetOrCreateBlockMeshLocked(PhysicalBlock &a, u32 base_va
   }
   if (auto it = a.meshes.find(offset); it != a.meshes.end()) {
     mgrn::gpu::GuestBuffer *gb = it->second.get();
+    // Keyed by offset only: a different mesh at the same offset (another model
+    // in a reused block) must not draw the cached one. The per-buffer path
+    // handles it instead.
+    if (gb->dataSize != size || gb->type != rtype) return nullptr;
     if (format != plume::RenderFormat::UNKNOWN)
       gb->format = format;
     return gb;
@@ -439,6 +449,9 @@ mgrn::gpu::GuestBuffer *RegisterPhysicalGeometry(u32 struct_va, u32 base_va,
                                                mgrn::gpu::ResourceType rtype,
                                                u32 element_size,
                                                plume::RenderFormat format) {
+  // Same rule as ReadBufferStruct, so the first draw does not see a different
+  // size and rebuild the buffer: VB sizes are whole dwords in a 26-bit field.
+  if (rtype == mgrn::gpu::ResourceType::VertexBuffer) size &= 0x03FFFFFCu;
   if (auto *view = TryRegisterBlockMesh(struct_va, base_va, size, rtype,
                                         element_size, format)) {
     return view;
@@ -496,7 +509,7 @@ void EvictIdlePhysicalBuffers() {
     for (auto it = g_physicalBuffers.begin(); it != g_physicalBuffers.end();) {
       mgrn::gpu::GuestBuffer *gb = it->second.buffer.get();
       if (mapped.count(gb) ||
-          g_registryTick - gb->lastUseTick < kIdleEvictTicks) {
+          g_registryTick.load(std::memory_order_relaxed) - gb->lastUseTick < kIdleEvictTicks) {
         ++it;
         continue;
       }
@@ -609,6 +622,17 @@ mgrn::gpu::GuestBuffer *FindPhysicalBufferByStruct(u32 struct_va) {
   return (it != g_physicalBufferStructs.end()) ? it->second : nullptr;
 }
 
+bool ForgetPhysicalBufferStruct(u32 struct_va) {
+  if (!struct_va) return false;
+  std::lock_guard lock(g_physicalBuffersMutex);
+  return g_physicalBufferStructs.erase(struct_va) != 0;
+}
+
+size_t PhysicalBufferCount() {
+  std::lock_guard lock(g_physicalBuffersMutex);
+  return g_physicalBuffers.size();
+}
+
 // Rebuild a GuestBuffer from a fully initialized X360 D3DIndexBuffer /
 // D3DVertexBuffer struct: asset-loaded meshes patched by an unhooked loader,
 // which is most of the scene geometry. Xenos fetch constant encoding, preserved
@@ -712,8 +736,7 @@ GuestBuffer *ResolveGuestBufferVa(u32 va, ResourceType rtype) {
   if (!va)
     return nullptr;
   auto *buf = ResolveGuestBufferVaUnmarked(va, rtype);
-  if (buf)
-    buf->lastUseTick = g_registryTick;
+  if (buf) buf->lastUseTick = g_registryTick.load(std::memory_order_relaxed);
   return buf;
 }
 
@@ -733,7 +756,7 @@ void DrainBufferGraveyard(u32 slot) {
   for (auto &b : dead)
     mgrn::gpu::Video::ScrubBufferBindings(b.get());
   dead.clear();
-  if ((++g_registryTick % kIdleSweepInterval) == 0)
+  if ((g_registryTick.fetch_add(1, std::memory_order_relaxed) + 1) % kIdleSweepInterval == 0)
     EvictIdlePhysicalBuffers();
 }
 
@@ -887,6 +910,23 @@ void bdSceneGraphBuildHook(PPCRegister &r31) {
   const u32 block_size = (obj->hdbHeader1 >> 1) & 0x0FFF0000u; // == build alloc
   if (!block_size)
     return;
+  // A block rebuilt without its destroy hook running would keep the old host
+  // buffer (sized for the old block) and the old model's meshes; evict them
+  // first, the same way the destroy hook does.
+  u32 stale_size = 0;
+  {
+    std::lock_guard lock(g_physicalBuffersMutex);
+    if (auto it = g_physicalBlocks.find(block_base);
+        it != g_physicalBlocks.end() && (it->second.buffer || !it->second.meshes.empty()))
+      stale_size = it->second.size;
+  }
+  if (stale_size) {
+    static std::atomic<u32> noted{0};
+    if (noted.fetch_add(1, std::memory_order_relaxed) < 8)
+      MGRN_WARN("Physical block {:#010x} rebuilt while still live, evicting its old meshes",
+                block_base);
+    EvictPhysicalBuffersInBlock(block_base, stale_size);
+  }
   std::lock_guard lock(g_physicalBuffersMutex);
   PhysicalBlock &a = g_physicalBlocks[block_base];
   a.base = block_base;

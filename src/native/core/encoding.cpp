@@ -64,6 +64,8 @@ std::u16string Utf8ToU16(std::string_view s) {
 #else // !defined(_WIN32)
 
 #include <iconv.h>
+#include <atomic>
+#include "core/logging.h"
 #include <rex/types.h>
 #include <vector>
 
@@ -92,10 +94,18 @@ u32 NextUtf8(std::string_view s, size_t &i) {
   u8 c = static_cast<u8>(s[i++]);
   if (c < 0x80)
     return c;
+  // A stray continuation byte or an invalid lead byte is one bad character.
+  if (c < 0xC2 || c > 0xF4) return 0xFFFD;
   int extra = (c >= 0xF0) ? 3 : (c >= 0xE0) ? 2 : 1;
   u32 cp = c & (0x3Fu >> extra);
-  for (int k = 0; k < extra && i < s.size(); ++k)
+  for (int k = 0; k < extra; ++k) {
+    if (i >= s.size() || (static_cast<u8>(s[i]) & 0xC0) != 0x80)
+      return 0xFFFD;  // truncated sequence: the next byte starts over
     cp = (cp << 6) | (static_cast<u8>(s[i++]) & 0x3F);
+  }
+  static constexpr u32 kMinForLength[4] = {0, 0x80, 0x800, 0x10000};
+  if (cp < kMinForLength[extra] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+    return 0xFFFD;  // overlong form, out of range, or an encoded surrogate
   return cp;
 }
 
@@ -103,8 +113,12 @@ std::string Convert(std::string_view s, const char *to, const char *from) {
   if (s.empty())
     return {};
   iconv_t cd = iconv_open(to, from);
-  if (cd == reinterpret_cast<iconv_t>(-1))
+  if (cd == reinterpret_cast<iconv_t>(-1)) {
+    static std::atomic<bool> warned{false};
+    if (!warned.exchange(true))
+      MGRN_WARN("text conversion {} -> {} unavailable, string kept as is", from, to);
     return std::string(s);
+  }
   std::string in(s);
   std::vector<char> out(in.size() * 4 + 4);
   char *inbuf = in.data();
@@ -173,9 +187,12 @@ std::string U16ToUtf8(std::u16string_view s) {
   o.reserve(s.size());
   for (size_t i = 0; i < s.size();) {
     u32 cp = static_cast<u16>(s[i++]);
-    if (cp >= 0xD800 && cp <= 0xDBFF && i < s.size()) {
+    if (cp >= 0xD800 && cp <= 0xDBFF && i < s.size() && static_cast<u16>(s[i]) >= 0xDC00 &&
+        static_cast<u16>(s[i]) <= 0xDFFF) {
       u32 lo = static_cast<u16>(s[i++]);
       cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+    } else if (cp >= 0xD800 && cp <= 0xDFFF) {
+      cp = 0xFFFD;  // unpaired surrogate
     }
     AppendUtf8(o, cp);
   }

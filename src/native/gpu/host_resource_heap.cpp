@@ -49,6 +49,21 @@ void *HostResourceHeap::Lookup(u32 guest_va) {
   return it == g_registry.end() ? nullptr : it->second.host;
 }
 
+bool HostResourceHeap::Take(u32 guest_va, ResourceType* out_type, void** out_host) {
+  std::unique_lock lock(g_registry_mutex);
+  auto it = g_registry.find(guest_va);
+  if (it == g_registry.end()) return false;
+  *out_type = it->second.type;
+  *out_host = it->second.host;
+  g_registry.erase(it);
+  return true;
+}
+
+size_t HostResourceHeap::Count() {
+  std::shared_lock lock(g_registry_mutex);
+  return g_registry.size();
+}
+
 bool HostResourceHeap::GetType(u32 guest_va, ResourceType *out_type) {
   std::shared_lock lock(g_registry_mutex);
   auto it = g_registry.find(guest_va);

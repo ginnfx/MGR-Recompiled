@@ -75,9 +75,18 @@ bool Settings::PSOPrecache() const {
   return enabled;
 }
 
-i32 Settings::ShadowDimension() const { return REXCVAR_GET(mgr_shadow_resolution); }
+// 0 keeps the game's size; otherwise 1024..8192 texels (an 8x atlas is the
+// largest a Mac GPU can allocate reliably).
+i32 Settings::ShadowDimension() const {
+  const i32 v = REXCVAR_GET(mgr_shadow_resolution);
+  return v <= 0 ? 0 : std::clamp(v, 1024, 8192);
+}
 
-i32 Settings::MSAA() const { return REXCVAR_GET(mgr_msaa); }
+// Only 0, 2, 4 and 8 are sample counts; anything else means off.
+i32 Settings::MSAA() const {
+  const i32 v = REXCVAR_GET(mgr_msaa);
+  return (v == 2 || v == 4 || v == 8) ? v : 0;
+}
 
 bool Settings::TransparencyAA() const { return REXCVAR_GET(mgr_transparency_aa); }
 

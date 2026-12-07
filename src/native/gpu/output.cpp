@@ -26,6 +26,9 @@ namespace mgrn::gpu {
 namespace {
 
 std::atomic<u64> g_render_size{0};
+// Separate from the size: a window that is 0x0 at start stores size 0, and
+// Recompute must still pick up the real size once the window has one.
+std::atomic<bool> g_initialized{false};
 std::atomic<u32> g_generation{0};
 
 bool ConfiguredResolution(u32 &w, u32 &h) {
@@ -60,12 +63,12 @@ void Output::Init(rex::ui::Window *window) {
     sh = window->GetActualPhysicalHeight();
   }
   g_render_size.store(FitInside(sw, sh), std::memory_order_relaxed);
+  g_initialized.store(true, std::memory_order_release);
 }
 
 bool Output::Recompute() {
+  if (!g_initialized.load(std::memory_order_acquire)) return false;
   const u64 current = g_render_size.load(std::memory_order_relaxed);
-  if (!current)
-    return false;
 
   u32 sw = 0;
   u32 sh = 0;

@@ -98,11 +98,15 @@ bool GetNativeRenderWindow(rex::ui::Window *window, plume::RenderWindow &out) {
 
   // The view is a subview of the SDL window and dies with it, so it is cached
   // against the window it was made for.
-  static SDL_Window *view_owner = nullptr;
+  // Keyed on the window ID, since a new window can reuse a freed address.
+  static SDL_WindowID view_owner = 0;
   static SDL_MetalView metal_view = nullptr;
-  if (!metal_view || view_owner != sdl_window) {
+  const SDL_WindowID window_id = SDL_GetWindowID(sdl_window);
+  if (!metal_view || view_owner != window_id) {
+    // The old view died with its window; only destroy it while that window lives.
+    if (metal_view && SDL_GetWindowFromID(view_owner)) SDL_Metal_DestroyView(metal_view);
     metal_view = SDL_Metal_CreateView(sdl_window);
-    view_owner = sdl_window;
+    view_owner = window_id;
   }
   if (!metal_view) {
     MGRN_ERROR("SDL_Metal_CreateView failed: {}", SDL_GetError());

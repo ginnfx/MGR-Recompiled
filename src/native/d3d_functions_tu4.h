@@ -27,6 +27,7 @@
 #define D3DDevice_CreateTexture sub_826CBAD0  // v4 826AEC50
 #define D3DDevice_CreateSurface sub_826CBBF0  // v4 826AED70
 #define D3D_SetTextureHeader sub_826CB308  // v4 826AE488
+#define D3DResource_Destroy sub_826C7E00   // v4 826AAF80 (v4_to_tu4.json)
 #define D3DBaseTexture_GetLevelCount sub_826CB870  // v4 826AE9F0: same 4 instructions, called from the mapped callers
 #define D3DDevice_Swap sub_826D0390  // v4 826B3510
 #define D3D_RestoreDefaultState sub_826CEF60  // v4 826B20E0
