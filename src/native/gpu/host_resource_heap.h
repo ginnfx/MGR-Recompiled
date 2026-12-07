@@ -17,6 +17,7 @@
 #pragma once
 
 #include <rex/types.h>
+#include <cstddef>
 #include <type_traits>
 #include <utility>
 
@@ -42,6 +43,14 @@ public:
 
   // Returns the ResourceType the VA was attached with. False on miss.
   static bool GetType(u32 guest_va, ResourceType *out_type);
+
+  // Detaches whatever is attached at guest_va without deleting it, so the
+  // address can be reused at once while the caller retires the object.
+  // False when nothing is attached.
+  static bool Take(u32 guest_va, ResourceType* out_type, void** out_host);
+
+  // Number of attached objects, for the release log.
+  static size_t Count();
 
   template <typename T> static void Free(T *host_ptr) {
     if (!host_ptr)

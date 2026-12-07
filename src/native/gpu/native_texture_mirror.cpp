@@ -462,6 +462,10 @@ GuestTexture *GetOrCreateNativeMirror(u32 guest_va, u32 name_va) {
     g_pending_native_destroy[Video::RetireSlot("native mirror")].push_back(
         std::move(it->second));
     g_native_mirrors.erase(it);
+    // A new allocation (it passes its name) must not keep the previous
+    // occupant's name if the rebuild is rejected or the new one is unnamed;
+    // a NativeTextureReplace (no name) keeps it.
+    if (name_va) g_native_names.erase(guest_va);
   }
 
   xe::xe_gpu_texture_fetch_t fetch;
@@ -493,15 +497,29 @@ GuestTexture *GetOrCreateNativeMirror(u32 guest_va, u32 name_va) {
 
   // The XPhysicalAllocEx VA the engine wrote through, so the heap-aware
   // accessor matches how the data was written.
-  const auto *src = mgrn::mem::at<const u8>(fetch.base_address << 12);
+  const auto* src = mgrn::mem::at<const u8>(u32(fetch.base_address) << 12);
   if (!src) {
-    MGRN_WARN("native texture va=0x{:08X}: base address 0x{:08X} does not "
-            "translate",
-            guest_va, fetch.base_address << 12);
+    MGRN_WARN(
+        "native texture va=0x{:08X}: base address 0x{:08X} does not "
+        "translate",
+        guest_va, u32(fetch.base_address) << 12);
     return nullptr;
   }
 
   const MirrorLayout layout = MakeLayout(fetch);
+  // A corrupt fetch constant can ask for gigabytes of staging; refuse sizes no
+  // game texture uses before allocating, since a throw here is inside a hook.
+  constexpr u32 kMaxMirrorEdge = 8192;
+  constexpr u32 kMaxMirrorDepth = 256;
+  constexpr size_t kMaxMirrorBytes = size_t(256) << 20;
+  const size_t staging_bytes = size_t(layout.staging_row_bytes) * layout.block_h *
+                               (fetch.dimension == xe::DataDimension::kCube ? 6u : layout.depth);
+  if (layout.width > kMaxMirrorEdge || layout.height > kMaxMirrorEdge ||
+      layout.depth > kMaxMirrorDepth || staging_bytes > kMaxMirrorBytes) {
+    MGRN_WARN("native texture va=0x{:08X}: {}x{}x{} is too large to mirror, skipped", guest_va,
+              layout.width, layout.height, layout.depth);
+    return nullptr;
+  }
   GuestTexture *tex = nullptr;
   switch (fetch.dimension) {
   case xe::DataDimension::k3D:
@@ -554,17 +572,19 @@ TextureContent TextureContent::Scan(u32 guest_va) {
   if (!L.width || !L.height || !L.bytes_per_block || !L.texels_per_edge)
     return whole;
 
-  const u32 base = fetch.base_address << 12;
-  const u32 blocks =
-      fetch.tiled ? L.aligned_w * L.aligned_h : L.block_w * L.block_h;
+  const u32 base = u32(fetch.base_address) << 12;
+  // Linear rows are src_row_bytes apart (the fetch pitch, 256-aligned), as in
+  // the mirror builder, not block_w blocks.
+  const u64 span =
+      fetch.tiled ? u64(L.aligned_w) * L.aligned_h * L.bytes_per_block
+                  : u64(L.src_row_bytes) * (L.block_h - 1) + u64(L.block_w) * L.bytes_per_block;
   const auto *src = mgrn::mem::try_at<const u8>(base);
   // Both ends, since try_at validates an address and not a range.
-  if (!src || !mgrn::mem::try_at<const u8>(base + blocks * L.bytes_per_block - 1))
+  if (!src || span > 0xFFFFFFFFull - base || !mgrn::mem::try_at<const u8>(u32(base + span - 1)))
     return whole;
 
-  const auto block_at = [&](u32 bx, u32 by) -> const u8 * {
-    if (!fetch.tiled)
-      return src + (size_t(by) * L.block_w + bx) * L.bytes_per_block;
+  const auto block_at = [&](u32 bx, u32 by) -> const u8* {
+    if (!fetch.tiled) return src + size_t(by) * L.src_row_bytes + size_t(bx) * L.bytes_per_block;
     const i32 offset =
         tu::GetTiledOffset2D(i32(bx), i32(by), L.aligned_w, L.bpb_log2);
     return offset < 0 ? nullptr : src + size_t(offset);
@@ -622,19 +642,23 @@ GuestTexture *ResolveGuestTexture(u32 guest_va) {
   return nullptr;
 }
 
-void EvictNativeTexture(u32 guest_va) {
-  if (!guest_va)
-    return;
+bool EvictNativeTexture(u32 guest_va) {
+  if (!guest_va) return false;
   std::lock_guard<std::mutex> lock(g_mirror_mutex);
   auto it = g_native_mirrors.find(guest_va);
-  if (it == g_native_mirrors.end())
-    return;
+  if (it == g_native_mirrors.end()) return false;
   // Defer teardown to the post-fence drain, and remove from the registry now so
   // a same-VA re-alloc builds a fresh mirror.
   g_pending_native_destroy[Video::RetireSlot("native mirror")].push_back(
       std::move(it->second));
   g_native_mirrors.erase(it);
   g_native_names.erase(guest_va);
+  return true;
+}
+
+size_t NativeMirrorCount() {
+  std::lock_guard<std::mutex> lock(g_mirror_mutex);
+  return g_native_mirrors.size();
 }
 
 std::vector<NativeTextureRef> NativeTexturesByName(std::string_view name) {
@@ -691,7 +715,7 @@ bool NativeTextureReplace(u32 guest_va, const u8 *blob, size_t size) {
     return false;
   }
 
-  auto *dst = mgrn::mem::at<u8>(fetch.base_address << 12);
+  auto* dst = mgrn::mem::at<u8>(u32(fetch.base_address) << 12);
   if (!dst)
     return false;
   std::memcpy(dst, blob + 2048, payload);

@@ -1,5 +1,5 @@
 // Native renderer: write tracking for guest memory the renderer keeps host
-// copies of (physical vertex/index buffers, texture mirrors).
+// copies of (physical vertex/index buffers, and the resource hooks' native mirrors).
 //
 // Built on the runtime's physical memory access callbacks: Arm write-protects
 // the pages of a range, the first guest write to a protected page lands in the

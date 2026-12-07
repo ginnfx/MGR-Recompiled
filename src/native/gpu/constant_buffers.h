@@ -2,7 +2,7 @@
  * @file    gpu/constant_buffers.h
  * @brief   Shader constant upload path.
  *
- *   VS f4 constants at device+0x700, PS f4 at device+0x1700, SharedConstants
+ *   VS f4 constants at device+0x780, PS f4 at device+0x1780, SharedConstants
  *   bound through the main RenderPipelineLayout's three root descriptors
  *   (b0/b1/b2, space4).
  *
@@ -80,7 +80,7 @@ bool TryInit();
 // (DrainSlot), never while in flight.
 void ResetFrame(u32 slot);
 
-// Byte-swap VS/PS float constants from guest device+0x700 / device+0x1700 into
+// Byte-swap VS/PS float constants from guest device+0x780 / device+0x1780 into
 // the upload heap.
 ConstantAllocation UploadVertexShaderConstants(u32 device_guest);
 ConstantAllocation UploadPixelShaderConstants(u32 device_guest);

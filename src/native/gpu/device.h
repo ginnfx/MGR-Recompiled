@@ -23,7 +23,6 @@
 #include <plume_render_interface.h>
 
 #include "gpu/constant_buffers.h"
-#include "gpu/deferred_destroy.h"
 #include "gpu/pipeline/pipeline_state.h"
 #include "gpu/resources.h"
 
@@ -76,8 +75,6 @@ public:
 
   static void Present(GuestTexture *frontBuffer = nullptr);
 
-  static void SkipPresent();
-
   // Pre-Runtime present (installer): clear back buffer + overlay hook only.
   static void PresentOverlayFrame();
 
@@ -97,8 +94,6 @@ public:
 
   static void RetireTextureBindings(GuestTexture *tex);
 
-  static void QueueResourceDestroy(u32 guest_va, ResourceType type);
-
   // The frame slot currently being recorded (0..kNumFrames-1). Cross-file
   // retire queues stamp entries with this so each drains on the matching slot's
   // fence.
@@ -117,6 +112,9 @@ public:
   static void SetVertexShader(GuestShader *shader);
   static void SetPixelShader(GuestShader *shader);
   static void SetVertexDeclaration(GuestVertexDeclaration *decl);
+  // Clears a bound shader or declaration the game has released, so no later
+  // draw or pipeline key reads the object once it is freed.
+  static void ForgetBoundShaderObject(const void* object);
   static void SetIndices(GuestBuffer *indices);
   // buffer = RenderBufferReference{} clears the slot.
   static void SetVertexStream(u32 slot, plume::RenderBufferReference buffer,
@@ -288,7 +286,7 @@ struct VideoState {
   std::unique_ptr<plume::RenderCommandQueue> queue;
   // command_list is a NON-owning alias to command_lists[frame], repointed on
   // every advance so intra-frame s.command_list-> sites are unchanged. frame is
-  // read on guest threads (QueueResourceDestroy) so it is atomic.
+  // read on guest threads (retire slots) so it is atomic.
   std::unique_ptr<plume::RenderCommandList> command_lists[kNumFrames];
   // The second half of a frame the upscaler split (SubmitSplitLocked): the
   // work before the upscale is submitted without a fence, and this list,
@@ -482,10 +480,6 @@ struct VideoState {
   // by a depth pointer outlives the surface otherwise).
   std::unordered_set<GuestTexture *> framebuffer_owners;
 
-  // A resource released while frame N records is queued here and torn down only
-  // after that slot's fence is awaited at reuse. See DrainSlot.
-  DeferredDestroyQueue deferred_destroy[kNumFrames];
-
   // Cleared in DrainSlot on the slot's fence, which on a single queue also
   // covers the other slot's earlier submission.
   std::vector<std::unique_ptr<plume::RenderTexture>>
@@ -541,8 +535,7 @@ plume::RenderPipeline *
 GetOrCreateResolveMSAAPipeline(VideoState &s, plume::RenderFormat dst_format,
                                plume::RenderSampleCounts src_samples,
                                bool depth);
-bool DiagShouldLog(u64 site, const GuestTexture *t, u32 *n_out);
-void DestroyResourceNow(u32 guest_va, ResourceType type);
+bool DiagShouldLog(u64 site, const GuestTexture* t, u32* n_out);
 void ParkTextureGPUObjects(GuestTexture *tex);
 plume::RenderColor ArgbToRenderColor(u32 argb);
 

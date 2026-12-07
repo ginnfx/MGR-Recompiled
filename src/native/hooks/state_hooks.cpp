@@ -117,7 +117,8 @@ BoundStream g_streams[kStreamCount];
 gpu::GuestBuffer* g_indices = nullptr;
 
 void BindVertexStream(u32 stream, gpu::GuestBuffer* buf, u32 offset, u32 stride) {
-  if (stream < kStreamCount) g_streams[stream] = {buf, offset, stride};
+  if (stream >= kStreamCount) return;
+  g_streams[stream] = {buf, offset, stride};
   if (buf && buf->hasBuffer()) {
     const u32 bound_size = offset < buf->dataSize ? buf->dataSize - offset : 0;
     gpu::Video::SetVertexStream(stream, buf->bufferRef(offset), bound_size, stride);

@@ -87,6 +87,8 @@ constexpr uint32_t kEngineDevicePointer = mgr::game::kEngineDevicePointer;
 #define D3D_SetTextureHeader sub_826AE488
 // S: returns ((fetch dword at +44 >> 6) & 15) + 1.
 #define D3DBaseTexture_GetLevelCount sub_826AE9F0
+// Reached from D3DResource_Release (sub_826AB228) when the count drops to 0.
+#define D3DResource_Destroy sub_826AAF80
 
 // --- Present and timing (kept running on the guest side) -----------------------
 // R 1/frame from the engine present 82791828; calls VdSwap.

@@ -67,10 +67,12 @@ inline const char *str(u32 va) {
 bool ready();
 
 // Host pointer for va, or nullptr when va fails validation. Prefer try_at.
-void *try_translate(u32 va, u32 align);
+// 'size' bytes from va must be readable, so a read that crosses into the next
+// page is checked too.
+void* try_translate(u32 va, u32 align, u32 size = 1);
 
 template <typename T> inline T *try_at(u32 va) {
-  return static_cast<T *>(try_translate(va, alignof(T)));
+  return static_cast<T*>(try_translate(va, alignof(T), u32(sizeof(T))));
 }
 
 template <typename T> inline T try_load(u32 va, T fallback = T{}) {

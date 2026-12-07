@@ -141,7 +141,12 @@ constexpr size_t kCachedScalers = 2;
 struct CachedScaler {
   ScalerKey key{};
   id<MTLFXTemporalScaler> scaler = nil;
+  u32 retry_in = 0;  // frames until a failed creation is tried again
 };
+
+// A failed creation can be transient (memory pressure), so it is retried about
+// every 5 seconds instead of leaving the upscaler off for that size for good.
+constexpr u32 kScalerRetryFrames = 300;
 
 struct State {
   VkDevice vk_device = VK_NULL_HANDLE;
@@ -237,19 +242,29 @@ bool EnsureWorkTextures(State& s, u32 width, u32 height) {
 // Moves the scaler for `key` to the front, building it in place of the least
 // recently used one when it is not cached. `switched` is set when the front
 // changed: that scaler has no history for the last frame, so the caller resets.
+bool BuildScaler(State& s, CachedScaler& front, const ScalerKey& key);
+
 bool EnsureScaler(State& s, const ScalerKey& key, bool& switched) {
   auto& front = s.scalers.front();
   switched = false;
-  if (front.key == key) return front.scaler != nil;
+  if (front.key == key) {
+    if (front.scaler != nil) return true;
+    if (front.retry_in == 0 || --front.retry_in != 0) return false;
+    switched = true;
+    return BuildScaler(s, front, key);
+  }
   auto found = std::find_if(s.scalers.begin(), s.scalers.end(),
                             [&](const CachedScaler& c) { return c.key == key; });
   const bool cached = found != s.scalers.end();
   if (!cached) found = std::prev(s.scalers.end());
   std::rotate(s.scalers.begin(), found, std::next(found));
   switched = true;
-  if (cached) return front.scaler != nil;
-
+  if (cached && front.scaler != nil) return true;
   front = CachedScaler{key};
+  return BuildScaler(s, front, key);
+}
+
+bool BuildScaler(State& s, CachedScaler& front, const ScalerKey& key) {
   MTLFXTemporalScalerDescriptor *desc = [MTLFXTemporalScalerDescriptor new];
   desc.colorTextureFormat = key.color;
   desc.depthTextureFormat = key.depth;
@@ -269,9 +284,10 @@ bool EnsureScaler(State& s, const ScalerKey& key, bool& switched) {
   front.scaler = [desc newTemporalScalerWithDevice:s.device];
   if (!front.scaler) {
     MGRN_ERROR("[metalfx] temporal scaler {}x{} -> {}x{} (colour {} depth {} output {}) "
-               "was not created",
+               "was not created, retrying in {} frames",
                key.in_w, key.in_h, key.out_w, key.out_h, u32(key.color), u32(key.depth),
-               u32(key.output));
+               u32(key.output), kScalerRetryFrames);
+    front.retry_in = kScalerRetryFrames;
     return false;
   }
   MGRN_INFO("[metalfx] temporal scaler {}x{} -> {}x{} (colour {} depth {} output {})", key.in_w,

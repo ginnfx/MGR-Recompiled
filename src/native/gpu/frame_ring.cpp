@@ -26,6 +26,7 @@
 
 #include "core/logging.h"
 #include "gpu/constant_buffers.h"
+#include "gpu/guest_release.h"
 #include "gpu/host_resource_heap.h"
 #include "gpu/native_texture_mirror.h"
 #include "gpu/physical_buffers.h"
@@ -88,52 +89,23 @@ plume::RenderCommandList *Video::CommandList() {
   return state().command_list;
 }
 
-namespace {
-std::mutex g_destroy_pending_mutex;
-std::unordered_set<u32> g_destroy_pending;
-} // namespace
-
-void Video::QueueResourceDestroy(u32 guest_va, ResourceType type) {
-  if (type == ResourceType::VertexShader || type == ResourceType::PixelShader ||
-      type == ResourceType::VertexDeclaration) {
-    return;
-  }
-  auto &s = state();
-  {
-    std::lock_guard lock(g_destroy_pending_mutex);
-    if (!g_destroy_pending.insert(guest_va).second)
-      return;
-  }
-  if (type == ResourceType::RenderTarget ||
-      type == ResourceType::DepthStencil) {
-    auto *surface = HostResourceHeap::FromGuest<GuestTexture>(guest_va);
-    if (surface && surface->registered) {
-      std::lock_guard lock(g_destroy_pending_mutex);
-      g_destroy_pending.erase(guest_va);
-      return;
-    }
-  }
-  s.deferred_destroy[Video::RetireSlot("guest resource")].Queue(guest_va, type);
-}
-
 u32 Video::CurrentFrameSlot() {
   return state().frame.load(std::memory_order_relaxed);
 }
 
 u32 Video::RetireSlot(const char *what) {
   auto &s = state();
-  const u32 slot = s.frame.load(std::memory_order_relaxed);
-  if (static_cast<i32>(slot) ==
-      s.reclaiming_slot.load(std::memory_order_relaxed)) {
-    static std::atomic<u32> s_hits{0};
-    const u32 n = s_hits.fetch_add(1, std::memory_order_relaxed);
-    if (n < 16 || (n & 0xFF) == 0) {
-      MGRN_WARN("[retire-race] #{} {} parked into slot {} while it is being "
-              "reclaimed, freed with no fence covering it",
-              n, what, slot);
-    }
-  }
-  return slot;
+  const u32 slot = s.frame.load(std::memory_order_acquire);
+  if (static_cast<i32>(slot) != s.reclaiming_slot.load(std::memory_order_acquire)) return slot;
+  // The slot is being reclaimed: its fence covers only an older frame, while
+  // the frame just submitted (the previous slot) may still read this object.
+  // Park it there, so it is freed only after that frame's fence.
+  static std::atomic<u32> s_hits{0};
+  const u32 n = s_hits.fetch_add(1, std::memory_order_relaxed);
+  if (n < 4)
+    MGRN_DEBUG("[retire-race] #{} {} moved from slot {} to the submitted frame's slot", n, what,
+               slot);
+  return (slot + kNumFrames - 1) % kNumFrames;
 }
 
 namespace {
@@ -187,26 +159,9 @@ void DrainSlot(VideoState &s, u32 slot) {
   }
   DrainTextureBacklog(s);
   SurfaceRegistry::Tick();
-  auto dead = s.deferred_destroy[slot].Take();
-  for (const auto &d : dead) {
-    if (d.type == ResourceType::Texture ||
-        d.type == ResourceType::VolumeTexture ||
-        d.type == ResourceType::RenderTarget ||
-        d.type == ResourceType::DepthStencil) {
-      if (auto *t = HostResourceHeap::FromGuest<GuestTexture>(d.guest_va)) {
-        t->pendingDestroy = true;
-      }
-    }
-  }
   {
-    MGRN_CPU_ZONE("DestroyResources");
-    for (const auto &d : dead) {
-      {
-        std::lock_guard lock(g_destroy_pending_mutex);
-        g_destroy_pending.erase(d.guest_va);
-      }
-      DestroyResourceNow(d.guest_va, d.type);
-    }
+    MGRN_CPU_ZONE("DrainGuestReleases");
+    DrainRetiredGuestResources(slot);
   }
   {
     MGRN_CPU_ZONE("DrainNativeMirrors");
@@ -221,8 +176,9 @@ void DrainSlot(VideoState &s, u32 slot) {
 void AdvanceAndWaitReused(VideoState &s) {
   upscale::EndFrameLocked(s);
   const u32 slot = s.next_frame;
-  s.reclaiming_slot.store(static_cast<i32>(slot), std::memory_order_relaxed);
-  s.frame.store(slot, std::memory_order_relaxed);
+  // Release order: a reader that sees the new frame also sees it reclaiming.
+  s.reclaiming_slot.store(static_cast<i32>(slot), std::memory_order_release);
+  s.frame.store(slot, std::memory_order_release);
   s.next_frame = (slot + 1) % kNumFrames;
   s.split_list_active = false;
   s.command_list = s.command_lists[slot].get();

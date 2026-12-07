@@ -108,7 +108,10 @@ bool CopySurfaceToTextureLocked(VideoState &s, GuestTexture *src,
   const bool dst_is_cube =
       dst->viewDimension == plume::RenderTextureViewDimension::TEXTURE_CUBE;
 
+  // A whole-resource copy only matches a single-level 2D destination; a mipped
+  // one goes through the shader path with the level view.
   if (!depth_rect && dims_match && format_match && !needs_scale &&
+      (dst_is_cube || dst->mipLevels <= 1) &&
       src->sampleCount == plume::RenderSampleCount::COUNT_1) {
     plume::RenderTextureBarrier pre[2] = {
         plume::RenderTextureBarrier(src->texture,
