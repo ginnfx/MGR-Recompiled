@@ -22,7 +22,6 @@ NAMES="$PROF/mgr_shader_names.tsv"
 USER_DIR="$ROOT/private/user-postfx"
 RUN_TIMEOUT=420
 mkdir -p "$PROF"
-[ -d "$USER_DIR" ] || cp -R "$ROOT/private/user" "$USER_DIR"
 if [ ! -f "$NAMES" ]; then
   python3 -I "$ROOT/tools/analysis/shader_names.py" \
     "$ROOT/private/cache/shaders/shareable/4B4E080A.xsh" "$ROOT/private/shaders" "$NAMES"
@@ -30,6 +29,7 @@ fi
 for LEVEL in 1 2; do
   OUT="$PROF/postfx-$TAG-l$LEVEL"
   echo "== $TAG level $LEVEL -> $OUT.txt"
+  rm -rf "${USER_DIR:?}" && cp -R "$ROOT/private/user" "$USER_DIR"  # every run starts from the owner's saves
   cp "${MGR_BENCH_CONFIG:-$ROOT/build/mgr.toml}" "$OUT-mgr.toml"
   cat > "$OUT-script.txt" <<EOF
 1800 mark title-window
