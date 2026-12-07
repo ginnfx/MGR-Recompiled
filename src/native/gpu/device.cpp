@@ -204,14 +204,7 @@ void GuestBackBufferDims(u32 &w, u32 &h) {
 // guarantees no in-flight GPU references (init, or the resize path's full-ring
 // fence wait) and rebinds the SRV slot.
 bool CreateBackBufferTexture(VideoState &s, GuestTexture *bb, u32 w, u32 h) {
-  bb->framebuffers.clear();
-  bb->width = w;
-  bb->height = h;
-  bb->format = plume::RenderFormat::B8G8R8A8_UNORM;
-  bb->mipLevels = 1;
-  bb->viewDimension = plume::RenderTextureViewDimension::TEXTURE_2D;
-  bb->layout = plume::RenderTextureLayout::UNKNOWN;
-
+  constexpr plume::RenderFormat kFormat = plume::RenderFormat::B8G8R8A8_UNORM;
   plume::RenderTextureDesc desc;
   desc.dimension = plume::RenderTextureDimension::TEXTURE_2D;
   desc.width = w;
@@ -219,20 +212,31 @@ bool CreateBackBufferTexture(VideoState &s, GuestTexture *bb, u32 w, u32 h) {
   desc.depth = 1;
   desc.mipLevels = 1;
   desc.arraySize = 1;
-  desc.format = bb->format;
+  desc.format = kFormat;
   desc.flags = plume::RenderTextureFlag::RENDER_TARGET;
   desc.multisampling.sampleCount = plume::RenderSampleCount::COUNT_1;
   desc.committed = true; // avoid placed-resource uninit GBV debug fill
-  bb->textureHolder = CreateHostTexture(s.device.get(), desc, "backbuffer-rt");
-  bb->texture = bb->textureHolder.get();
-  if (!bb->texture)
-    return false;
-
+  // Built aside and swapped in only on success: a failed resize keeps the old
+  // texture and size, so the next frame's size check retries it.
+  auto texture = CreateHostTexture(s.device.get(), desc, "backbuffer-rt");
+  if (!texture) return false;
   plume::RenderTextureViewDesc view_desc;
-  view_desc.format = bb->format;
+  view_desc.format = kFormat;
   view_desc.dimension = plume::RenderTextureViewDimension::TEXTURE_2D;
   view_desc.mipLevels = 1;
-  bb->textureView = bb->texture->createTextureView(view_desc);
+  auto view = texture->createTextureView(view_desc);
+  if (!view) return false;
+
+  bb->framebuffers.clear();
+  bb->width = w;
+  bb->height = h;
+  bb->format = kFormat;
+  bb->mipLevels = 1;
+  bb->viewDimension = plume::RenderTextureViewDimension::TEXTURE_2D;
+  bb->layout = plume::RenderTextureLayout::UNKNOWN;
+  bb->textureHolder = std::move(texture);
+  bb->texture = bb->textureHolder.get();
+  bb->textureView = std::move(view);
   return true;
 }
 
@@ -319,6 +323,21 @@ bool Video::CreateHostDevice(rex::ui::Window *window) {
   if (s.ready) {
     return true;
   }
+  // A failed first call can leave the device set with the rest half built; a
+  // second call would skip the setup above and use null objects, so refuse it.
+  static bool s_init_failed = false;
+  if (s_init_failed) {
+    MGRN_ERROR("Video::CreateHostDevice: an earlier attempt failed, not retrying");
+    return false;
+  }
+  struct FailOnExit {
+    VideoState& s;
+    bool& failed;
+    bool succeeded = false;
+    ~FailOnExit() {
+      if (!succeeded && s.device) failed = true;
+    }
+  } fail_on_exit{s, s_init_failed};
 
   if (!s.device) { // pre-Runtime path: no guest memory required
     Output::Init(window);
@@ -444,6 +463,7 @@ bool Video::CreateHostDevice(rex::ui::Window *window) {
   }
 
   if (!rex::Runtime::instance()) {
+    fail_on_exit.succeeded = true;
     return true; // guest tail waits for the post-Runtime call
   }
 
@@ -451,11 +471,8 @@ bool Video::CreateHostDevice(rex::ui::Window *window) {
   // pipelines so far (copy/present), and the precache pool starts below.
   LoadPipelineDiskCache(s.device.get(), rex::Runtime::instance()->cache_root());
 
-  // Must precede any HostResourceHeap::Alloc.
-  if (!mgrn::gpu::HostHeap::Get().Init()) {
-    MGRN_ERROR("HostHeap init failed");
-    return false;
-  }
+  // No HostHeap reservation: nothing allocates from it (HostResourceHeap uses
+  // the host heap), and it took 64 MiB of the guest's physical window.
 
   // Implicit back buffer placeholder. BD draws post-bloom menu/UI without ever
   // calling SetRenderTarget (RT[0] is implicitly the back buffer on X360), so
@@ -507,6 +524,7 @@ bool Video::CreateHostDevice(rex::ui::Window *window) {
   // Background-precompile the static PSO cache. Entries whose shaders/decls do
   // not exist yet are deferred until CreateShader/CreateVertexDeclaration.
   ReplayBootCache();
+  fail_on_exit.succeeded = true;
   return true;
 }
 
@@ -557,8 +575,6 @@ void Video::ResizeTexture(GuestTexture *tex, u32 width, u32 height,
 
   // Depth targets the game samples (shadow atlases) had a view; keep one.
   const bool sampled = tex->descriptorIndex != kInvalidDescriptorIndex;
-  NotifyTextureDestroyed(tex);
-  ParkTextureGPUObjects(tex);
 
   const bool is_depth = IsDepthFormat(tex->format);
   plume::RenderTextureDesc desc;
@@ -579,12 +595,17 @@ void Video::ResizeTexture(GuestTexture *tex, u32 width, u32 height,
   desc.multisampling.sampleCount = samples;
   desc.committed = false;
 
-  tex->textureHolder = CreateHostTexture(device, desc, "resized-texture");
-  tex->texture = tex->textureHolder.get();
-  if (!tex->texture) {
+  // Create first: on failure the old texture stays usable instead of leaving
+  // a target with no texture that is never rebuilt.
+  auto resized = CreateHostTexture(device, desc, "resized-texture");
+  if (!resized) {
     MGRN_ERROR("Texture resize to {}x{} failed", width, height);
     return;
   }
+  NotifyTextureDestroyed(tex);
+  ParkTextureGPUObjects(tex);
+  tex->textureHolder = std::move(resized);
+  tex->texture = tex->textureHolder.get();
   tex->width = width;
   tex->height = height;
   tex->sampleCount = samples;
@@ -747,6 +768,9 @@ const plume::RenderIndexBufferView *Video::QuadlistExpansionIBView() {
   static std::unique_ptr<plume::RenderBuffer> s_buffer;
   static plume::RenderIndexBufferView s_view{};
   static std::once_flag s_once;
+  // A call before the device exists must not use up the once_flag, or the
+  // buffer would never be built for the rest of the session.
+  if (!HostDevice()) return nullptr;
   std::call_once(s_once, []() {
     auto *device = HostDevice();
     if (!device)
@@ -962,10 +986,9 @@ plume::RenderPipelineLayout *Video::MainPipelineLayout() {
 }
 
 u32 CurrentRenderPassId() {
-  // g_currentRenderPassId (guest global, big-endian). Always-mapped XEX data,
-  // but guard the translate anyway.
-  constexpr u32 kCurrentRenderPassIdVa = 0x82777474;
-  return mgrn::mem::load<u32>(kCurrentRenderPassIdVa);
+  // The source engine kept a render pass id in a guest global; MGR has no such
+  // global at that address (v4 or TU4), so the id is not known.
+  return 0;
 }
 
 u32 ComputeTexturePitch(const GuestTexture *tex) {

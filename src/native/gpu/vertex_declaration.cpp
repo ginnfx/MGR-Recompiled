@@ -8,6 +8,7 @@
 #include "gpu/vertex_declaration.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <iterator>
 #include <memory>
@@ -34,7 +35,10 @@ namespace {
 // CreateVertexDeclaration, read by FindVertexDeclarationByHash on the
 // background replay thread, hence its own mutex.
 std::mutex g_declByHashMutex;
-std::unordered_map<u64, GuestVertexDeclaration *> g_declByHash;
+// Every live declaration per hash, first created first: equal element arrays
+// build equivalent declarations, and when one is destroyed lookups fall back
+// to another live one instead of finding nothing.
+std::unordered_map<u64, std::vector<GuestVertexDeclaration*>> g_declByHash;
 // The table the recompiler tags [[vk::location]] from.
 struct Location {
   D3DDeclUsage usage;
@@ -87,9 +91,13 @@ GuestVertexDeclaration *CreateVertexDeclaration(GuestVertexElement *elements) {
     return static_cast<D3DDeclType>(u32(e.type));
   };
 
+  // D3D caps a declaration at 64 elements; a longer run is not a terminated
+  // declaration, so stop there instead of walking guest memory.
+  constexpr u32 kMaxDeclElements = 64;
   u32 element_count = 0;
-  for (auto *e = elements;
-       e->stream != 0xFF && decl_type_of(*e) != D3DDeclType::kUnused; ++e) {
+  for (auto* e = elements; element_count < kMaxDeclElements && e->stream != 0xFF &&
+                           decl_type_of(*e) != D3DDeclType::kUnused;
+       ++e) {
     ++element_count;
   }
 
@@ -137,12 +145,20 @@ GuestVertexDeclaration *CreateVertexDeclaration(GuestVertexElement *elements) {
   };
 
   std::vector<plume::RenderInputElement> input_elements;
-  for (auto *e = elements;
-       e->stream != 0xFF && decl_type_of(*e) != D3DDeclType::kUnused; ++e) {
+  for (u32 n = 0; n < element_count; ++n) {
+    const GuestVertexElement* e = elements + n;
     const D3DDeclType type = decl_type_of(*e);
     const auto usage = static_cast<D3DDeclUsage>(e->usage);
     const u32 usage_index = e->usageIndex;
     const u32 stream = e->stream;
+    // Only 16 vertex streams exist, and the swap masks are 32 bits wide.
+    if (stream >= 16 || usage_index >= 32) {
+      static std::atomic<u32> noted{0};
+      if (noted.fetch_add(1, std::memory_order_relaxed) < 8)
+        MGRN_WARN("CreateVertexDeclaration: element skipped (stream {}, usage index {})", stream,
+                  usage_index);
+      continue;
+    }
 
     plume::RenderInputElement input;
     input.semanticName = ConvertDeclUsage(usage);
@@ -303,9 +319,7 @@ GuestVertexDeclaration *CreateVertexDeclaration(GuestVertexElement *elements) {
 
   {
     std::lock_guard<std::mutex> lock(g_declByHashMutex);
-    // First creation wins: identical element arrays hash equal and build an
-    // equivalent declaration, so a later duplicate need not overwrite.
-    g_declByHash.try_emplace(hash, decl);
+    g_declByHash[hash].push_back(decl);
   }
 
   // Let boot cache replay enqueue any pending PSO waiting on this decl hash.
@@ -319,14 +333,16 @@ void ForgetVertexDeclaration(const GuestVertexDeclaration *decl) {
     return;
   std::lock_guard<std::mutex> lock(g_declByHashMutex);
   auto it = g_declByHash.find(decl->hash);
-  if (it != g_declByHash.end() && it->second == decl)
-    g_declByHash.erase(it);
+  if (it == g_declByHash.end()) return;
+  auto& live = it->second;
+  live.erase(std::remove(live.begin(), live.end(), decl), live.end());
+  if (live.empty()) g_declByHash.erase(it);
 }
 
 GuestVertexDeclaration *FindVertexDeclarationByHash(u64 hash) {
   std::lock_guard<std::mutex> lock(g_declByHashMutex);
   auto it = g_declByHash.find(hash);
-  return it != g_declByHash.end() ? it->second : nullptr;
+  return it != g_declByHash.end() && !it->second.empty() ? it->second.front() : nullptr;
 }
 
 } // namespace mgrn::gpu

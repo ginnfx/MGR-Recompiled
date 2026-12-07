@@ -77,6 +77,24 @@ void Video::SetVertexDeclaration(GuestVertexDeclaration *decl) {
   s.vertex_declaration = decl;
 }
 
+void Video::ForgetBoundShaderObject(const void* object) {
+  if (!object) return;
+  auto& s = state();
+  std::lock_guard lock(s.mutex);
+  if (s.vertex_shader == object) s.vertex_shader = nullptr;
+  if (s.pixel_shader == object) s.pixel_shader = nullptr;
+  if (s.vertex_declaration == object) s.vertex_declaration = nullptr;
+  // The pipeline key folds these pointers in with a changed-value check; a
+  // new object later allocated at the same host address must still mark it.
+  auto& key = s.pipelineState;
+  if (key.vertexShader == object || key.pixelShader == object || key.vertexDeclaration == object) {
+    if (key.vertexShader == object) key.vertexShader = nullptr;
+    if (key.pixelShader == object) key.pixelShader = nullptr;
+    if (key.vertexDeclaration == object) key.vertexDeclaration = nullptr;
+    s.dirtyStates.pipelineState = true;
+  }
+}
+
 void Video::SetIndices(GuestBuffer *indices) {
   auto &s = state();
   std::lock_guard lock(s.mutex);
@@ -210,11 +228,8 @@ void Video::SetDefaultViewport(D3DDevice *device, GuestTexture *surface) {
   s.dirtyStates.scissorRect =
       s.dirtyStates.scissorRect || s.dirtyStates.viewport;
 
-  // Device-side viewport write-back through the marshaled typed pointer.
-  if (device != nullptr) {
-    // MGR: the guest D3D keeps its own viewport copy (D3DDevice::viewport).
-    (void)device;
-  }
+  // No device-side viewport write-back: the guest D3D keeps its own copy.
+  (void)device;
 }
 
 void Video::SetDesignCanvasDrain(bool on) { state().design_canvas_drain = on; }

@@ -22,6 +22,10 @@
 #include <timeapi.h>
 #else
 #include <sys/resource.h>
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <pthread/qos.h>
+#endif
 #endif
 
 #if defined(__x86_64__) || defined(_M_X64)
@@ -57,8 +61,10 @@ void DisableHighResTimer() {
 void DemoteThreadToBackground() {
 #if defined(_WIN32)
   ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+#elif defined(__APPLE__)
+  // Only this thread: PRIO_PROCESS with who=0 would renice the whole game.
+  ::pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #else
-  // who=0 is the calling THREAD on Linux, not the process.
   ::setpriority(PRIO_PROCESS, 0, 10);
 #endif
 }
@@ -119,8 +125,10 @@ REX_HOOK(rex_NtSuspendThread, NtSuspendThread_hook);
 u32 ResumeThread_hook(u32 handle) {
   auto thread =
       REX_KERNEL_OBJECTS()->LookupObject<rex::system::XThread>(handle);
-  if (thread)
-    thread->Resume();
-  return 0;
+  // ResumeThread returns the previous suspend count, or -1 on failure.
+  if (!thread) return 0xFFFFFFFFu;
+  uint32_t previous = 0;
+  if (thread->Resume(&previous) != 0) return 0xFFFFFFFFu;
+  return previous;
 }
 REX_HOOK(rex_ResumeThread, ResumeThread_hook);

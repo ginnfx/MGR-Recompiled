@@ -94,45 +94,6 @@ void ParkTextureGPUObjects(GuestTexture *tex) {
     ParkTextureGPUObjects(tex->companionCube.get());
 }
 
-void DestroyResourceNow(u32 guest_va, ResourceType type) {
-  auto *memory = REX_KERNEL_MEMORY();
-  void *host = memory->TranslateVirtual<void *>(guest_va);
-  switch (type) {
-  case ResourceType::Texture:
-  case ResourceType::VolumeTexture:
-  case ResourceType::RenderTarget:
-  case ResourceType::DepthStencil: {
-    auto *tex = static_cast<GuestTexture *>(host);
-    Video::NotifyTextureDestroyed(tex);
-    ParkTextureGPUObjects(tex);
-    HostResourceHeap::Free(tex);
-    break;
-  }
-  case ResourceType::VertexBuffer:
-  case ResourceType::IndexBuffer: {
-    auto *buf = static_cast<GuestBuffer *>(host);
-    if (buf->buffer) {
-      Video::ScrubBufferBindings(buf->buffer.get());
-      Video::ParkBufferUntilFence(std::move(buf->buffer));
-    }
-    if (buf->ownsMirror && buf->guestMirrorVa) {
-      memory->SystemHeapFree(buf->guestMirrorVa);
-    }
-    HostResourceHeap::Free(buf);
-    break;
-  }
-  case ResourceType::VertexDeclaration:
-    ForgetVertexDeclaration(static_cast<GuestVertexDeclaration *>(host));
-    HostResourceHeap::Free(static_cast<GuestVertexDeclaration *>(host));
-    break;
-  case ResourceType::VertexShader:
-  case ResourceType::PixelShader:
-    ForgetGuestShader(static_cast<GuestShader *>(host));
-    HostResourceHeap::Free(static_cast<GuestShader *>(host));
-    break;
-  }
-}
-
 void Video::ParkTextureUntilFence(std::unique_ptr<plume::RenderTexture> tex) {
   if (!tex)
     return;

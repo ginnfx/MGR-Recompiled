@@ -238,10 +238,10 @@ plume::RenderFormat ConvertGuestFormat(u32 guest_format) {
   case D3DFormat::kG16R16F:
   case D3DFormat::kG16R16FAlt:
     return plume::RenderFormat::R16G16_FLOAT;
-  case D3DFormat::kIndex16:
-    return plume::RenderFormat::R16_UINT;
-  case D3DFormat::kIndex32:
-    return plume::RenderFormat::R32_UINT;
+  // Index formats never reach this texture/surface path. Their values equal
+  // raw GPUTEXTUREFORMAT bytes, which the game also passes here: 6 is
+  // k_8_8_8_8, so it maps like the other 8888 formats.
+  case D3DFormat::kIndex32: return plume::RenderFormat::R8G8B8A8_UNORM;
   case D3DFormat::kL8:
   case D3DFormat::kL8Alt:
   case D3DFormat::kA8:

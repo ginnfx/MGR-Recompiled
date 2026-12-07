@@ -452,6 +452,14 @@ bool DrawIndexedFromGuest(gpu::VideoState& s, plume::RenderCommandList* cmd_list
   return true;
 }
 
+// Logs the first few draws that had to drop primitives, so missing geometry
+// shows up in the log instead of vanishing silently.
+void NoteDrawClamp(const char* what, u32 requested, u32 drawn) {
+  static std::atomic<u32> noted{0};
+  if (noted.fetch_add(1, std::memory_order_relaxed) < 8)
+    MGRN_WARN("draw clamp: {} (requested {}, drawn {})", what, requested, drawn);
+}
+
 // Indexed quad list: expands the guest's indices (4 per quad) into two
 // triangles per quad in the upload heap, since the shared expansion IB only
 // covers sequential vertices. Caller holds s.mutex.
@@ -462,8 +470,9 @@ void DrawIndexedQuadList(gpu::VideoState& s, plume::RenderCommandList* cmd_list,
   const u32 elem = ib->format == plume::RenderFormat::R32_UINT ? 4u : 2u;
   const u64 first_byte = u64(args.start_index) * elem;
   const u32 available = GuestIndicesAvailable(*ib, first_byte, elem);
-  const u32 quads = std::min(std::min(args.vertex_or_index_count, available) / 4,
-                             gpu::Video::QuadlistMaxQuads());
+  const u32 wanted = std::min(args.vertex_or_index_count, available) / 4;
+  const u32 quads = std::min(wanted, gpu::Video::QuadlistMaxQuads());
+  if (quads < wanted) NoteDrawClamp("indexed quad list over the expansion limit", wanted, quads);
   const auto* src = mgrn::mem::try_at<const u8>(ib->guestMirrorVa + u32(first_byte));
   if (!quads || !src) return;
   auto index_at = [&](u32 n) {
@@ -571,9 +580,10 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const DrawArgs& args) {
 
   // Selected draw range in the dump frame, copied without a per-draw CPU wait.
   auto capture_draw_target = [&] {
-    const char* range = std::getenv("MGR_NATIVE_DRAW_CAPTURE");
-    const char* dir = std::getenv("MGR_CAPTURE_DIR");
-    if (!mgrn::DevMode() || !dump_frame || present != dump_frame || !range || !dir) return;
+    if (!dump_frame || present != dump_frame || !mgrn::DevMode()) return;
+    static const char* const range = std::getenv("MGR_NATIVE_DRAW_CAPTURE");
+    static const char* const dir = std::getenv("MGR_CAPTURE_DIR");
+    if (!range || !dir) return;
     char* end = nullptr;
     const u32 first = u32(std::strtoul(range, &end, 10));
     if (end == range) return;
@@ -601,7 +611,9 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const DrawArgs& args) {
       args.indexed) {
     DrawIndexedQuadList(s, cmd_list, args);
   } else if (static_cast<xe::PrimitiveType>(primitive_type) == xe::PrimitiveType::kQuadList) {
-    const u32 quads = std::min(args.vertex_or_index_count / 4, gpu::Video::QuadlistMaxQuads());
+    const u32 wanted = args.vertex_or_index_count / 4;
+    const u32 quads = std::min(wanted, gpu::Video::QuadlistMaxQuads());
+    if (quads < wanted) NoteDrawClamp("quad list over the expansion limit", wanted, quads);
     const auto* ib = gpu::Video::QuadlistExpansionIBView();
     if (quads && ib) {
       cmd_list->setIndexBuffer(ib);
@@ -619,9 +631,20 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const DrawArgs& args) {
     }
     const u32 elem = s.index_view.format == plume::RenderFormat::R32_UINT ? 4u : 2u;
     const u64 end_byte = (u64(args.start_index) + args.vertex_or_index_count) * elem;
-    if (end_byte <= s.index_view.size || !DrawIndexedFromGuest(s, cmd_list, args))
+    if (end_byte <= s.index_view.size) {
       cmd_list->drawIndexedInstanced(args.vertex_or_index_count, 1, args.start_index,
                                      args.base_vertex_index, 0);
+    } else if (!DrawIndexedFromGuest(s, cmd_list, args)) {
+      // Never read past the bound index buffer: draw only the indices it holds.
+      const u64 held = s.index_view.size / elem;
+      const u32 count =
+          held > args.start_index
+              ? u32(std::min<u64>(args.vertex_or_index_count, held - args.start_index))
+              : 0u;
+      NoteDrawClamp("indexed draw past the index buffer", args.vertex_or_index_count, count);
+      if (count)
+        cmd_list->drawIndexedInstanced(count, 1, args.start_index, args.base_vertex_index, 0);
+    }
   } else {
     cmd_list->drawInstanced(args.vertex_or_index_count, 1, args.start_vertex, 0);
   }
@@ -749,15 +772,16 @@ MGRN_HOOK_RAW(D3DDevice_Resolve) {
     plume::RenderRect rect(0, 0, i32(gpu::GuestExtentOf(src->width, src->renderScale)),
                            i32(gpu::GuestExtentOf(src->height, src->renderScale)));
     if (ctx.r5.u32) {
-      const auto* r = mgrn::mem::try_at<const be_u32>(ctx.r5.u32);
-      if (!r) return;
-      rect = plume::RenderRect(i32(u32(r[0])), i32(u32(r[1])), i32(u32(r[2])), i32(u32(r[3])));
+      // A bad pointer keeps the full rect, so the clear below still runs.
+      if (const auto* r = mgrn::mem::try_at<const be_u32>(ctx.r5.u32))
+        rect = plume::RenderRect(i32(u32(r[0])), i32(u32(r[1])), i32(u32(r[2])), i32(u32(r[3])));
     }
     i32 x = 0, y = 0;
     if (ctx.r7.u32) {
-      const auto* p = mgrn::mem::try_at<const be_u32>(ctx.r7.u32);
-      if (!p) return;
-      x = i32(u32(p[0])); y = i32(u32(p[1]));
+      if (const auto* p = mgrn::mem::try_at<const be_u32>(ctx.r7.u32)) {
+        x = i32(u32(p[0]));
+        y = i32(u32(p[1]));
+      }
     }
     static std::atomic<u32> noted{0};
     if (depth_dst && noted.fetch_add(1) < 8)
@@ -788,6 +812,7 @@ MGRN_HOOK_RAW(D3DDevice_Swap) {
     gpu::Video::Present(mgrn::native::LookupPresentTexture(ctx.r4.u32));
     const u32 next_present = g_present_count.fetch_add(1, std::memory_order_relaxed) + 1;
     WaitForExternalCapture(next_present);
+    mgrn::native::SweepStaleMirrors(next_present);
     // Resolution, shadow and MSAA changes take effect from the next frame's targets.
     gpu::RefreshRenderTargetSettings();
     gpu::Video::ArmNextPresent();

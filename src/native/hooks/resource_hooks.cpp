@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 #include <plume_render_interface.h>
 
@@ -16,6 +17,7 @@
 #include "gpu/d3d.h"
 #include "gpu/device.h"
 #include "gpu/format.h"
+#include "gpu/guest_release.h"
 #include "gpu/guest_write_watch.h"
 #include "gpu/host_resource_heap.h"
 #include "gpu/native_texture_mirror.h"
@@ -61,13 +63,39 @@ std::unordered_map<u32, gpu::GpuTextureFetchConstant> g_mirror_fetch;
 // rebuilt (and logged) on every bind.
 std::unordered_map<u32, gpu::GpuTextureFetchConstant> g_rejected_fetch;
 // write_watch stamp each mirror's texels were read under, so a mirror of
-// memory the guest rewrites (movie frames) is rebuilt.
-std::unordered_map<u32, gpu::write_watch::Stamp> g_mirror_stamp;
+// memory the guest rewrites (movie frames) is rebuilt, plus the range it
+// covers for the stale sweep.
+struct MirrorStamp {
+  gpu::write_watch::Stamp stamp = gpu::write_watch::kUnwatched;
+  u32 base = 0;
+  u32 size = 0;
+};
+std::unordered_map<u32, MirrorStamp> g_mirror_stamp;
+// Presents between stale mirror sweeps, and the rejected-fetch cache size past
+// which it is dropped (a rejection is only re-tried and re-logged).
+constexpr u32 kStaleSweepPresents = 300;
+constexpr size_t kMaxRejectedFetches = 4096;
+
 // Guest memory a resolve writes, keyed by mip 0's physical address, naming the
 // destination texture's VA. The engine samples resolved memory through other
 // D3DTexture headers too (views it builds over the same allocation), so those
 // find the host texture by address rather than by header.
 std::unordered_map<u32, u32> g_resolved_memory;
+
+// Drops every map entry naming the guest object at va. Caller holds g_mutex.
+void ForgetObjectLocked(u32 va) {
+  g_created_textures.erase(va);
+  g_created_surfaces.erase(va);
+  g_mirror_fetch.erase(va);
+  g_mirror_stamp.erase(va);
+  g_rejected_fetch.erase(va);
+  for (auto it = g_resolved_memory.begin(); it != g_resolved_memory.end();) {
+    if (it->second == va)
+      it = g_resolved_memory.erase(it);
+    else
+      ++it;
+  }
+}
 
 TextureCreateArgs ArgsFromFetch(const TextureFetchDesc& desc) {
   namespace xe = rex::graphics::xenos;
@@ -333,7 +361,7 @@ gpu::GuestTexture* ResolveTexture(u32 texture_va) {
     std::lock_guard lock(g_mutex);
     if (SameFetch(g_mirror_fetch, texture_va, guest->Format) &&
         !gpu::write_watch::WrittenSince(desc.base_address, desc.size_bytes,
-                                        g_mirror_stamp[texture_va])) {
+                                        g_mirror_stamp[texture_va].stamp)) {
       if (auto* mirror = gpu::ResolveGuestTexture(texture_va)) return mirror;
     }
     g_mirror_fetch[texture_va] = guest->Format;
@@ -343,10 +371,39 @@ gpu::GuestTexture* ResolveTexture(u32 texture_va) {
   auto* mirror = gpu::GetOrCreateNativeMirror(texture_va);
   std::lock_guard lock(g_mutex);
   if (mirror)
-    g_mirror_stamp[texture_va] = stamp;
+    g_mirror_stamp[texture_va] = {stamp, desc.base_address, desc.size_bytes};
   else
     g_rejected_fetch[texture_va] = guest->Format;
   return mirror;
+}
+
+void SweepStaleMirrors(u32 present) {
+  if (present % kStaleSweepPresents != 0) return;
+  std::vector<u32> stale;
+  {
+    std::lock_guard lock(g_mutex);
+    for (const auto& [va, entry] : g_mirror_stamp) {
+      if (entry.stamp != gpu::write_watch::kUnwatched &&
+          gpu::write_watch::WrittenSince(entry.base, entry.size, entry.stamp))
+        stale.push_back(va);
+    }
+    for (u32 va : stale) {
+      g_mirror_fetch.erase(va);
+      g_mirror_stamp.erase(va);
+    }
+    if (g_rejected_fetch.size() > kMaxRejectedFetches) g_rejected_fetch.clear();
+  }
+  // Outside g_mutex: eviction takes the mirror registry's lock.
+  u32 evicted = 0;
+  for (u32 va : stale) evicted += gpu::EvictNativeTexture(va) ? 1u : 0u;
+  if (evicted)
+    MGRN_INFO("native: freed {} stale texture mirror(s), {} live", evicted,
+              gpu::NativeMirrorCount());
+}
+
+void ForgetGuestObject(u32 va) {
+  std::lock_guard lock(g_mutex);
+  ForgetObjectLocked(va);
 }
 
 }  // namespace mgrn::native
@@ -422,4 +479,20 @@ MGRN_HOOK_RAW(D3DDevice_CreateVertexDeclaration) {
   if (!NativeRendererActive() || !decl || !elements) return;
   if (auto* host = gpu::CreateVertexDeclaration(mgrn::mem::at<gpu::GuestVertexElement>(elements)))
     gpu::HostResourceHeap::Attach(decl, host);
+}
+
+// D3DResource_Destroy(pResource): the guest's teardown of every D3D object,
+// reached from D3DResource_Release when the reference count drops to 0. Runs
+// before the guest frees the header and its memory.
+MGRN_EXTERN(D3DResource_Destroy);
+MGRN_HOOK_RAW(D3DResource_Destroy) {
+  const u32 resource = ctx.r3.u32;
+  if (NativeRendererActive() && resource) {
+    constexpr u32 kCommonTypeMask = 0xF;
+    const auto* common = mgrn::mem::try_at<const be_u32>(resource);
+    const u32 type = common ? (u32(*common) & kCommonTypeMask) : 0;
+    native::ForgetGuestObject(resource);
+    gpu::OnGuestResourceDestroyed(resource, type);
+  }
+  MGRN_IMP(D3DResource_Destroy)(ctx, base);
 }

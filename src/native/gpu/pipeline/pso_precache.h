@@ -40,6 +40,10 @@ using TokenPtr = std::shared_ptr<CompileToken>;
 
 bool PrecacheEnabled();
 
+// True while a queued or running precache item points at this shader or
+// vertex declaration, so the release path must not free it yet.
+bool PrecacheReferences(const void* object);
+
 // 'state' MUST already be sanitized (SanitizePipelineState) so its dedup hash
 // matches the cache key. Auto-attaches to the thread's active load capture
 // (BeginLoadCapture), which routes the work to the priority lane so it

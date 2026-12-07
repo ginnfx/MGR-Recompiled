@@ -11,6 +11,8 @@
  */
 #pragma once
 
+#include <cstddef>
+
 #include <rex/types.h>
 
 namespace mgrn::gpu {
@@ -24,6 +26,14 @@ enum class ResourceType : u32;
 // creation-time registration ever saw (asset-loaded meshes patched by an
 // unhooked loader).
 GuestBuffer *FindPhysicalBufferByStruct(u32 struct_va);
+
+// The game destroyed the D3D buffer at struct_va: drop its bridge, so the
+// record turns unmapped and the idle sweep frees it, and a struct later
+// created at the same address adopts fresh. True when a bridge existed.
+bool ForgetPhysicalBufferStruct(u32 struct_va);
+
+// Live host geometry buffers, for the release log.
+size_t PhysicalBufferCount();
 GuestBuffer *AdoptPhysicalBuffer(u32 struct_va,
                                                ResourceType rtype);
 
