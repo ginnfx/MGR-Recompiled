@@ -19,6 +19,8 @@ TEXTURE_ALIGN = texture.TEXTURE_ALIGN
 # no room for bigger ones: the prologue stays on LOADING with HD CHARACTER as is
 # (pl1010.dtt 3 -> 29 MB) and even with every texture capped at 4x (3 -> 6 MB).
 MEMORY_BUDGET = 1
+# Re-encoding decodes the texture to float arrays (about 50 bytes a pixel); 4096 x 4096 is the cap.
+MAX_ENCODE_PIXELS = 1 << 24
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,9 @@ def _encode(new, vanilla, name):
     Pack mips are the source where it has them (kept byte for byte when already in that
     format); the rest are box filtered from the level above.
     """
+    if new.width * new.height > MAX_ENCODE_PIXELS:
+        raise texture.TextureError(f"{name}: {new.width}x{new.height} is too big to resize here "
+                                   f"(at most {MAX_ENCODE_PIXELS} pixels)")
     limit = MEMORY_BUDGET * _memory(vanilla)
     width, height, skip = new.width, new.height, 0
     while True:
@@ -135,8 +140,9 @@ def _rebuild_list(table, source, name, replacements, start):
         if number in replacements:
             try:
                 info, blob = _xbox_replacement(replacements[number], info, blob, f"{name} texture {number}")
-            except texture.TextureError as err:
-                skipped[number] = str(err)
+            except Exception as err:  # one bad texture must not skip the whole table
+                skipped[number] = str(err) if isinstance(err, texture.TextureError) else \
+                    f"{name} texture {number}: damaged ({type(err).__name__}: {err})"
         chunks.append((cursor, blob))
         infos.append(info)
         offsets.append(cursor)
@@ -236,7 +242,12 @@ def apply(entries, index, game):
         if table_archive not in archives:
             archives[table_archive] = _parse(game, table_archive)
         table_child = _child(archives[table_archive], table_name)
-        replacements = {target.texture: dds for target, dds, _ in items}
+        replacements, winners = {}, {}
+        for target, dds, entry_name in items:
+            if target.texture in winners:  # the later entry wins; say so for the earlier one
+                states[winners[target.texture]].skipped.append(
+                    f"{entry_name} replaces the same texture ({table_name} texture {target.texture})")
+            replacements[target.texture], winners[target.texture] = dds, entry_name
         try:
             if example.data_archive == table_archive and example.data == table_name:
                 new_table, skipped = _rebuild_wtb(table_child.data, table_name, replacements)
@@ -254,6 +265,8 @@ def apply(entries, index, game):
             for (path, child), data in rebuilt.items():
                 changes.setdefault(path, {})[child] = data
         for target, _, entry_name in items:
+            if winners[target.texture] != entry_name:
+                continue
             if target.texture in skipped:
                 states[entry_name].skipped.append(skipped[target.texture])
             else:

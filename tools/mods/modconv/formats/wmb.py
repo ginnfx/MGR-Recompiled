@@ -116,7 +116,7 @@ class _Parse:
             self.blocks.append((h[H_BONE_SETS], BONE_SET_SIZE * h[H_BONE_SET_COUNT], "bone_sets"))
         for i in range(h[H_BONE_SET_COUNT]):
             pos = h[H_BONE_SETS] + BONE_SET_SIZE * i  # u32 offset, u8 count, 3 raw bytes
-            self.blocks.append((s.u32(pos), self.data[pos + 4], "bone_set_indices"))
+            self.blocks.append((s.u32(pos), s.u8(pos + 4), "bone_set_indices"))
             self.offset(pos)
         if h[H_MATERIAL_COUNT]:
             self.blocks.append((h[H_MATERIALS], MATERIAL_SIZE * h[H_MATERIAL_COUNT], "materials"))

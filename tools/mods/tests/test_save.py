@@ -7,7 +7,7 @@ import zipfile
 import pytest
 
 from helpers import REPO
-from modconv import inputs, report as rp
+from modconv import inputs, report as rp, sources
 from modconv.formats import save
 from modconv.run import run
 
@@ -190,9 +190,8 @@ def test_save_sized_file_without_an_archive_header_is_a_save(tmp_path):
 def test_save_sized_zip_goes_to_the_mod_path(tmp_path):
     path = tmp_path / "mod.zip"
     path.write_bytes(b"PK\x03\x04" + bytes(save.PC_SAVE_SIZE - 4))
-    with pytest.raises(Exception) as caught:
+    with pytest.raises(sources.SourceError):
         run(str(path), str(tmp_path / "out"), media_dir=str(tmp_path / "missing"))
-    assert not isinstance(caught.value, save.SaveError)
     assert not (tmp_path / "out" / save.SAVE_DIR).exists()
 
 

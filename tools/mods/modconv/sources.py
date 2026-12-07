@@ -89,6 +89,9 @@ class Sources:
 
 
 def open_sources(media_dir, pc_dir):
+    missing = [n for n in CPK_NAMES if not os.path.exists(os.path.join(media_dir, n))]
+    if missing and len(missing) < len(CPK_NAMES):
+        raise SourceError(f"{', '.join(missing)} is missing from {media_dir}")
     x360 = cpk.CpkSet([os.path.join(media_dir, n) for n in CPK_NAMES])
     if not x360.archives:
         raise SourceError(f"no 360 game data in {media_dir} (pass --game-media)")

@@ -28,6 +28,7 @@ OPTIONS_ROW = 3  # Continue, Story, VR, Options
 VIDEO_CATEGORY = 1  # GAME, VIDEO, AUDIO, CONTROLS
 CONTROLS_FROM_GAME = 3
 SKIPPED = {"mgr_window_mode"}
+MIN_ROWS = 40  # 51 Video + Game + pad rows today; a parser that silently drops rows falls under it
 ROW = re.compile(r'^\s*\{"([a-z0-9_]+)",\s*"[^"]*"')
 
 
@@ -135,6 +136,9 @@ def check(run_dir: Path, before_config: Path) -> int:
         if before.get(key) != after.get(key):
             failures.append(f"{key}: ended as {after.get(key)!r}, started as {before.get(key)!r}")
     applies = sorted(set(re.findall(r"\[mgr-apply\] ([a-z_]+)", log)))
+    if len(keys) < MIN_ROWS:
+        failures.append(f"only {len(keys)} rows were read from {ROWS_FILE.name}, expected at least {MIN_ROWS}; "
+                        "did the row table format change?")
     print(f"rows: {len(keys)}, apply lines: {', '.join(applies) or 'none'}")
     for failure in failures:
         print(f"FAIL {failure}")

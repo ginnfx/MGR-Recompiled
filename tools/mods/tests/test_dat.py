@@ -1,15 +1,10 @@
 """dat tests. Run: python3 -m pytest tools/mods/tests"""
 import os
-import random
-import struct
 
-import pytest
-
-from helpers import HAS_360, MEDIA, PC, SAMPLE, make_dds, needs_360, needs_both, pairs, sample
+from helpers import MEDIA, SAMPLE, needs_360, sample
 from modconv import sources
 from modconv.cri import cpk
-from modconv.formats import dat, mot, sop, texture, wmb, xenos
-from modconv.formats.swapper import SchemaError
+from modconv.formats import dat
 
 
 def test_dat_round_trip_both_byte_orders():

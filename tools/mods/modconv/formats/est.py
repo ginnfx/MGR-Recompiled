@@ -54,13 +54,14 @@ MOVE_KIND, MOVE_FLAG_AT, MOVE_UNION_AT = 1, 0x78, 0xB8
 
 def _permute(s, offset, code):
     order = SLOT_ORDER[code]
+    s.require(offset, SLOT_BYTES)
     s.out[offset:offset + SLOT_BYTES] = bytes(s.data[offset + i] for i in order)
 
 
 def _record_slots(s, start, kind, size):
     """Swap one record: every word, with the RECORD_WORDS exceptions."""
     slots = dict(RECORD_WORDS.get(kind, {}))
-    if kind == MOVE_KIND and s.data[start + MOVE_FLAG_AT] == 1:
+    if kind == MOVE_KIND and s.u8(start + MOVE_FLAG_AT) == 1:
         slots[MOVE_UNION_AT] = "H"
     for rel in range(0, size, SLOT_BYTES):
         _permute(s, start + rel, slots.get(rel, "S"))
@@ -78,14 +79,14 @@ def swap_est(data, endian):
     covered = [(0, directories_end)]
     for e in range(emitters):
         base = s.u32(table + 4 * e)
-        total = _swap_emitter(s, directory + kinds * DIRECTORY_ENTRY * e, base)
-        covered.append((base, base + total))
+        covered.extend(_swap_emitter(s, directory + kinds * DIRECTORY_ENTRY * e, base))
     _swap_rest(s, covered, len(data))
     return s.result()
 
 
 def _swap_emitter(s, directory, base):
-    total = 0
+    """Swap one emitter's records; returns the exact (start, end) range of each record."""
+    spans = []
     for kind in range(RECORD_KINDS):
         entry = directory + DIRECTORY_ENTRY * kind
         size, offset = s.u32(entry + 8), s.u32(entry + 12)
@@ -93,8 +94,8 @@ def _swap_emitter(s, directory, base):
             raise SchemaError(f"EST record kind {kind} has size 0x{size:x}, which no game file uses")
         if size:
             _record_slots(s, base + offset, kind, size)
-        total += size
-    return total
+            spans.append((base + offset, base + offset + size))
+    return spans
 
 
 def _swap_rest(s, covered, length):

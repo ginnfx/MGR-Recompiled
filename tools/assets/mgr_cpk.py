@@ -63,16 +63,24 @@ def read_toc(path):
         _, rows = read_utf(hdr[16:])
         h = rows[0]
         toc_off, toc_size = h.get("TocOffset"), h.get("TocSize")
+        content_off = h.get("ContentOffset")
+        # File offsets are relative to the first of the content and TOC areas.
+        base = min(content_off, toc_off) if content_off else toc_off
         f.seek(toc_off)
         t = f.read(toc_size)
         if t[:4] != b"TOC ":
             raise ValueError(f"{path}: bad TOC")
         _, files = read_utf(t[16:])
-    return {"files": files, "toc_off": toc_off}
+    return {"files": files, "toc_off": toc_off, "base": base}
+
+
+MAX_CRILAYLA_SIZE = 1 << 30
 
 
 def crilayla(src):
     usize, hoff = struct.unpack('<II', src[8:16])
+    if usize > MAX_CRILAYLA_SIZE or hoff + 0x110 > len(src):
+        raise ValueError("CRILAYLA header is damaged")
     out = bytearray(usize + 0x100)
     out[0:0x100] = src[hoff + 0x10: hoff + 0x110]
     state = {'pos': hoff + 0x10 - 1, 'pool': 0, 'left': 0}
@@ -80,6 +88,8 @@ def crilayla(src):
         v = 0
         while n:
             if state['left'] == 0:
+                if state['pos'] < 0x10:
+                    raise ValueError("CRILAYLA bit stream ran out")
                 state['pool'] = src[state['pos']]; state['pos'] -= 1; state['left'] = 8
             take = min(n, state['left'])
             v = (v << take) | ((state['pool'] >> (state['left'] - take)) & ((1 << take) - 1))
@@ -99,6 +109,8 @@ def crilayla(src):
                 while True:
                     t = bits(8); blen += t
                     if t != 255: break
+            if blen > usize - done or boff > oend or boff - blen < 0:
+                raise ValueError("CRILAYLA back reference is out of range")
             for _ in range(blen):
                 out[oend - done] = out[boff]; boff -= 1; done += 1
         else:
@@ -111,7 +123,9 @@ def entry(cpk, toc, name):
         full = (r['DirName'] + '/' if r['DirName'] else '') + r['FileName']
         if full == name:
             with open(cpk, 'rb') as f:
-                f.seek(r['FileOffset'] + toc['toc_off']); raw = f.read(r['FileSize'])
+                f.seek(r['FileOffset'] + toc.get('base', toc['toc_off'])); raw = f.read(r['FileSize'])
+            if len(raw) != r['FileSize']:
+                raise ValueError(f"{cpk}: {name} is cut short ({len(raw)} of {r['FileSize']} bytes)")
             return raw, r
     raise KeyError(name)
 

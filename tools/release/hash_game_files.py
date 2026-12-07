@@ -14,7 +14,7 @@ import sys
 import xxhash
 
 CHUNK = 1 << 20
-SKIP_NAMES = {".DS_Store"}
+# Hidden files and folders (.DS_Store, AppleDouble ._* files from external drives) are never game data.
 
 
 def game_files(root: pathlib.Path):
@@ -23,7 +23,7 @@ def game_files(root: pathlib.Path):
     if not media.is_dir():
         sys.exit(f"{media} is not a directory")
     for path in sorted(media.rglob("*")):
-        if path.is_file() and path.name not in SKIP_NAMES:
+        if path.is_file() and not any(part.startswith(".") for part in path.relative_to(root).parts):
             yield path
 
 

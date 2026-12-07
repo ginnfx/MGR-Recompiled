@@ -1,14 +1,11 @@
 """models tests. Run: python3 -m pytest tools/mods/tests"""
-import os
 import random
 import struct
 
 import pytest
 
-from helpers import HAS_360, MEDIA, PC, SAMPLE, make_dds, needs_360, needs_both, pairs, sample
-from modconv import sources
-from modconv.cri import cpk
-from modconv.formats import dat, mot, sop, texture, wmb, xenos
+from helpers import SAMPLE, needs_both, pairs
+from modconv.formats import mot, sop, wmb
 from modconv.formats.swapper import SchemaError
 
 

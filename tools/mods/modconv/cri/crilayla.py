@@ -31,6 +31,26 @@ def _library_path():
     return os.path.join(_CACHE, f"crilayla-{digest}.so")
 
 
+def _build(path):
+    """Compile the helper to a private temp name, then move it into place (atomic)."""
+    os.makedirs(_CACHE, exist_ok=True)
+    temp = f"{path}.{os.getpid()}.tmp"
+    try:
+        subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-o", temp, _SOURCE], check=True, capture_output=True)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def _open(path):
+    lib = ctypes.CDLL(path)
+    lib.crilayla_decompress.restype = ctypes.c_long
+    lib.crilayla_decompress.argtypes = [ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.c_char_p, ctypes.c_size_t]
+    return lib
+
+
 def _load():
     global _lib
     if _lib is not None:
@@ -38,14 +58,15 @@ def _load():
     path = _library_path()
     try:
         if not os.path.exists(path):
-            os.makedirs(_CACHE, exist_ok=True)
-            subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-o", path, _SOURCE],
-                           check=True, capture_output=True)
-        lib = ctypes.CDLL(path)
-        lib.crilayla_decompress.restype = ctypes.c_long
-        lib.crilayla_decompress.argtypes = [ctypes.c_char_p, ctypes.c_size_t,
-                                            ctypes.c_char_p, ctypes.c_size_t]
-        _lib = lib
+            _build(path)
+        try:
+            _lib = _open(path)
+        except OSError:  # a damaged cached file: rebuild it once
+            if path == bundled_library_path():
+                raise
+            os.remove(path)
+            _build(path)
+            _lib = _open(path)
     except (OSError, subprocess.CalledProcessError) as err:
         print(f"modconv: C CRILAYLA helper unavailable ({err}); using the slow Python decoder",
               file=sys.stderr)
