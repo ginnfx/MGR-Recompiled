@@ -1,8 +1,7 @@
 // Guest addresses of the title update 4 executable (xex 0.0.4.4). Include
 // mgr_game_addresses.h, not this file. Functions map from the v4 names via
 // private/tu/v4_to_tu4.json (funcmatch.py) or a mapped-neighbour offset with a
-// masked 24-word compare. A commented-out name is not mapped yet: code that
-// hooks it is compiled out with #ifdef.
+// masked 24-word compare. Every name of the v4 table is mapped here.
 #pragma once
 
 #include <cstdint>
@@ -67,6 +66,15 @@ inline constexpr uint32_t kTimingFlags = 0x83A70040;         // x35
 
 inline constexpr uint32_t kOtManager = 0x838CA7C8;  // x40
 inline constexpr uint32_t kOtCallReturn = 0x827AEE20;
+// Generic 2D render callback: r4 = object, tail-calls object->vtable[1].
+// Every HUD element and menu sprite batch is drawn through it.
+inline constexpr uint32_t kOtSpriteThunk = 0x827AB840;  // v4 8278E860, same 7 instructions
+// HIDE HUD (mgr_camera.cpp), from the 2026-12-07 ordering-table census (v4 821CD468 / 821DBA94,
+// matched by vtable slots): first word of the thunk object for the full-screen menu layer (present
+// only while pause, options or another menu is open), and for the lightning around the fuel cell
+// gauge (pulses on and off, drawn at priority 98).
+inline constexpr uint32_t kOtMenuLayerClass = 0x821DD774;
+inline constexpr uint32_t kOtHudGlowClass = 0x821EC60C;
 inline constexpr uint32_t kGlareLevelReturns[] = {0x82873334, 0x828733D0, 0x82873464, 0x828734EC};
 inline constexpr uint32_t kGlareCompositeReturns[] = {0x8287360C, 0x82873638, 0x82873664};
 

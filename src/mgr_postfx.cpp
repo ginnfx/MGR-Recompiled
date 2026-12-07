@@ -21,6 +21,7 @@
 //   MGR_OT_SKIP=hex,...   do not call these callbacks. Research only: the
 //                         skipped work's consumers are not preserved.
 #include "mgr_camera.h"
+#include "mgr_ot_census.h"
 #include "mgr_ot_key.h"
 #include "mgr_game_addresses.h"
 
@@ -64,6 +65,9 @@ constexpr uint32_t kOtEntryNext = 20;
 constexpr uint32_t kOtFrameSize = 112;
 constexpr uint32_t kOtKeyOffset = 80;  // callback r3: {u8 layer, u8 priority, u16 stale, u32 user}
 constexpr uint32_t kOtCallReturn = mgr::game::kOtCallReturn;
+constexpr uint32_t kOtSpriteThunk = mgr::game::kOtSpriteThunk;
+constexpr uint32_t kVtableDrawSlot = 4;  // vtable[1], what the thunk calls
+constexpr uint32_t kOtMenuLayerClass = mgr::game::kOtMenuLayerClass;
 constexpr uint32_t kOtReportExecutions = 300;
 constexpr size_t kOtReportCallbacks = 64;
 
@@ -141,6 +145,19 @@ bool SkipBloomCall(const PPCContext& ctx, const uint32_t (&returns)[N]) {
   return ReturnsTo(ctx, returns) && !REXCVAR_GET(mgr_bloom);
 }
 
+// True when the list holds the menu layer (pause, options, weapon wheel): its
+// thunk object's first word is the menu layer class.
+bool ListHasMenuLayer(const uint8_t* base, uint32_t entry, uint32_t max_entries) {
+  for (uint32_t walked = 0; entry && walked < max_entries; ++walked) {
+    const uint32_t callback = LoadU32(base, entry + kOtEntryCallback);
+    const uint32_t argument = LoadU32(base, entry + kOtEntryArgument);
+    if (callback == kOtSpriteThunk && argument && LoadU32(base, argument) == kOtMenuLayerClass)
+      return true;
+    entry = LoadU32(base, entry + kOtEntryNext);
+  }
+  return false;
+}
+
 }  // namespace
 
 // OT executor: walks the manager's sorted entry list and calls each
@@ -149,10 +166,12 @@ bool SkipBloomCall(const PPCContext& ctx, const uint32_t (&returns)[N]) {
 extern "C" REX_FUNC(Game_OtExecute) {
   const bool profiling = OtProfiling();
   const auto& skipped = OtSkipped();
-  if (!profiling && skipped.empty() && !MgrHudHideActive()) {
+  const bool census = MgrOtCensusActive();
+  if (!profiling && skipped.empty() && !census && !MgrHudHideActive()) {
     MGR_IMP(Game_OtExecute)(ctx, base);
     return;
   }
+  if (census) MgrOtCensusBeginExecution();
   if (!LoadU32(base, kOtManager + kOtManagerEnabled)) return;
   uint32_t entry = LoadU32(base, kOtManager + kOtManagerFirst);
   if (!entry) return;
@@ -162,7 +181,15 @@ extern "C" REX_FUNC(Game_OtExecute) {
   ctx.r1.u32 = frame;
   const uint32_t key = frame + kOtKeyOffset;
   const auto execution_start = Clock::now();
+  // A cyclic or corrupted list would hang the render thread: stop after a generous bound.
+  constexpr uint32_t kOtMaxEntries = 1u << 16;
+  if (MgrHudHideActive()) MgrHudSetMenuOpen(ListHasMenuLayer(base, entry, kOtMaxEntries));
+  uint32_t walked = 0;
   while (entry) {
+    if (++walked > kOtMaxEntries) {
+      std::fprintf(stderr, "[mgr-postfx] OT list longer than %u entries, stopped\n", kOtMaxEntries);
+      break;
+    }
     const uint32_t current = entry;
     entry = LoadU32(base, current + kOtEntryNext);
     const uint32_t callback = LoadU32(base, current + kOtEntryCallback);
@@ -172,11 +199,23 @@ extern "C" REX_FUNC(Game_OtExecute) {
     base[key + 0] = uint8_t(fields.layer);
     base[key + 1] = uint8_t(fields.priority);
     StoreU32(base, key + 4, fields.user);
-    if (skipped.count(callback) || MgrHudCallbackHidden(fields.layer, fields.priority)) continue;
+    const uint32_t argument = LoadU32(base, current + kOtEntryArgument);
+    // The thunk itself reads object->vtable[1] right after, so both are valid
+    // whenever the game is about to call it with a non-null object.
+    uint32_t vtable = 0;
+    uint32_t draw = 0;
+    if (callback == kOtSpriteThunk && argument) {
+      vtable = LoadU32(base, argument);
+      if (vtable) draw = LoadU32(base, vtable + kVtableDrawSlot);
+    }
+    if (census) MgrOtCensusNote(callback, word, vtable, draw);
+    if (skipped.count(callback) ||
+        MgrHudCallbackHidden(fields.layer, fields.priority, callback, vtable))
+      continue;
     ctx.last_indirect_target = callback;  // reported if the address is invalid
     PPCFunc* function = rex::runtime::ResolveIndirectFunction(callback);
     ctx.r3.u64 = key;
-    ctx.r4.u64 = LoadU32(base, current + kOtEntryArgument);
+    ctx.r4.u64 = argument;
     ctx.lr = kOtCallReturn;
     const auto start = Clock::now();
     function(ctx, base);

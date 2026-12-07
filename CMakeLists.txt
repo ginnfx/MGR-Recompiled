@@ -42,6 +42,7 @@ set(MGR_SOURCES
     src/mgr_settings.cpp
     src/mgr_qol.cpp src/mgr_cheats.cpp
     src/mgr_postfx.cpp
+    src/mgr_ot_census.cpp
     src/mgr_lod.cpp
     src/mgr_d3d_trace.cpp
     src/mgr_options_dialog.cpp
