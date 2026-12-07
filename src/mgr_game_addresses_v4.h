@@ -82,6 +82,16 @@ inline constexpr uint32_t kTimingFlags = 0x836D2910;
 // the calls inside the per-scene filter draw sub_828559D0.
 inline constexpr uint32_t kOtManager = 0x8352D6A8;
 inline constexpr uint32_t kOtCallReturn = 0x82791E38;
+// Generic 2D render callback: r4 = object, tail-calls object->vtable[1].
+// Every HUD element and menu sprite batch is drawn through it.
+inline constexpr uint32_t kOtSpriteThunk = 0x8278E860;
+// HIDE HUD (mgr_camera.cpp), from the 2026-12-07 ordering-table census (the glow
+// class is the one whose draw, 827E16E8, has the same body as TU4 827FE668):
+// first word of the thunk object for the full-screen menu layer (present only
+// while pause, options or another menu is open), and for the lightning around
+// the fuel cell gauge (pulses on and off, drawn at priority 98).
+inline constexpr uint32_t kOtMenuLayerClass = 0x821CD468;
+inline constexpr uint32_t kOtHudGlowClass = 0x8218D4D0;
 inline constexpr uint32_t kGlareLevelReturns[] = {0x82856324, 0x828563C0, 0x82856454, 0x828564DC};
 inline constexpr uint32_t kGlareCompositeReturns[] = {0x828565FC, 0x82856628, 0x82856654};
 
