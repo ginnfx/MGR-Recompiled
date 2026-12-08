@@ -20,10 +20,12 @@
 #include <atomic>
 #include <chrono>
 #include <exception>
+#include <format>
 #include <mutex>
 #include <system_error>
 #include <thread>
 #include <rex/types.h>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -196,8 +198,8 @@ void DrainPendingLocked(u64 created_hash) {
   }
 }
 
-#ifdef REBLUE_PSO_CAP
-
+// One capture row: content hashes plus the pipeline state. Shared with the
+// miss warning, which logs the same row in every build.
 struct Entry {
   u64 vsHash;
   u64 psHash; // zero when the draw binds no pixel shader
@@ -206,6 +208,7 @@ struct Entry {
   PipelineState state; // POD fields authoritative, pointers ignored
 };
 
+#ifdef REBLUE_PSO_CAP
 std::mutex g_capMutex;
 std::unordered_map<u64, Entry> g_entries; // keyed by StableKey
 bool g_dirty = false;
@@ -234,6 +237,20 @@ constexpr const char *kCSVHeader =
     "primitiveTopology,vertexStrides,renderTargetFormat,depthStencilFormat,"
     "sampleCount,enableAlphaToCoverage,specConstants,occlusionCounting,"
     "enhancedDOF";
+#endif  // REBLUE_PSO_CAP
+
+// Masks config-dependent fields so a row is user-config-independent: one
+// sample, and the one-sample form of the alpha-test state.
+Entry MakeEntry(const PipelineState& state, u32 renderPassId, u64 vsHash, u64 psHash,
+                u64 declHash) {
+  Entry e{vsHash, psHash, declHash, renderPassId, state};
+  e.state.sampleCount = 1;
+  const AlphaTestVariant oneSample =
+      AlphaTestVariantFor(e.state.specConstants, e.state.alphaBlendEnable, false, false);
+  e.state.specConstants = oneSample.specConstants;
+  e.state.enableAlphaToCoverage = oneSample.alphaToCoverage;
+  return e;
+}
 
 std::string CsvRow(const Entry &e) {
   const auto &s = e.state;
@@ -307,6 +324,8 @@ std::string CsvRow(const Entry &e) {
   }
   return row;
 }
+
+#ifdef REBLUE_PSO_CAP
 
 // Per-session file: no runtime accumulate/load, so stale rows from older code
 // versions cannot pollute the dump. The aggregation tool accepts multiple CSVs.
@@ -397,19 +416,7 @@ void CaptureMiss(const PipelineState &state, u32 renderPassId, u64 vsHash,
   // scene PSO into the shipped precache, which no normal run ever binds.
   if (state.fillMode != plume::RenderFillMode::SOLID)
     return;
-  Entry e;
-  e.vsHash = vsHash;
-  e.psHash = psHash;
-  e.declHash = declHash;
-  e.renderPassId = renderPassId;
-  e.state = state;
-  // Mask config-dependent fields so captures are user-config-independent:
-  // one sample, and the one-sample form of the alpha-test state.
-  e.state.sampleCount = 1;
-  const AlphaTestVariant oneSample =
-      AlphaTestVariantFor(e.state.specConstants, e.state.alphaBlendEnable, false, false);
-  e.state.specConstants = oneSample.specConstants;
-  e.state.enableAlphaToCoverage = oneSample.alphaToCoverage;
+  const Entry e = MakeEntry(state, renderPassId, vsHash, psHash, declHash);
   {
     std::lock_guard<std::mutex> lock(g_capMutex);
     if (!g_entries.try_emplace(StableKey(e), e).second)
@@ -475,10 +482,14 @@ void RecordPipelineState(const PipelineState &state, u32 renderPassId,
                "vs=0x{:016X} ps=0x{:016X} decl=0x{:016X}",
                renderPassId, vsHash, psHash, declHash);
     } else {
-      MGRN_WARN("pso: render-thread compile (miss, not in residual) pass={} "
-              "vs=0x{:016X} ps=0x{:016X} decl=0x{:016X} samples={} rt={} ds={}",
-              renderPassId, vsHash, psHash, declHash, u32(state.sampleCount),
-              u32(state.renderTargetFormat), u32(state.depthStencilFormat));
+      // row= is the capture CSV row, so pso_cache_to_header.py reads any log
+      // as a recording, no REBLUE_PSO_CAP build needed.
+      MGRN_WARN(
+          "pso: render-thread compile (miss, not in residual) pass={} "
+          "vs=0x{:016X} ps=0x{:016X} decl=0x{:016X} samples={} rt={} ds={} row={}",
+          renderPassId, vsHash, psHash, declHash, u32(state.sampleCount),
+          u32(state.renderTargetFormat), u32(state.depthStencilFormat),
+          CsvRow(MakeEntry(state, renderPassId, vsHash, psHash, declHash)));
     }
   }
 

@@ -8,7 +8,8 @@ then run with -o src/native/gpu/pipeline/cache/pipeline_state_cache.h.
 
 Inputs are CSV files or folders to scan recursively, so this can be pointed
 straight at the cache dir where per-session pso_misses_<timestamp>.csv files
-land. Rows with a zero vsHash (unresolvable runtime hcg-HLSL shaders) or a
+land. Game logs (*.log) work too: every build writes the same row after
+"row=" on each "render-thread compile (miss" warning. Rows with a zero vsHash (unresolvable runtime hcg-HLSL shaders) or a
 non-1 sampleCount (MSAA forced off at runtime) are dropped, both from new CSV
 rows and from lines already in the output header.
 """
@@ -172,14 +173,51 @@ def read_existing_entries(path):
     return entries
 
 
+# kCSVHeader in pso_recorder.cpp: the columns of a log line's row= field.
+CSV_COLUMNS = (
+    "vsHash,psHash,declHash,renderPassId,builtMiss,instancing,zEnable,"
+    "zWriteEnable,stencilEnable,stencilTwoSided,srcBlend,destBlend,cullMode,"
+    "fillMode,frontFace,zFunc,stencilFunc,stencilFail,stencilZFail,stencilPass,"
+    "stencilFuncCCW,stencilFailCCW,stencilZFailCCW,stencilPassCCW,stencilMask,"
+    "stencilWriteMask,stencilRef,alphaBlendEnable,blendOp,slopeScaledDepthBias,"
+    "depthBias,srcBlendAlpha,destBlendAlpha,blendOpAlpha,colorWriteEnable,"
+    "primitiveTopology,vertexStrides,renderTargetFormat,depthStencilFormat,"
+    "sampleCount,enableAlphaToCoverage,specConstants,occlusionCounting,"
+    "enhancedDOF"
+).split(",")
+LOG_MISS_MARK = "render-thread compile (miss"
+SOLID_FILL = "1"
+
+
+def log_rows(fh):
+    """Yield rows from a game log's miss warnings, skipping malformed ones."""
+    for line in fh:
+        if LOG_MISS_MARK not in line or " row=" not in line:
+            continue
+        values = line.rsplit(" row=", 1)[1].strip().split(",")
+        if len(values) != len(CSV_COLUMNS):
+            sys.stderr.write(f"warning: skipping row with {len(values)} columns\n")
+            continue
+        yield dict(zip(CSV_COLUMNS, values))
+
+
+def read_rows(path):
+    with open(path, newline="", errors="replace") as fh:
+        if path.suffix == ".log":
+            # Debug wireframe sessions log wireframe misses: never shipped.
+            yield from (r for r in log_rows(fh) if r["fillMode"] == SOLID_FILL)
+        else:
+            yield from csv.DictReader(fh)
+
+
 def collect_csvs(inputs):
     files = []
     for raw in inputs:
         p = Path(raw)
         if p.is_dir():
-            found = sorted(p.rglob("*.csv"))
+            found = sorted([*p.rglob("*.csv"), *p.rglob("*.log")])
             if not found:
-                sys.stderr.write(f"warning: no .csv files under {p}\n")
+                sys.stderr.write(f"warning: no .csv or .log files under {p}\n")
             files.extend(found)
         elif p.is_file():
             files.append(p)
@@ -191,8 +229,8 @@ def collect_csvs(inputs):
 def main():
     ap = argparse.ArgumentParser(description="Aggregate PSO coverage CSVs into the static cache header fragment.")
     ap.add_argument("csv", nargs="+",
-                    help="recorded pso_misses_*.csv / pso_cache.csv file(s), or "
-                         "folder(s) to scan recursively for *.csv")
+                    help="recorded pso_misses_*.csv / pso_cache.csv file(s), game "
+                         "*.log file(s), or folder(s) to scan recursively")
     ap.add_argument("-o", "--output", help="output .h fragment (default: stdout)")
     ap.add_argument("--replace", action="store_true",
                     help="regenerate from the given CSVs only, discarding any "
@@ -208,16 +246,15 @@ def main():
     pso_cols = ["vsHash", "psHash", "declHash"] + [f[0] for f in FIELDS]
     seen = {}
     for path in csv_files:
-        with open(path, newline="") as fh:
-            for row in csv.DictReader(fh):
-                if not row.get("vsHash"):
-                    continue
-                if int(row["vsHash"], 16) == 0:
-                    continue  # unresolvable runtime hcg-HLSL shader
-                sample_count = row.get("sampleCount")
-                if sample_count and int(sample_count) != 1:
-                    continue  # MSAA forced off at runtime; stale seed row
-                seen.setdefault(tuple(row.get(c, "") for c in pso_cols), row)
+        for row in read_rows(path):
+            if not row.get("vsHash"):
+                continue
+            if int(row["vsHash"], 16) == 0:
+                continue  # unresolvable runtime hcg-HLSL shader
+            sample_count = row.get("sampleCount")
+            if sample_count and int(sample_count) != 1:
+                continue  # MSAA forced off at runtime; stale seed row
+            seen.setdefault(tuple(row.get(c, "") for c in pso_cols), row)
 
     new_entries = {emit_line(r) for r in seen.values()}
     existing = (read_existing_entries(args.output)
@@ -236,7 +273,7 @@ def main():
         kept = len(existing)
         added = len(entries) - kept
         sys.stderr.write(
-            f"read {len(csv_files)} CSV file(s); wrote {len(entries)} "
+            f"read {len(csv_files)} input file(s); wrote {len(entries)} "
             f"pipeline(s) to {args.output} ({added} new, {kept} kept from "
             f"existing)\n")
     else:
