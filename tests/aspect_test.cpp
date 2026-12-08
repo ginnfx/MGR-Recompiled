@@ -22,6 +22,8 @@ int main() {
   assert(std::fabs(std::tan(wide / 2) * kWide - std::tan(fov / 2) * kGame) < 1e-9);
   assert(std::fabs(WidenFov(fov, kGame) - fov) < 1e-9);
   assert(IsGameAspect(1280.0 / 720.0) && !IsGameAspect(1.0));
+  // The menu camera (near 0) keeps its 16:9 projection; scene cameras are widened.
+  assert(IsMenuCamera(0.0) && IsMenuCamera(0.0004) && !IsMenuCamera(0.1));
   std::puts("aspect: ok");
   return 0;
 }
