@@ -21,6 +21,7 @@ constexpr size_t kReadChunk = 1 << 16;
 constexpr int kMaxFolderSuffix = 1000;
 constexpr size_t kMaxFolderFiles = 20000;  // a mod folder is hundreds of files, not a home folder
 constexpr int kMaxFolderDepth = 8;
+constexpr int kPackSearchDepth = 3;  // folder of packs > a folder per pack > the pack
 constexpr uintmax_t kMaxModBytes = uintmax_t{8} << 30;
 
 std::string Trimmed(std::string text) {
@@ -104,6 +105,26 @@ DropKind ClassifyDrop(const std::filesystem::path& input) {
   const bool convertible =
       extension == ".zip" || extension == ".tpf" || extension == ".dat" || extension == ".dtt";
   return convertible ? DropKind::kConvert : DropKind::kUnsupported;
+}
+
+std::vector<std::filesystem::path> ExpandPicked(const std::filesystem::path& input) {
+  namespace fs = std::filesystem;
+  const fs::path path = input.has_filename() ? input : input.parent_path();
+  std::error_code ec;
+  if (!fs::is_directory(path, ec) || ClassifyFolder(path) != DropKind::kUnsupported) return {path};
+  std::vector<fs::path> packs;
+  size_t visited = 0;
+  for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+    if (++visited > kMaxFolderFiles) break;
+    if (it.depth() >= kPackSearchDepth) it.disable_recursion_pending();
+    if (!it->is_regular_file(ec) || it->path().filename().string().starts_with('.')) continue;
+    const std::string extension = LowerExtension(it->path());
+    if (extension == ".tpf" || extension == ".zip" || extension == ".sav")
+      packs.push_back(it->path());
+  }
+  if (packs.empty()) return {path};
+  std::sort(packs.begin(), packs.end());
+  return packs;
 }
 
 bool InstallModFolder(const std::filesystem::path& input, const std::filesystem::path& dest,
