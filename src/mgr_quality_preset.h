@@ -3,6 +3,7 @@
 // ANTI-ALIASING row stands for mgr_msaa and mgr_upscaler. No runtime dependencies.
 #pragma once
 
+#include "mgr_option_locks.h"
 #include "mgr_options_choice.h"
 
 #include <algorithm>
@@ -57,13 +58,13 @@ inline Settings SettingsFor(std::string_view preset, int max_msaa) {
 }
 
 // The preset whose values the rows read through `get` all match, else "custom".
-// Transparency AA only counts while the AA row is not off (it is hidden then).
+// Rows that are locked by another row (mgr_option_locks.h) do not count: they cannot differ.
 inline std::string ValueOf(const Reader& get, int max_msaa) {
   for (const auto& p : detail::kPresets) {
     bool matches = true;
     for (const auto& [key, value] : detail::Expand(p, max_msaa)) {
       const std::string current = get(key);
-      const bool ignored = key == "mgr_transparency_aa" && get("mgr_anti_aliasing") == "off";
+      const bool ignored = !mgr_option_locks::Reason(key, get).empty();
       matches = matches && (ignored || mgr_options_rows::IsChoice(current, value.c_str()));
     }
     if (matches) return std::string(p.name);

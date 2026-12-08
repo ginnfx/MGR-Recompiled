@@ -310,17 +310,6 @@ std::span<const Option> VideoRows() {
   static ByMsaa<Option> cache;
   return cache.Get([] { return ForRenderer(kVideo); });
 }
-std::span<const Option> VideoRowsWithoutMsaa() {
-  static ByMsaa<Option> cache;
-  return cache.Get([] {
-    std::vector<Option> shown;
-    const auto all = VideoRows();
-    std::copy_if(all.begin(), all.end(), std::back_inserter(shown), [](const Option& option) {
-      return std::string_view(option.key) != "mgr_transparency_aa";
-    });
-    return shown;
-  });
-}
 std::span<const Option> GameRows() {
   static ByMsaa<Option> cache;
   return cache.Get([] { return ForRenderer(kGame); });
