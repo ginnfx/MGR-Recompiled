@@ -1,6 +1,6 @@
 /**
  * @file    core/threading.h
- * @brief   Native threading, sleep, and frame timing hooks.
+ * @brief   Thread priority and process exit helpers.
  *
  * @copyright Copyright (c) 2026 Tom Clay <tomc@tctechstuff.com>
  *            All rights reserved.
@@ -9,9 +9,6 @@
 #pragma once
 
 namespace mgrn {
-
-void EnableHighResTimer();
-void DisableHighResTimer();
 
 // Best effort. Never dies hard.
 void DemoteThreadToBackground();
