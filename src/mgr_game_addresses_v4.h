@@ -62,6 +62,9 @@
 #define Game_SaveDataRequest sub_82C39DD8           // (mode, flag)
 
 // --- Data ---------------------------------------------------------------------
+// UI text (mgr_subtitles.cpp): slot 5 of the text widget vtable kTextVtable.
+#define Game_UiTextDraw sub_829AE0C8  // (widget, queue, r5 = 64-byte node transform)
+
 namespace mgr::game {
 
 // Loaded image range (dumped by MgrApp for analysis).

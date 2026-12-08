@@ -43,6 +43,8 @@
 #define Game_SaveDataRequest sub_82C6FE10  // v4 82C39DD8: called from the mapped callers; mnemonics 0.89 alike
 
 // File lookups (mods). Same logic as v4, rearranged: loose-file registry first (sub_828D2A88), then
+#define Game_UiTextDraw sub_829D7FC8  // v4 829AE0C8: slot 5 of the text vtable 0x821DC184 in both
+
 // the mount table at 0x83CE1508, now 24 entries of 20 bytes (v4: 16).
 #define Game_FileFindMount sub_828D33F0  // v4 828B4D70: name -> mount entry (kFileDefaultMount if loose)
 #define Game_FileSize sub_828D3378       // v4 828B4C68: name -> size in bytes

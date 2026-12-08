@@ -44,6 +44,7 @@ set(MGR_SOURCES
     src/mgr_postfx.cpp
     src/mgr_ot_census.cpp
     src/mgr_lod.cpp
+    src/mgr_subtitles.cpp
     src/mgr_d3d_trace.cpp
     src/mgr_options_dialog.cpp
     src/mgr_game_options.cpp
@@ -420,6 +421,9 @@ target_compile_options(mgr_gyro_checks PRIVATE -UNDEBUG)
 add_executable(mgr_mash_checks EXCLUDE_FROM_ALL tests/mash_test.cpp)
 target_include_directories(mgr_mash_checks PRIVATE src)
 target_compile_options(mgr_mash_checks PRIVATE -UNDEBUG)
+add_executable(mgr_subtitle_checks EXCLUDE_FROM_ALL tests/subtitle_test.cpp)
+target_include_directories(mgr_subtitle_checks PRIVATE src)
+target_compile_options(mgr_subtitle_checks PRIVATE -UNDEBUG)
 add_executable(mgr_uninstall_checks EXCLUDE_FROM_ALL tests/uninstall_test.cpp src/mgr_uninstall.cpp src/mgr_safe_files.cpp)
 target_include_directories(mgr_uninstall_checks PRIVATE src)
 target_compile_options(mgr_uninstall_checks PRIVATE -UNDEBUG)
@@ -437,7 +441,7 @@ option(MGR_SANITIZE "Sanitize the self-contained test programs" OFF)
 if(MGR_SANITIZE)
     foreach(_target mgr_game_install_checks mgr_dlc_package_checks mgr_picture_codec_checks
                     mgr_bundle_paths_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_window_mode_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_ot_key_checks mgr_mods_checks
-                    mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks mgr_save_backup_checks mgr_rumble_checks mgr_menu_extras_checks mgr_fov_checks mgr_gyro_checks mgr_mash_checks)
+                    mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks mgr_save_backup_checks mgr_rumble_checks mgr_menu_extras_checks mgr_fov_checks mgr_gyro_checks mgr_mash_checks mgr_subtitle_checks)
         target_compile_options(${_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all)
         target_link_options(${_target} PRIVATE -fsanitize=address,undefined)
@@ -446,7 +450,7 @@ endif()
 set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_ratio_checks mgr_scaled_viewport_checks
     mgr_scaled_texture_address_checks
     mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_window_mode_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_scaled_extent_checks mgr_bundle_paths_checks mgr_game_install_checks
-    mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks mgr_save_backup_checks mgr_rumble_checks mgr_menu_extras_checks mgr_fov_checks mgr_gyro_checks mgr_mash_checks
+    mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks mgr_save_backup_checks mgr_rumble_checks mgr_menu_extras_checks mgr_fov_checks mgr_gyro_checks mgr_mash_checks mgr_subtitle_checks
     mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks)
 if(MGR_GAME_VARIANT STREQUAL "v4")
   list(APPEND MGR_TEST_TARGETS mgr_native_math_checks mgr_native_memory_checks)
@@ -463,6 +467,7 @@ add_test(NAME rumble COMMAND mgr_rumble_checks)
 add_test(NAME fov COMMAND mgr_fov_checks)
 add_test(NAME gyro COMMAND mgr_gyro_checks)
 add_test(NAME mash COMMAND mgr_mash_checks)
+add_test(NAME subtitle COMMAND mgr_subtitle_checks)
 add_test(NAME uninstall COMMAND mgr_uninstall_checks)
 add_test(NAME safe_files COMMAND mgr_safe_files_checks)
 add_test(NAME first_run COMMAND mgr_first_run_checks)
