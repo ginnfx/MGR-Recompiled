@@ -8,7 +8,6 @@
 
 #include <chrono>
 #include <cstdlib>
-#include <mutex>
 #include <thread>
 
 #include "core/logging.h"
@@ -19,7 +18,6 @@
 
 #if defined(_WIN32)
 #include "core/windows_lean.h"
-#include <timeapi.h>
 #else
 #include <sys/resource.h>
 #if defined(__APPLE__)
@@ -32,31 +30,17 @@
 #include <immintrin.h>
 #endif
 
+#if defined(_WIN32)
 namespace {
-std::once_flag g_timer_init;
-
 #if defined(__x86_64__) || defined(_M_X64)
 inline void CpuPause() { _mm_pause(); }
 #else
 inline void CpuPause() { std::this_thread::yield(); }
 #endif
-} // namespace
+}  // namespace
+#endif
 
 namespace mgrn {
-
-void EnableHighResTimer() {
-  std::call_once(g_timer_init, [] {
-#if defined(_WIN32)
-    timeBeginPeriod(1);
-#endif
-  });
-}
-
-void DisableHighResTimer() {
-#if defined(_WIN32)
-  timeEndPeriod(1);
-#endif
-}
 
 void DemoteThreadToBackground() {
 #if defined(_WIN32)
@@ -83,33 +67,7 @@ void TerminateProcessNow(int exit_code) {
 #endif
 }
 
-} // namespace mgrn
-
-// PPC kernel bypass for Sleep.
-u32 Sleep_hook(u32 ms) {
-  mgrn::EnableHighResTimer();
-
-  if (ms == 0) {
-    std::this_thread::yield();
-    return 0;
-  }
-
-  auto target =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(u32(ms));
-
-  if (ms >= 2) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(u32(ms)) -
-                                std::chrono::microseconds(1500));
-  } else {
-    std::this_thread::yield();
-  }
-
-  while (std::chrono::steady_clock::now() < target)
-    CpuPause();
-
-  return 0;
-}
-REX_HOOK(rex_Sleep, Sleep_hook);
+}  // namespace mgrn
 
 // PPC kernel bypass for NtSuspendThread.
 u32 NtSuspendThread_hook(u32 handle) {
