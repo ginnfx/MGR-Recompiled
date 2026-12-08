@@ -8,12 +8,9 @@ No game files included, you need your own copy of the Xbox 360 game
 
 1. Download the `.dmg` from [releases](https://github.com/ginnfx/MGR-Recompiled/releases)
 2. Drag the app to Applications
-3. Open it, if macOS says it can't check the app go to System Settings > Privacy & Security and click Open Anyway
-4. Pick your disc image (`.iso`) or extracted game folder, the app copies it and checks it
-5. Optional: add DLC and title update 4 (packages or extracted folders)
+3. Pick your disc image (`.iso`) or extracted game folder, the app copies it and checks it
+4. Optional: add DLC and title update 4 (packages or extracted folders)
 
-The game files can go on another drive, pick **Change Location** before you start
-Saves and settings stay on your Mac
 
 Supported disc: USA/Europe, title ID `4B4E080A`, media ID `6CC18291`, version 4
 Jetstream Sam, Blade Wolf and the VR missions need title update 4
@@ -35,7 +32,7 @@ Saves are backed up at each launch, the last 10 are kept. **Restore Save Backupâ
 
 ## Mods
 
-1 folder per mod in `~/Library/Application Support/MGR-Recompiled/mods/`
+Mods r stored in `~/Library/Application Support/MGR-Recompiled/mods/`
 Same paths as inside the game archives (`pl/pl1010.dat`, `ui/ui_title_us.dtt`)
 Turn mods on or off in Options > MODS
 
