@@ -91,7 +91,7 @@ bool MgrRunNativeMath(MgrNativeMathOp op, PPCContext& ctx, uint8_t* base) {
     } else {
       for (uint32_t i = 0; i < count; ++i)
         Store<uint32_t>(base, dst + 4*i, UnpackHalf(Load<uint16_t>(base, src + 2*i)));
-      ctx.fpscr.disableFlushMode();
+      // No mode change: the recompiled original's lfs no longer switches to IEEE.
     }
     return true;
   }

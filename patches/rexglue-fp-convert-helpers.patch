@@ -1,0 +1,87 @@
+diff --git a/include/rex/ppc/context.h b/include/rex/ppc/context.h
+index 0ede542..66de7e9 100644
+--- a/include/rex/ppc/context.h
++++ b/include/rex/ppc/context.h
+@@ -208,6 +208,82 @@ struct FPSCRRegister {
+   }
+ };
+ 
++//=============================================================================
++// Single <-> double conversions that give the same result in either flush mode
++//=============================================================================
++// lfs, stfs and frsp used to switch the host to IEEE mode first, which cost an
++// FPCR/MXCSR write whenever they sat between VMX ops. Flush-to-zero only
++// changes their result for denormal inputs or results, so the common case runs
++// in whatever mode is active and those rare cases redo the conversion in IEEE
++// mode.
++
++namespace detail {
++
++[[gnu::cold, gnu::noinline]] inline double SingleToDoubleIeee(uint32_t bits) noexcept {
++  // A single denormal is m * 2^-149; both factors and the product are normal doubles.
++  const double magnitude = double(bits & 0x007FFFFFu) * 0x1p-149;
++  return (bits & 0x80000000u) ? -magnitude : magnitude;
++}
++
++[[gnu::cold, gnu::noinline]] inline float DoubleToSingleIeee(double value) noexcept {
++  using Platform = platform::FPSCRPlatform;
++  float result;
++#if defined(__aarch64__) || defined(_M_ARM64)
++  uint64_t saved, ieee;
++  __asm__ __volatile__(
++      "mrs %[saved], fpcr\n\t"
++      "bic %[ieee], %[saved], %[mask]\n\t"
++      "msr fpcr, %[ieee]\n\t"
++      "fcvt %s[result], %d[value]\n\t"
++      "msr fpcr, %[saved]"
++      : [saved] "=&r"(saved), [ieee] "=&r"(ieee), [result] "=&w"(result)
++      : [value] "w"(value), [mask] "r"(uint64_t(Platform::FlushMask)));
++#else
++  const uint32_t saved = Platform::getcsr();
++  Platform::setcsr(saved & ~uint32_t(Platform::FlushMask));
++  volatile double in = value;
++  volatile float out = float(in);
++  result = out;
++  Platform::setcsr(saved);
++#endif
++  return result;
++}
++
++// The compiler may turn an integer zero or denormal test on float bits back into
++// an FP compare, and FP compares flush denormals in flush mode. An empty asm
++// keeps the test on the integer bits.
++template <typename T>
++inline T OpaqueBits(T bits) noexcept {
++  __asm__("" : "+r"(bits));
++  return bits;
++}
++
++}  // namespace detail
++
++// lfs: single bits to double.
++inline double SingleToDouble(uint32_t bits) noexcept {
++  const uint32_t opaque = detail::OpaqueBits(bits);
++  if ((opaque & 0x7F800000u) == 0 && (opaque & 0x007FFFFFu) != 0) [[unlikely]]
++    return detail::SingleToDoubleIeee(bits);
++  return double(std::bit_cast<float>(bits));
++}
++
++// stfs and frsp: round a double to single.
++inline float DoubleToSingle(double value) noexcept {
++  const float result = float(value);
++  // Flush-to-zero only ever turns a nonzero input into a zero result.
++  if ((detail::OpaqueBits(std::bit_cast<uint32_t>(result)) & 0x7FFFFFFFu) == 0 &&
++      (detail::OpaqueBits(std::bit_cast<uint64_t>(value)) & 0x7FFFFFFFFFFFFFFFull) != 0)
++      [[unlikely]]
++    return detail::DoubleToSingleIeee(value);
++  return result;
++}
++
++// frsp: round a double to single precision and widen it back.
++inline double RoundToSingle(double value) noexcept {
++  return SingleToDouble(std::bit_cast<uint32_t>(DoubleToSingle(value)));
++}
++
+ }  // namespace rex::ppc
+ 
+ using PPCRegister = rex::ppc::Register;
