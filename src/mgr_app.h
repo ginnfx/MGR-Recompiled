@@ -269,10 +269,17 @@ class MgrApp : public rex::ReXApp {
     std::tm local{};
     localtime_r(&now, &local);
     std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H.%M.%S", &local);
-    if (mgr_backup::RestoreIfRequested(user_root, std::string(stamp) + "_before_restore"))
-      std::fprintf(stderr, "[mgr-backup] saves restored\n");
-    if (!mgr_backup::BackUp(user_root, stamp))
+    const bool restore_asked =
+        std::filesystem::exists(mgr_backup::BackupsDir(user_root) / mgr_backup::kRestoreRequest);
+    const bool restored =
+        mgr_backup::RestoreIfRequested(user_root, std::string(stamp) + "_before_restore");
+    if (restored) std::fprintf(stderr, "[mgr-backup] saves restored\n");
+    if (restore_asked)
+      save_notice_ = restored ? MgrSaveNotice::kRestored : MgrSaveNotice::kRestoreFailed;
+    if (!mgr_backup::BackUp(user_root, stamp)) {
       std::fprintf(stderr, "[mgr-backup] the saves were not backed up\n");
+      if (save_notice_ == MgrSaveNotice::kNone) save_notice_ = MgrSaveNotice::kBackupFailed;
+    }
   }
 
   // Files and folders dragged onto the game window are installed as mods.
@@ -400,6 +407,7 @@ class MgrApp : public rex::ReXApp {
     MgrTestScriptAttachWindow();  // the window has just opened
     MgrKeyCaptureAttach(window());  // Options > Controls
     MgrStartUpdater();
+    MgrShowSaveNotice(save_notice_);
     MgrInstallMouseCapture();  // cursor stays free until the player clicks the game
     static MgrBackgroundListener background_listener;  // outlives the window
     window()->AddListener(&background_listener);
@@ -589,6 +597,7 @@ class MgrApp : public rex::ReXApp {
   std::jthread capture_thread_;
   std::filesystem::path config_path_;
   std::filesystem::path user_root_;
+  MgrSaveNotice save_notice_ = MgrSaveNotice::kNone;  // shown once the window is up
   std::filesystem::path game_root_;
   std::optional<mgr_bundle::DataLayout> bundle_layout_;
   std::filesystem::path bundle_root_;  // the data folder bundle_layout_ was made from
