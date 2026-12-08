@@ -55,6 +55,11 @@ enum class DropKind {
 };
 [[nodiscard]] DropKind ClassifyDrop(const std::filesystem::path& input);
 
+// What to convert for something the player picked or dropped. A file, a mod folder (or a folder of
+// loose game files) is itself. A folder of packs gives each .tpf, .zip and .sav inside it, a few
+// levels down, sorted by path. A folder with neither is itself, so the converter can say why.
+[[nodiscard]] std::vector<std::filesystem::path> ExpandPicked(const std::filesystem::path& input);
+
 // Copies a ready mod folder to dest, which must not exist (an empty folder the
 // caller made to reserve the name is fine). The copy is built beside dest under a
 // hidden name unique to this call, so the loader never sees half a mod. Refuses a
