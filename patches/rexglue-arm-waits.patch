@@ -347,21 +347,27 @@
  };
 --- a/src/graphics/graphics_system.cpp
 +++ b/src/graphics/graphics_system.cpp
-@@ -152,6 +152,7 @@
+@@ -152,6 +152,10 @@
        new system::XHostThread(kernel_state_, 128 * 1024, 0, [this]() {
          // Vblanks owed after which the rest are dropped.
          constexpr uint64_t kMaxVblankCatchUp = 2;
 +        constexpr uint64_t kMicrosPerSecond = 1000000;
++        constexpr uint64_t kShortSleepUs = 200;
++        constexpr uint64_t kSleepShareNumerator = 3;
++        constexpr uint64_t kSleepShareDenominator = 4;
          uint64_t guest_tick_frequency = chrono::Clock::guest_tick_frequency();
          // MGR port: the configured refresh rate is re-read every iteration so a
          // frame rate option applies without restarting.
-@@ -177,7 +178,16 @@
+@@ -177,7 +181,23 @@
              MarkVblank();
              last_frame_time += interval_ticks;
            }
 -          rex::thread::Sleep(std::chrono::milliseconds(1));
-+          // MGR port: sleep until the next vblank is due instead of polling
-+          // every 1 ms (about 1000 wakeups a second, vblanks up to 1 ms late).
++          // MGR port: sleep toward the next vblank instead of polling every
++          // 1 ms (about 1000 wakeups a second, vblanks up to 1 ms late). macOS
++          // wakes about a quarter of a sleep late, so one sleep for the whole
++          // interval lands ~4 ms late at 60 Hz: sleep three quarters of what is
++          // left, and only the last stretch under kShortSleepUs in one go.
 +          // A refresh rate change applies from the next vblank.
 +          const uint64_t elapsed_ticks = current_time - last_frame_time;
 +          const uint64_t remaining_ticks =
@@ -369,7 +375,11 @@
 +          const uint64_t remaining_us =
 +              (remaining_ticks * kMicrosPerSecond + guest_tick_frequency - 1) /
 +              guest_tick_frequency;
-+          rex::thread::Sleep(std::chrono::microseconds(std::max(uint64_t(1), remaining_us)));
++          const uint64_t sleep_us =
++              remaining_us > kShortSleepUs
++                  ? remaining_us * kSleepShareNumerator / kSleepShareDenominator
++                  : std::max(uint64_t(1), remaining_us);
++          rex::thread::Sleep(std::chrono::microseconds(sleep_us));
          }
          return 0;
        }));
