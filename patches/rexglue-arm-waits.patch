@@ -1,0 +1,411 @@
+--- a/src/core/clock.cpp
++++ b/src/core/clock.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <limits>
+ #include <mutex>
+ 
+@@ -35,13 +36,63 @@
+ // Computed by RecomputeGuestTickScalar.
+ std::pair<uint64_t, uint64_t> guest_tick_ratio_ = std::make_pair(1, 1);
+ 
+-// Native guest ticks.
+-uint64_t last_guest_tick_count_ = 0;
+-// Last sampled host tick count.
+-uint64_t last_host_tick_count_ = Clock::QueryHostTickCount();
+-// Mutex to ensure last_host_tick_count_ and last_guest_tick_count_ are in sync
++// Guest ticks are base_guest + (host - base_host) * ratio, rebased only when
++// the ratio changes. Reads are lock-free (a seqlock) and exact: the old code
++// took a mutex on every guest mftb and truncated each small delta, which made
++// guest time run up to ~4% slow while code polled the timebase (25/12 ratio
++// from the 24 MHz Apple timer to the 50 MHz guest timebase).
++struct GuestClockBase {
++  std::atomic<uint64_t> host{Clock::QueryHostTickCount()};
++  std::atomic<uint64_t> guest{0};
++  std::atomic<uint64_t> numerator{1};
++  std::atomic<uint64_t> denominator{1};
++  // Odd while a writer is updating the fields above.
++  std::atomic<uint32_t> sequence{0};
++};
++GuestClockBase guest_clock_base_;
++// Serializes writers of guest_tick_ratio_ and guest_clock_base_.
+ std::mutex tick_mutex_;
+ 
++uint64_t ScaleTicks(uint64_t host_delta, uint64_t numerator, uint64_t denominator) {
++  return static_cast<uint64_t>(static_cast<unsigned __int128>(host_delta) * numerator /
++                               denominator);
++}
++
++uint64_t GuestTicksAt(uint64_t host_tick_count) {
++  auto& b = guest_clock_base_;
++  while (true) {
++    const uint32_t before = b.sequence.load(std::memory_order_acquire);
++    if (before & 1) {
++      continue;
++    }
++    const uint64_t host = b.host.load(std::memory_order_relaxed);
++    const uint64_t guest = b.guest.load(std::memory_order_relaxed);
++    const uint64_t numerator = b.numerator.load(std::memory_order_relaxed);
++    const uint64_t denominator = b.denominator.load(std::memory_order_relaxed);
++    std::atomic_thread_fence(std::memory_order_acquire);
++    if (b.sequence.load(std::memory_order_relaxed) != before) {
++      continue;
++    }
++    const uint64_t host_delta = host_tick_count > host ? host_tick_count - host : 0;
++    return guest + ScaleTicks(host_delta, numerator, denominator);
++  }
++}
++
++// Caller holds tick_mutex_.
++void RebaseGuestClock(std::pair<uint64_t, uint64_t> ratio) {
++  auto& b = guest_clock_base_;
++  const uint64_t host_now = Clock::QueryHostTickCount();
++  const uint64_t guest_now = GuestTicksAt(host_now);
++  const uint32_t sequence = b.sequence.load(std::memory_order_relaxed);
++  b.sequence.store(sequence + 1, std::memory_order_relaxed);
++  std::atomic_thread_fence(std::memory_order_release);
++  b.host.store(host_now, std::memory_order_relaxed);
++  b.guest.store(guest_now, std::memory_order_relaxed);
++  b.numerator.store(ratio.first, std::memory_order_relaxed);
++  b.denominator.store(ratio.second, std::memory_order_relaxed);
++  b.sequence.store(sequence + 2, std::memory_order_release);
++}
++
+ void RecomputeGuestTickScalar() {
+   // Create a rational number with numerator (first) and denominator (second)
+   auto frac = std::make_pair(guest_tick_frequency_, Clock::QueryHostTickFrequency());
+@@ -59,10 +110,10 @@
+ 
+   std::lock_guard<std::mutex> lock(tick_mutex_);
+   guest_tick_ratio_ = frac;
++  RebaseGuestClock(frac);
+ }
+ 
+-// Update the guest timer for all threads.
+-// Return a copy of the value so locking is reduced.
++// Current guest tick count, for all threads.
+ uint64_t UpdateGuestClock() {
+   uint64_t host_tick_count = Clock::QueryHostTickCount();
+ 
+@@ -71,21 +122,7 @@
+     return host_tick_count * guest_tick_ratio_.first / guest_tick_ratio_.second;
+   }
+ 
+-  std::unique_lock<std::mutex> lock(tick_mutex_, std::defer_lock);
+-  if (lock.try_lock()) {
+-    // Translate host tick count to guest tick count.
+-    uint64_t host_tick_delta =
+-        host_tick_count > last_host_tick_count_ ? host_tick_count - last_host_tick_count_ : 0;
+-    last_host_tick_count_ = host_tick_count;
+-    uint64_t guest_tick_delta =
+-        host_tick_delta * guest_tick_ratio_.first / guest_tick_ratio_.second;
+-    last_guest_tick_count_ += guest_tick_delta;
+-    return last_guest_tick_count_;
+-  } else {
+-    // Wait until another thread has finished updating the clock.
+-    lock.lock();
+-    return last_guest_tick_count_;
+-  }
++  return GuestTicksAt(host_tick_count);
+ }
+ 
+ // Offset of the current guest system file time relative to the guest base time.
+--- a/src/core/timer_queue.cpp
++++ b/src/core/timer_queue.cpp
+@@ -10,53 +10,49 @@
+  */
+ 
+ #include <algorithm>
++#include <condition_variable>
+ #include <forward_list>
++#include <mutex>
++#include <vector>
+ 
+-#include <disruptorplus/multi_threaded_claim_strategy.hpp>
+-#include <disruptorplus/ring_buffer.hpp>
+-#include <disruptorplus/sequence_barrier.hpp>
+-#include <disruptorplus/spin_wait_strategy.hpp>
+-
+ #include <rex/assert.h>
+ #include <rex/thread.h>
+ #include <rex/thread/timer_queue.h>
+ 
+-namespace dp = disruptorplus;
+-
+ namespace rex::thread {
+ 
+ using WaitItem = TimerQueueWaitItem;
+ 
++// The dispatch thread blocks on a condition variable until the earliest timer
++// is due or a new timer arrives. It used to wait with the disruptorplus spin
++// strategy, which is tuned for x86 `pause`: on ARM the busy phase ends within
++// about a microsecond, then it yields and sleeps 1 ms in a loop forever, waking
++// about 1000 times a second even with no timers queued and firing timers up to
++// 1 ms late.
+ class TimerQueue {
+  public:
+   using clock = WaitItem::clock;
+   static_assert(clock::is_steady);
+ 
+  public:
+-  TimerQueue()
+-      : buffer_(kWaitCount),
+-        wait_strategy_(),
+-        claim_strategy_(kWaitCount, wait_strategy_),
+-        consumed_(wait_strategy_) {
+-    claim_strategy_.add_claim_barrier(consumed_);
++  TimerQueue() {
+     dispatch_thread_ =
+         std::jthread([this](std::stop_token stop_token) { TimerThreadMain(stop_token); });
+   }
+ 
+   ~TimerQueue() {
+     dispatch_thread_.request_stop();
+-
+-    // Kick dispatch thread to check stop token
+-    auto wait_item = std::make_shared<WaitItem>(nullptr, nullptr, this, clock::time_point::min(),
+-                                                clock::duration::zero());
+-    wait_item->Disarm();
+-    QueueTimer(std::move(wait_item));
+-
+-    // std::jthread auto-joins on destruction
++    {
++      // Taking the lock orders the stop request against the waiter's predicate check.
++      std::lock_guard<std::mutex> lock(mutex_);
++    }
++    wake_.notify_all();
++    if (dispatch_thread_.joinable()) {
++      dispatch_thread_.join();
++    }
+   }
+ 
+   void TimerThreadMain(std::stop_token stop_token) {
+-    dp::sequence_t next_sequence = 0;
+     const auto comp = [](const std::shared_ptr<WaitItem>& left,
+                          const std::shared_ptr<WaitItem>& right) {
+       return left->due_ < right->due_;
+@@ -65,61 +61,8 @@
+     set_current_thread_name("rex::thread::TimerQueue");
+ 
+     while (!stop_token.stop_requested()) {
+-      {
+-        // Consume new wait items and add them to sorted wait queue
+-        dp::sequence_t available = claim_strategy_.wait_until_published(
+-            next_sequence, next_sequence - 1,
+-            wait_queue_.empty() ? clock::time_point::max() : wait_queue_.front()->due_);
+-
+-        // Check for timeout
+-        if (available != next_sequence - 1) {
+-          std::forward_list<std::shared_ptr<WaitItem>> wait_items;
+-          do {
+-            wait_items.push_front(std::move(buffer_[next_sequence]));
+-          } while (next_sequence++ != available);
+-
+-          consumed_.publish(available);
+-
+-          wait_items.sort(comp);
+-          wait_queue_.merge(wait_items, comp);
+-        }
+-      }
+-
+-      {
+-        // Check wait queue, invoke callbacks and reschedule
+-        std::forward_list<std::shared_ptr<WaitItem>> wait_items;
+-        while (!wait_queue_.empty() && wait_queue_.front()->due_ <= clock::now()) {
+-          auto wait_item = std::move(wait_queue_.front());
+-          wait_queue_.pop_front();
+-
+-          // Ensure that it isn't disarmed
+-          auto state = WaitItem::State::kIdle;
+-          if (wait_item->state_.compare_exchange_strong(state, WaitItem::State::kInCallback,
+-                                                        std::memory_order_acq_rel)) {
+-            // Possibility to dispatch to a thread pool here
+-            assert_not_null(wait_item->callback_);
+-            wait_item->callback_(wait_item->userdata_);
+-
+-            if (wait_item->interval_ != clock::duration::zero() &&
+-                wait_item->state_.load(std::memory_order_acquire) !=
+-                    WaitItem::State::kInCallbackSelfDisarmed) {
+-              // Item is recurring and didn't self-disarm during callback:
+-              wait_item->due_ += wait_item->interval_;
+-              wait_item->state_.store(WaitItem::State::kIdle, std::memory_order_release);
+-              wait_item->state_.notify_all();
+-              wait_items.push_front(std::move(wait_item));
+-            } else {
+-              wait_item->state_.store(WaitItem::State::kDisarmed, std::memory_order_release);
+-              wait_item->state_.notify_all();
+-            }
+-          } else {
+-            // Specifically, kInCallback is illegal here
+-            assert_true(WaitItem::State::kDisarmed == state);
+-          }
+-        }
+-        wait_items.sort(comp);
+-        wait_queue_.merge(wait_items, comp);
+-      }
++      TakePending(stop_token, comp);
++      DispatchDue(comp);
+     }
+   }
+ 
+@@ -129,9 +72,11 @@
+     // Mitigate callback flooding
+     wait_item->due_ = std::max(clock::now() - wait_item->interval_, wait_item->due_);
+ 
+-    auto sequence = claim_strategy_.claim_one();
+-    buffer_[sequence] = std::move(wait_item);
+-    claim_strategy_.publish(sequence);
++    {
++      std::lock_guard<std::mutex> lock(mutex_);
++      pending_.push_back(std::move(wait_item));
++    }
++    wake_.notify_one();
+ 
+     return wait_item_weak;
+   }
+@@ -139,15 +84,70 @@
+   std::jthread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
+ 
+  private:
+-  // This ring buffer will be used to introduce timers queued by the public API
+-  static constexpr size_t kWaitCount = 512;
+-  dp::ring_buffer<std::shared_ptr<WaitItem>> buffer_;
+-  dp::spin_wait_strategy wait_strategy_;
+-  dp::multi_threaded_claim_strategy<dp::spin_wait_strategy> claim_strategy_;
+-  dp::sequence_barrier<dp::spin_wait_strategy> consumed_;
++  template <typename Compare>
++  void TakePending(const std::stop_token& stop_token, const Compare& comp) {
++    std::forward_list<std::shared_ptr<WaitItem>> wait_items;
++    {
++      std::unique_lock<std::mutex> lock(mutex_);
++      const auto has_work = [&] { return stop_token.stop_requested() || !pending_.empty(); };
++      if (wait_queue_.empty()) {
++        wake_.wait(lock, has_work);
++      } else {
++        wake_.wait_until(lock, wait_queue_.front()->due_, has_work);
++      }
++      for (auto& item : pending_) {
++        wait_items.push_front(std::move(item));
++      }
++      pending_.clear();
++    }
++    wait_items.sort(comp);
++    wait_queue_.merge(wait_items, comp);
++  }
+ 
+-  // This is a _sorted_ (ascending due_) list of active timers managed by a
+-  // dedicated thread
++  // Invokes due callbacks and reschedules recurring ones. Runs without the lock
++  // held, so callbacks may queue new timers.
++  template <typename Compare>
++  void DispatchDue(const Compare& comp) {
++    std::forward_list<std::shared_ptr<WaitItem>> wait_items;
++    while (!wait_queue_.empty() && wait_queue_.front()->due_ <= clock::now()) {
++      auto wait_item = std::move(wait_queue_.front());
++      wait_queue_.pop_front();
++
++      // Ensure that it isn't disarmed
++      auto state = WaitItem::State::kIdle;
++      if (wait_item->state_.compare_exchange_strong(state, WaitItem::State::kInCallback,
++                                                    std::memory_order_acq_rel)) {
++        assert_not_null(wait_item->callback_);
++        wait_item->callback_(wait_item->userdata_);
++
++        if (wait_item->interval_ != clock::duration::zero() &&
++            wait_item->state_.load(std::memory_order_acquire) !=
++                WaitItem::State::kInCallbackSelfDisarmed) {
++          // Item is recurring and didn't self-disarm during callback:
++          wait_item->due_ += wait_item->interval_;
++          wait_item->state_.store(WaitItem::State::kIdle, std::memory_order_release);
++          wait_item->state_.notify_all();
++          wait_items.push_front(std::move(wait_item));
++        } else {
++          wait_item->state_.store(WaitItem::State::kDisarmed, std::memory_order_release);
++          wait_item->state_.notify_all();
++        }
++      } else {
++        // Specifically, kInCallback is illegal here
++        assert_true(WaitItem::State::kDisarmed == state);
++      }
++    }
++    wait_items.sort(comp);
++    wait_queue_.merge(wait_items, comp);
++  }
++
++  // Timers queued by the public API, handed to the dispatch thread under mutex_.
++  std::mutex mutex_;
++  std::condition_variable wake_;
++  std::vector<std::shared_ptr<WaitItem>> pending_;
++
++  // This is a _sorted_ (ascending due_) list of active timers owned by the
++  // dispatch thread
+   std::forward_list<std::shared_ptr<WaitItem>> wait_queue_;
+   std::jthread dispatch_thread_;
+ };
+--- a/src/graphics/graphics_system.cpp
++++ b/src/graphics/graphics_system.cpp
+@@ -152,6 +152,7 @@
+       new system::XHostThread(kernel_state_, 128 * 1024, 0, [this]() {
+         // Vblanks owed after which the rest are dropped.
+         constexpr uint64_t kMaxVblankCatchUp = 2;
++        constexpr uint64_t kMicrosPerSecond = 1000000;
+         uint64_t guest_tick_frequency = chrono::Clock::guest_tick_frequency();
+         // MGR port: the configured refresh rate is re-read every iteration so a
+         // frame rate option applies without restarting.
+@@ -177,7 +178,16 @@
+             MarkVblank();
+             last_frame_time += interval_ticks;
+           }
+-          rex::thread::Sleep(std::chrono::milliseconds(1));
++          // MGR port: sleep until the next vblank is due instead of polling
++          // every 1 ms (about 1000 wakeups a second, vblanks up to 1 ms late).
++          // A refresh rate change applies from the next vblank.
++          const uint64_t elapsed_ticks = current_time - last_frame_time;
++          const uint64_t remaining_ticks =
++              interval_ticks > elapsed_ticks ? interval_ticks - elapsed_ticks : 0;
++          const uint64_t remaining_us =
++              (remaining_ticks * kMicrosPerSecond + guest_tick_frequency - 1) /
++              guest_tick_frequency;
++          rex::thread::Sleep(std::chrono::microseconds(std::max(uint64_t(1), remaining_us)));
+         }
+         return 0;
+       }));
+--- a/src/kernel/xboxkrnl/xboxkrnl_rtl.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_rtl.cpp
+@@ -376,6 +376,18 @@
+   return xeRtlInitializeCriticalSectionAndSpinCount(cs, cs.guest_address(), spin_count);
+ }
+ 
++namespace {
++// One spin-loop pause. ARM `yield` is close to a no-op on Apple cores; `isb`
++// stalls for a few dozen cycles, which is closer to x86 `pause`.
++inline void SpinHint() {
++#if defined(__aarch64__)
++  __asm__ volatile("isb" ::: "memory");
++#elif defined(__x86_64__)
++  __builtin_ia32_pause();
++#endif
++}
++}  // namespace
++
+ void RtlEnterCriticalSection_entry(ppc_ptr_t<X_RTL_CRITICAL_SECTION> cs) {
+   uint32_t cur_thread = XThread::GetCurrentThread()->guest_object();
+   uint32_t spin_count = cs->header.absolute * 256;
+@@ -387,8 +399,13 @@
+     return;
+   }
+ 
+-  // Spin loop
++  // Spin loop. Read before the CAS so waiters share the cache line instead of
++  // stealing it from the owner on every try, and give the core a spin hint.
+   while (spin_count--) {
++    if (*reinterpret_cast<volatile int32_t*>(&cs->lock_count) != -1) {
++      SpinHint();
++      continue;
++    }
+     if (rex::thread::atomic_cas(-1, 0, &cs->lock_count)) {
+       // Acquired.
+       cs->owning_thread = cur_thread;
