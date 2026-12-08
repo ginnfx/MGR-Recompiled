@@ -13,6 +13,7 @@
 #include "mgr_background.h"
 #include "mgr_save_backup.h"
 #include "mgr_crash_export.h"
+#include "mgr_cursor_release_mac.h"
 #include "mgr_save_backup_mac.h"
 
 #include <crt_externs.h>
@@ -407,6 +408,7 @@ class MgrApp : public rex::ReXApp {
     MgrKeyCaptureAttach(window());  // Options > Controls
     MgrStartUpdater();
     MgrShowSaveNotice(save_notice_);
+    MgrInstallMouseCapture();  // cursor stays free until the player clicks the game
     static MgrBackgroundListener background_listener;  // outlives the window
     window()->AddListener(&background_listener);
     if (bundle_layout_) {
