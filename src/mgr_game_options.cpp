@@ -16,6 +16,7 @@
 REX_EXTERN(MGR_IMP(Game_OptionsMenuInit));
 REX_EXTERN(MGR_IMP(Game_OptionsMenuUpdate));
 REX_EXTERN(MGR_IMP(Game_OptionsMenuRelease));
+REX_EXTERN(MGR_IMP(Game_OptionGroupDisableRow));
 
 namespace {
 std::atomic<bool> installed{false};
@@ -92,6 +93,22 @@ extern "C" REX_FUNC(Game_OptionsMenuInit) {
     }
   }
   std::fprintf(stderr, "[mgr-options] original OPTIONS session %u\n", session.load());
+}
+
+// Opened from the pause menu, the retail init calls this on the Display group: it
+// hides the row's third node and plays animation state 6 (greyed) on the row's
+// container node (id 7), which nothing resets. Our pages reuse that container for a
+// normal row, which drew dark (traced 2026-12-08, run grey1: the only difference between
+// the title and pause Options is playAnimation(node 7, state 6) from 82C5D058).
+// With our menu active the row is left as the title menu has it.
+extern "C" REX_FUNC(Game_OptionGroupDisableRow) {
+  static const bool keep_retail = [] {
+    const char* value = std::getenv("MGR_NATIVE_OPTIONS");
+    return value && value[0] == '0';
+  }();
+  if (keep_retail || !installed.load(std::memory_order_acquire)) {
+    MGR_IMP(Game_OptionGroupDisableRow)(ctx, base);
+  }
 }
 
 extern "C" REX_FUNC(Game_OptionsMenuUpdate) {

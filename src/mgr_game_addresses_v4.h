@@ -55,6 +55,7 @@
 #define Game_OptionGroupSelectRow sub_82C40DD8      // (group, row, selected)
 #define Game_OptionGroupSetActive sub_82C40F08      // (group, active)
 #define Game_OptionGroupExit sub_82C40728           // (menu, commit)
+#define Game_OptionGroupDisableRow sub_82C40D38     // (group): greys Display row 0
 #define Game_PlayMenuSound sub_82886A90             // shared-string argument
 #define Game_OptionsDescriptionUpdate sub_82C46620  // (description object)
 #define Game_OptionsRowHelpText sub_82C4C6A0        // (menu, row)

@@ -36,6 +36,7 @@
 #define Game_OptionGroupSelectRow sub_82C78118  // v4 82C40DD8
 #define Game_OptionGroupSetActive sub_82C78248  // v4 82C40F08
 #define Game_OptionGroupExit sub_82C77A70  // v4 82C40728
+#define Game_OptionGroupDisableRow sub_82C78078  // v4 82C40D38: same body
 #define Game_PlayMenuSound sub_828A3B38  // v4 82886A90
 #define Game_OptionsDescriptionUpdate sub_82C7E090  // v4 82C46620
 #define Game_OptionsRowHelpText sub_82C84A10  // v4 82C4C6A0: same 139 instructions
