@@ -38,8 +38,10 @@ Turn mods on or off in Options > MODS
 
 Drag a mod folder or PC mod onto the game window to install it
 Convert PC mods first with **Convert PC Mod…** in the app menu
-The first time it downloads the mod tools 
-Works on a mod folder, a `.zip`, a single `.dat`/`.dtt`, a TexMod `.tpf` pack or a PC `MGR.sav`
+The first time it downloads the mod tools (if that keeps failing, unzip `MGR-Recompiled-<version>-modtools.zip` from the GitHub release into `~/Library/Application Support/MGR-Recompiled/modtools/` and put the version, like `0.1.6`, in a file called `VERSION` there)
+Works on a mod folder, a `.zip`, a single `.dat`/`.dtt`, a TexMod `.tpf` pack or a PC `MGR.sav` (also zipped)
+Pick several at once, or a folder of packs to convert every pack in it
+A converted save is loaded the next time you open the game, your current saves are backed up first
 Converts models, animations, effects, textures and Vorbis sounds
 Not yet: physics (HKX), whole sound banks, movies, `.asi`/`.dll` mods
 TexMod textures go in at the 360 size at most, the 360 game has no memory for bigger ones
@@ -52,7 +54,7 @@ python3 tools/mods/mgr_modconv.py "<PC mod folder or .zip>"
 python3 tools/mods/mgr_modconv.py "/path/to/MGR.sav" "/path/to/MGR-360"
 ```
 
-A converted save goes in `~/Library/Application Support/MGR-Recompiled/user/` (copy `B13EBABEBABEBABE` from `MGR-360`)
+From the command line a converted save goes in `~/Library/Application Support/MGR-Recompiled/user/` (copy `B13EBABEBABEBABE` from `MGR-360`)
 Back up your saves first
 
 ## Build from source
