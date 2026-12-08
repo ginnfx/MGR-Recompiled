@@ -126,3 +126,18 @@ include("${MGR_ROOT}/cmake/MgrCompilerOptions.cmake")
 foreach(_target rexcore rexfilesystem rexui rexinput rexaudio rexruntime imgui)
     mgr_apply_compiler_options(${_target})
 endforeach()
+
+# The recompiler (rexglue codegen), for codegen fixes the shipped SDK binary lacks.
+# Needs: git -C vendor/rexglue-sdk submodule update --init --depth 1 thirdparty/inja
+#   ninja -C build-tools/rexruntime rexglue   (-> build-tools/rexruntime/bin/rexglue)
+if(EXISTS "${REXGLUE_ROOT}/thirdparty/inja/single_include/inja/inja.hpp")
+    mgr_static(disasm libdisasmrd.a)
+    function(rex_config_postfix target)
+    endfunction()
+    add_subdirectory("${REXGLUE_ROOT}/src/codegen" "${CMAKE_BINARY_DIR}/codegen" EXCLUDE_FROM_ALL)
+    add_subdirectory("${REXGLUE_ROOT}/src/rexglue" "${CMAKE_BINARY_DIR}/rexglue" EXCLUDE_FROM_ALL)
+    set_target_properties(rexglue PROPERTIES
+        BUILD_WITH_INSTALL_RPATH ON
+        INSTALL_RPATH "@loader_path/..;${SDK_LIB}"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
