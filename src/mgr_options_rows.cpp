@@ -21,12 +21,10 @@ constexpr std::string_view kXenosScales[] = {"1", "1.5", "2", "3"};
 constexpr Choice kBool[] = {{"ON", "true"}, {"OFF", "false"}};
 constexpr Choice kWindowMode[] = {
     {"WINDOWED", "windowed"}, {"BORDERLESS", "borderless"}, {"FULLSCREEN", "fullscreen"}};
-// Left and right step through these like a slider; any whole 30..240 also works from mgr.toml.
-constexpr Choice kRate[] = {
-    {"30 FPS", "30"},   {"40 FPS", "40"},   {"45 FPS", "45"},   {"50 FPS", "50"},
-    {"60 FPS", "60"},   {"75 FPS", "75"},   {"90 FPS", "90"},   {"100 FPS", "100"},
-    {"120 FPS", "120"}, {"144 FPS", "144"}, {"165 FPS", "165"}, {"240 FPS", "240"},
-    {"MATCH DISPLAY", "display"}, {"UNLOCKED", "unlocked"}};
+// Any whole 30..240, "display" and "unlocked" still work from mgr.toml. 240 is the
+// game's refresh ceiling (mgr_frame_pace::kMaxRefreshHz).
+constexpr Choice kRate[] = {{"30 FPS", "30"},   {"40 FPS", "40"},   {"60 FPS", "60"},
+                            {"120 FPS", "120"}, {"144 FPS", "144"}, {"240 FPS", "240"}};
 constexpr Choice kPacing[] = {{"LOW LATENCY", "true"}, {"COMPATIBILITY", "false"}};
 constexpr Choice kFilter[] = {{"GAME DEFAULT", "game"}, {"OFF", "off"}, {"2X", "2x"}, {"4X", "4x"}, {"8X", "8x"}, {"16X", "16x"}};
 constexpr Choice kPrecision[] = {{"HIGH (ACCURATE)", "high"}, {"FAST (RESTART REQUIRED)", "fast"}};
