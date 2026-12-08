@@ -130,13 +130,12 @@ constexpr std::string_view kControllerRow = "retail_controller";
 // Row slots per page, stacked in the retail list's three groups. System has 6;
 // Display and Audio each have 5 text slots, of which retail uses 3. Longer pages
 // scroll through them.
-// Display's first row draws dark when Options is opened from the pause menu
-// (cause not found; CHEATS, GI and LIGHT ATTACK landed there), so custom pages
-// leave that row empty and start the group at its second row.
-constexpr int kGroupRows[] = {6, 4, 5};
-constexpr int kGroupSkip[] = {0, 1, 0};
-constexpr int kGroupFirstRow[] = {0, 6, 10};
-constexpr int kVisibleRows = 15;
+// Display's first row used to draw dark from the pause menu: the retail init greys
+// it (mgr_game_options.cpp skips that call while this menu is installed).
+constexpr int kGroupRows[] = {6, 5, 5};
+constexpr int kGroupSkip[] = {0, 0, 0};
+constexpr int kGroupFirstRow[] = {0, 6, 11};
+constexpr int kVisibleRows = 16;
 // Pages that fill more than the retail 12 rows use closer rows, and sit higher,
 // so every slot fits above the button legend.
 constexpr int kRetailSlots = 12;
