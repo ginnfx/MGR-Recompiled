@@ -1,0 +1,14 @@
+--- a/src/graphics/pipeline/texture/conversion.cpp
++++ b/src/graphics/pipeline/texture/conversion.cpp
+@@ -34,8 +34,9 @@
+       memory::copy_and_swap_32_unaligned(output, input, length / 4);
+       break;
+     case xenos::Endian::k16in32:  // Swap high and low 16 bits within a 32 bit
+-                                  // word
+-      memory::copy_and_swap_16_in_32_unaligned(output, input, length);
++                                  // word. The count is in 32-bit words, not
++                                  // bytes (passing bytes wrote 4x the block).
++      memory::copy_and_swap_16_in_32_unaligned(output, input, length / 4);
+       break;
+     default:
+     case xenos::Endian::kNone:

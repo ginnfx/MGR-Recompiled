@@ -291,6 +291,12 @@ target_link_libraries(mgr_native_memory_checks PRIVATE rex::runtime)
 mgr_apply_compiler_options(mgr_native_memory_checks)
 endif()
 
+# Inline texture untile helpers checked against the runtime functions they replace.
+add_executable(mgr_texture_untile_checks EXCLUDE_FROM_ALL tests/texture_untile_test.cpp)
+target_include_directories(mgr_texture_untile_checks PRIVATE src/native)
+target_link_libraries(mgr_texture_untile_checks PRIVATE rex::runtime)
+mgr_apply_compiler_options(mgr_texture_untile_checks)
+
 # Resolve arena unit test; header-only SDK code from the patched vendor tree.
 add_executable(mgr_resolve_arena_checks EXCLUDE_FROM_ALL tests/resolve_arena_test.cpp)
 target_include_directories(mgr_resolve_arena_checks PRIVATE
@@ -451,7 +457,8 @@ set(MGR_TEST_TARGETS mgr_msaa_twin_checks mgr_resolve_arena_checks mgr_scale_rat
     mgr_scaled_texture_address_checks
     mgr_ot_key_checks mgr_lod_bias_checks mgr_options_choice_checks mgr_aa_choice_checks mgr_window_mode_checks mgr_keybind_text_checks mgr_pad_remap_checks mgr_frame_pace_checks mgr_options_confirm_checks mgr_aspect_checks mgr_display_scale_checks mgr_upscale_math_checks mgr_scaled_extent_checks mgr_bundle_paths_checks mgr_game_install_checks
     mgr_dlc_package_checks mgr_mods_checks mgr_modtools_checks mgr_uninstall_checks mgr_safe_files_checks mgr_save_backup_checks mgr_rumble_checks mgr_menu_extras_checks mgr_fov_checks mgr_gyro_checks mgr_mash_checks mgr_subtitle_checks
-    mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks)
+    mgr_first_run_checks mgr_timing_checks mgr_picture_codec_checks mgr_pipeline_disk_format_checks
+    mgr_texture_untile_checks)
 if(MGR_GAME_VARIANT STREQUAL "v4")
   list(APPEND MGR_TEST_TARGETS mgr_native_math_checks mgr_native_memory_checks)
 endif()
@@ -498,6 +505,7 @@ add_test(NAME bundle_paths COMMAND mgr_bundle_paths_checks)
 add_test(NAME game_install COMMAND mgr_game_install_checks)
 add_test(NAME dlc_package COMMAND mgr_dlc_package_checks)
 add_test(NAME pipeline_disk_format COMMAND mgr_pipeline_disk_format_checks)
+add_test(NAME texture_untile COMMAND mgr_texture_untile_checks)
 foreach(_mode enabled disabled forced)
     add_test(NAME timing_${_mode} COMMAND mgr_timing_checks ${_mode})
 endforeach()
