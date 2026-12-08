@@ -28,6 +28,7 @@
 #include "gpu/device.h"
 #include "gpu/format.h"
 #include "gpu/host_resource_heap.h"
+#include "gpu/texture_untile.h"
 #include "gpu/texture_upload.h"
 
 namespace mgrn::gpu {
@@ -220,13 +221,12 @@ void UntileFace(const MirrorLayout &L, const u8 *face_src, u8 *out, int off_x,
   const int bpb = static_cast<int>(L.bytes_per_block);
   for (int by = 0; by < static_cast<int>(L.block_h); ++by) {
     for (int bx = 0; bx < static_cast<int>(L.block_w); ++bx) {
-      const i32 so =
-          tu::GetTiledOffset2D(off_x + bx, off_y + by, L.aligned_w, L.bpb_log2);
+      const i32 so = untile::TiledOffset2D(off_x + bx, off_y + by, L.aligned_w, L.bpb_log2);
       if (so < 0 || u32(so) + L.bytes_per_block > tiled_size)
         continue;
       u8 *db =
           out + size_t(by) * L.staging_row_bytes + size_t(bx) * size_t(bpb);
-      tc::CopySwapBlock(L.endian, db, face_src + so, size_t(bpb));
+      untile::SwapBlock(L.endian, db, face_src + so, size_t(bpb));
     }
   }
 }
@@ -250,7 +250,7 @@ GuestTexture *BuildVolumeMirror(const MirrorLayout &L, const u8 *src,
         u8 *db = staging.data() + size_t(z) * slice_size +
                  size_t(by) * L.staging_row_bytes +
                  size_t(bx) * L.bytes_per_block;
-        tc::CopySwapBlock(L.endian, db, src + size_t(so), L.bytes_per_block);
+        untile::SwapBlock(L.endian, db, src + size_t(so), L.bytes_per_block);
       }
     }
   }
@@ -360,13 +360,12 @@ GuestTexture *BuildMippedMirror(const MirrorLayout &L,
     dst.assign(size_t(dst_row) * size_t(lhb), 0u);
     for (int by = 0; by < lhb; ++by) {
       for (int bx = 0; bx < lwb; ++bx) {
-        const i32 so = tu::GetTiledOffset2D(i32(px) + bx, i32(py) + by,
-                                            pitch_blocks, L.bpb_log2);
+        const i32 so = untile::TiledOffset2D(i32(px) + bx, i32(py) + by, pitch_blocks, L.bpb_log2);
         if (so < 0 || u32(so) + L.bytes_per_block > sl.level_data_extent_bytes)
           continue;
         u8 *db =
             dst.data() + size_t(by) * dst_row + size_t(bx) * L.bytes_per_block;
-        tc::CopySwapBlock(L.endian, db, level_src + so, L.bytes_per_block);
+        untile::SwapBlock(L.endian, db, level_src + so, L.bytes_per_block);
       }
     }
     mip_levels.push_back(
@@ -585,8 +584,7 @@ TextureContent TextureContent::Scan(u32 guest_va) {
 
   const auto block_at = [&](u32 bx, u32 by) -> const u8* {
     if (!fetch.tiled) return src + size_t(by) * L.src_row_bytes + size_t(bx) * L.bytes_per_block;
-    const i32 offset =
-        tu::GetTiledOffset2D(i32(bx), i32(by), L.aligned_w, L.bpb_log2);
+    const i32 offset = untile::TiledOffset2D(i32(bx), i32(by), L.aligned_w, L.bpb_log2);
     return offset < 0 ? nullptr : src + size_t(offset);
   };
 
