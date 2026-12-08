@@ -120,7 +120,7 @@ constexpr float kHelpTallShift = 26.0f;
 constexpr uint32_t kSliderSegmentIds = 136, kSliderSegments = 30;
 enum class Page { Categories, Retail, Game, Video, Controls, Cheats, Mods };
 // AUDIO is the retail sound group (sliders); the retail System and Display rows
-// are on the Game and Video pages (mgr_options_rows.cpp).
+// are on the Game page (mgr_options_rows.cpp).
 constexpr const char* kCategories[] = {"GAME", "VIDEO", "AUDIO", "CONTROLS", "CHEATS", "MODS"};
 constexpr Page kCategoryPages[] = {Page::Game,     Page::Video,  Page::Retail,
                                    Page::Controls, Page::Cheats, Page::Mods};
@@ -239,7 +239,14 @@ bool Compact() { return RowCount() > kRetailSlots; }
 float SlotPitch() { return Compact() ? kCompactPitch : kCursorRowStep; }
 // Custom pages stack the three groups without the retail header gap, so every
 // row is one pitch below the last (CONTROLS to CHEATS included).
-float CustomCursorY(int slot) { return (Compact() ? kCompactShift : 0.0f) + slot * SlotPitch(); }
+// Category rows are one line, not a label over a value: the band moves up to sit on it.
+constexpr float kCategoryBandShift = -8.0f;
+float CustomCursorY(int slot) {
+  const float shift = menu.page == Page::Categories ? kCategoryBandShift
+                      : Compact()                   ? kCompactShift
+                                                    : 0.0f;
+  return shift + slot * SlotPitch();
+}
 // Fits the selection band to the row pitch so it does not overlap its neighbours.
 void ScaleCursor(uint8_t* base) {
   const uint32_t node = Node(base, menu.object, U32(base, menu.object + kCursorNode));
@@ -746,6 +753,10 @@ void RetailPage(PPCContext& ctx, uint8_t* base) {
   for (int k = 0; k < 3; ++k)
     Visible(base, menu.object, U32(base, menu.object + kGroupContainers + k * 4), k == kAudioGroup);
   ControllerDiagram(base, false);
+  // The category list says AUDIO; the retail strip says SOUND.
+  const uint32_t strip_group = menu.object + kGroupOffsets[kAudioGroup];
+  for (uint32_t id : kStripIds[kAudioGroup])
+    menu.text.Set(base, menu.object, strip_group, id, Tr("AUDIO"), 8);
   const uint32_t container =
       Node(base, menu.object, U32(base, menu.object + kGroupContainers + kAudioGroup * 4));
   if (container) {

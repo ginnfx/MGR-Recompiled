@@ -72,7 +72,8 @@ namespace {
 const Option kResetPage = {"action_reset_page", "RESET PAGE TO DEFAULTS",
                            "Press twice. Language and saved data stay as they are.", {},
                            Renderer::Any, kNoRetailByte, -1, Action::ResetPage};
-// Every graphics, video and screen option, in one scrolling page.
+// Every graphics, video and screen option, in one scrolling page. The retail Display rows
+// (captions, map, language) are on the Game page.
 const Option kVideo[] = {
     {"mgr_quality_preset", "QUALITY PRESET",
      "Sets anti-aliasing, shadows, lighting, filtering and model detail together.", kPreset,
@@ -104,10 +105,6 @@ const Option kVideo[] = {
      Renderer::Xenos},
     {"mgr_bloom", "BLOOM", "", kBool},
     {"mgr_film_grain", "FILM GRAIN", "", kBool},
-    {"retail_captions", "CAPTIONS", "", kOnIsZero, Renderer::Any, 8},
-    {"retail_map", "MAP ORIENTATION", "Which way the radar map turns.", kMap, Renderer::Any, 7},
-    {"retail_language", "LANGUAGE", "Applies when you close Options.", kLanguage, Renderer::Any, 6,
-     kKeepOnReset},
     kResetPage,
 };
 
@@ -137,6 +134,10 @@ const Option kGame[] = {
     {"mgr_fov_percent", "FIELD OF VIEW",
      "Larger sees more of the room. Applies to the main view, not shadows.", kFov,
      Renderer::Native},
+    {"retail_captions", "CAPTIONS", "", kOnIsZero, Renderer::Any, 8},
+    {"retail_map", "MAP ORIENTATION", "Which way the radar map turns.", kMap, Renderer::Any, 7},
+    {"retail_language", "LANGUAGE", "Applies when you close Options.", kLanguage, Renderer::Any, 6,
+     kKeepOnReset},
     {"mgr_hide_hud", "HIDE HUD", "Hides health, fuel and prompts, for screenshots.", kBool,
      Renderer::Native},
     {"mgr_gyro_aim", "GYRO AIM", "Aims cuts in Blade Mode with a controller's motion sensor.",
