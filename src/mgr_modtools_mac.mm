@@ -8,18 +8,25 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "mgr_bundle_paths.h"
 #include "mgr_mods_report.h"
 #include "mgr_modtools.h"
 #include "mgr_safe_files.h"
+#include "mgr_save_backup.h"
 #include "mgr_setup.h"
 
 namespace {
@@ -137,11 +144,22 @@ std::string LastLines(const std::string& text, size_t count) {
   return text.substr(start, end - start);
 }
 
+constexpr const char* kDamagedDownload = "The download is damaged (its checksum does not match). "
+                                         "Try again; if it keeps failing, unzip the "
+                                         "mod tools zip from the GitHub release into the modtools "
+                                         "folder yourself (see the README, Mods).";
+constexpr int kDownloadAttempts = 2;  // a one-off bad download is retried once without asking
+
 // Checks and unpacks the downloaded zip, then swaps it in for the old tools, so
 // a failure at any step leaves the previous state. Empty on success.
 std::string InstallZip(const fs::path& zip, const Source& source, const Context& context) {
   const auto sha = mgr_modtools::Sha256Hex(zip);
-  if (!sha || *sha != source.sha256) return "The download is damaged (its checksum does not match). Try again.";
+  if (!sha || *sha != source.sha256) {
+    std::error_code size_ec;
+    REXLOG_ERROR("Mod tools: checksum mismatch: got {} bytes, sha256 {}, wanted {}",
+                 fs::file_size(zip, size_ec), sha.value_or("unreadable"), source.sha256);
+    return kDamagedDownload;
+  }
   const fs::path dir = context.tools.dir;
   const fs::path staging = fs::path(dir).concat(".new");
   std::error_code ec;
@@ -164,6 +182,7 @@ std::string InstallZip(const fs::path& zip, const Source& source, const Context&
 @interface MgrModToolsProgress : NSObject
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic, strong) NSProgressIndicator* bar;
+@property(nonatomic, strong) NSTextField* label;
 @property(nonatomic, copy) void (^onCancel)(void);
 - (instancetype)initWithText:(NSString*)text cancellable:(BOOL)cancellable;
 - (void)cancel:(id)sender;
@@ -180,14 +199,14 @@ std::string InstallZip(const fs::path& zip, const Source& source, const Context&
                                             defer:NO];
   _window.title = @"Mod Tools";
   _window.releasedWhenClosed = NO;
-  NSTextField* label = [NSTextField labelWithString:text];
-  label.frame = NSMakeRect(kMargin, kHeight - 40, kWidth - 2 * kMargin, 20);
+  _label = [NSTextField labelWithString:text];
+  _label.frame = NSMakeRect(kMargin, kHeight - 40, kWidth - 2 * kMargin, 20);
   _bar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(kMargin, kHeight - 66, kWidth - 2 * kMargin, 16)];
   _bar.indeterminate = YES;
   _bar.minValue = 0;
   _bar.maxValue = 1;
   [_bar startAnimation:nil];
-  [_window.contentView addSubview:label];
+  [_window.contentView addSubview:_label];
   [_window.contentView addSubview:_bar];
   if (cancellable) {
     NSButton* button = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
@@ -219,80 +238,234 @@ void PickAndConvert(const Context& context);
 // What to do once the mod tools are in place.
 using AfterDownload = std::function<void(const Context&)>;
 
-void ShowConversionResult(const TaskResult& result, const fs::path& input, const fs::path& out_dir) {
-  NSString* name = ToNS(input.filename().empty() ? input.parent_path().filename().string()
-                                                 : input.filename().string());
-  std::string error;
-  const auto report = mgr_mods::ReadModconvReport(out_dir / mgr_mods::kModconvReportFile, &error);
-  const bool ran = result.status == mgr_modtools::kExitConverted || result.status == mgr_modtools::kExitSomeFailed;
-  if (!ran || !report) {
-    // out_dir is new (NewModFolder), so whatever the converter wrote before it
-    // failed goes too; a partial mod would load on the next launch.
-    std::error_code ec;
-    fs::remove_all(out_dir, ec);
-    const std::string detail = result.err.empty() ? error : LastLines(result.err, kErrorLinesShown);
-    REXLOG_ERROR("Mod tools: converting {} failed ({}): {}", input.string(), result.status, detail);
-    ShowProblem([NSString stringWithFormat:@"Could not convert %@", name], ToNS(detail));
-    return;
-  }
-  NSString* title = result.status == mgr_modtools::kExitConverted
-                        ? [NSString stringWithFormat:@"Converted %@", name]
-                        : [NSString stringWithFormat:@"Converted %@ with problems", name];
-  NSString* detail = [NSString
-      stringWithFormat:@"%@\n\nSaved as %@ in the mods folder. Restart the game to load it; turn it off in Options > Mods.",
-                       ToNS(mgr_modtools::ReportSummary(*report, kProblemsShown)),
-                       ToNS(out_dir.filename().string())];
-  if (Ask(title, detail, @[ @"OK", @"Show in Finder" ]) == NSAlertSecondButtonReturn) MgrRevealFolder(out_dir);
+constexpr const char* kStagingFolder = "convert-tmp";
+constexpr const char* kSaveKind = "save";
+constexpr const char* kTexmodKind = "texmod";
+constexpr const char* kTexmodNote =
+    "\n\nTextures are scaled to the 360 game's sizes, so an HD pack will not look sharper.";
+NSString* const kLastFolderKey = @"MGRModToolsLastFolder";
+constexpr const char* kSaveBackupSuffix = "_pc-save";
+
+// One finished conversion, ready to show.
+struct Outcome {
+  fs::path input;
+  bool ok = false;
+  bool is_save = false;
+  std::string line;    // "name: what happened", for a batch
+  std::string title;   // the dialog title for a single conversion
+  std::string detail;  // the dialog body for a single conversion
+  fs::path out_dir;    // the new mod folder; empty for a save or a failure
+};
+
+std::string InputName(const fs::path& input) {
+  return input.filename().empty() ? input.parent_path().filename().string()
+                                  : input.filename().string();
 }
 
-void Convert(const Context& context, const fs::path& input) {
-  const fs::path out_dir = mgr_modtools::NewModFolder(context.mods_root, input);
-  if (out_dir.empty()) {
-    ShowProblem(@"Cannot create the mod folder", @"Every name for this mod is taken. Rename or remove some mods.");
-    return;
-  }
+Outcome Failed(const fs::path& input, std::string detail) {
+  constexpr std::string_view kToolPrefix = "mgr_modconv: ";
+  if (detail.starts_with(kToolPrefix)) detail.erase(0, kToolPrefix.size());
+  const std::string name = InputName(input);
+  REXLOG_ERROR("Mod tools: converting {} failed: {}", input.string(), detail);
+  return {input,  false, false, name + ": not converted, " + detail, "Could not convert " + name,
+          detail, {}};
+}
+
+fs::path StagingFolder(const Context& context) {
+  static std::atomic<unsigned> counter{0};
+  return context.layout.modtools.parent_path() / kStagingFolder /
+         (std::to_string(getpid()) + "-" + std::to_string(counter++));
+}
+
+std::string SaveBackupName() {
+  char stamp[32];
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+  localtime_r(&now, &local);
+  std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H.%M.%S", &local);
+  return std::string(stamp) + kSaveBackupSuffix;
+}
+
+// Moves the finished tree to `to`, which is absent or an empty folder. Copies when a rename cannot.
+bool MoveTree(const fs::path& from, const fs::path& to, std::string* error) {
   std::error_code ec;
-  fs::create_directories(out_dir, ec);
+  fs::rename(from, to, ec);
   if (ec) {
-    ShowProblem(@"Cannot create the mod folder", ToNS(out_dir.string() + ": " + ec.message()));
+    ec.clear();
+    fs::copy(from, to, fs::copy_options::recursive, ec);
+  }
+  if (ec) *error = to.string() + ": " + ec.message();
+  return !ec;
+}
+
+std::string SummaryOf(const mgr_mods::ModconvReport& report) {
+  return mgr_modtools::ReportSummary(report, kProblemsShown);
+}
+
+std::string BatchLine(const std::string& name, const mgr_mods::ModconvReport& report,
+                      const char* what) {
+  const int problems = report.failed + report.partial;
+  return name + ": " + what +
+         (problems > 0 ? " with " + std::to_string(problems) + " problems" : "");
+}
+
+// A converted save is staged as a backup and restored at the next launch, before the game reads its
+// saves: the running game cannot write over it, and the current saves are backed up first.
+Outcome InstallSave(const Context& context, const fs::path& input, const fs::path& staging,
+                    const mgr_mods::ModconvReport& report) {
+  const std::string name = InputName(input);
+  const std::string backup = SaveBackupName();
+  std::error_code ec;
+  fs::remove(staging / mgr_mods::kModconvReportFile, ec);
+  fs::create_directories(mgr_backup::BackupsDir(context.layout.user), ec);
+  std::string error;
+  if (!MoveTree(staging, mgr_backup::BackupsDir(context.layout.user) / backup, &error))
+    return Failed(input, error);
+  if (!mgr_backup::RequestRestore(context.layout.user, backup))
+    return Failed(input, "the save held nothing the game can load (all three slots empty?)");
+  const std::string detail = SummaryOf(report) +
+                             "\n\nQuit the game and open it again to load this save. Your current "
+                             "saves are backed up first; "
+                             "Restore Save Backup… in the app menu puts them back.";
+  return {input,  true, true, BatchLine(name, report, "save ready"), "Converted " + name,
+          detail, {}};
+}
+
+Outcome InstallMod(const Context& context, const fs::path& input, const fs::path& staging,
+                   const mgr_mods::ModconvReport& report) {
+  const std::string name = InputName(input);
+  const fs::path out_dir = mgr_modtools::NewModFolder(context.mods_root, input);
+  if (out_dir.empty())
+    return Failed(input, "every name for this mod is taken. Rename or remove some mods.");
+  std::error_code ec;
+  fs::create_directories(out_dir, ec);  // reserves the name
+  std::string error;
+  if (ec || !MoveTree(staging, out_dir, &error)) {
+    fs::remove_all(out_dir, ec);
+    return Failed(input, ec ? out_dir.string() + ": " + ec.message() : error);
+  }
+  const bool clean = report.failed == 0 && report.partial == 0;
+  const std::string detail =
+      SummaryOf(report) + (report.input_kind == kTexmodKind ? kTexmodNote : "") + "\n\nSaved as " +
+      out_dir.filename().string() +
+      " in the mods folder. Restart the game to load it; turn it off in Options > Mods.";
+  return {input,
+          true,
+          false,
+          BatchLine(name, report, "converted"),
+          "Converted " + name + (clean ? "" : " with problems"),
+          detail,
+          out_dir};
+}
+
+// Background queue only. Converts into a staging folder, then files the result by what the
+// converter says it read: a save goes to the save backups, anything else becomes a mod folder. A
+// failure leaves nothing behind, since a partial mod would load on the next launch.
+Outcome ConvertOne(const Context& context, const fs::path& input) {
+  const fs::path staging = StagingFolder(context);
+  std::error_code ec;
+  fs::create_directories(staging, ec);
+  const auto args = mgr_modtools::ConverterArgs(input, staging, context.layout.game / "media");
+  const TaskResult result = RunTask(context.tools.executable, args);
+  std::string error;
+  const auto report = mgr_mods::ReadModconvReport(staging / mgr_mods::kModconvReportFile, &error);
+  const bool ran = result.status == mgr_modtools::kExitConverted ||
+                   result.status == mgr_modtools::kExitSomeFailed;
+  Outcome outcome;
+  if (!ran || !report) {
+    outcome = Failed(input, result.err.empty() ? error : LastLines(result.err, kErrorLinesShown));
+  } else if (report->input_kind == kSaveKind) {
+    outcome = InstallSave(context, input, staging, *report);
+  } else {
+    outcome = InstallMod(context, input, staging, *report);
+  }
+  fs::remove_all(staging, ec);
+  return outcome;
+}
+
+void ShowOutcomes(const std::vector<Outcome>& outcomes, const fs::path& mods_root) {
+  const bool any_save =
+      std::any_of(outcomes.begin(), outcomes.end(), [](const Outcome& o) { return o.is_save; });
+  if (outcomes.size() == 1) {
+    const Outcome& one = outcomes.front();
+    if (!one.ok) return ShowProblem(ToNS(one.title), ToNS(one.detail));
+    const bool reveal = !one.out_dir.empty();
+    const auto answer =
+        Ask(ToNS(one.title), ToNS(one.detail), reveal ? @[ @"OK", @"Show in Finder" ] : @[ @"OK" ]);
+    if (reveal && answer == NSAlertSecondButtonReturn) MgrRevealFolder(one.out_dir);
     return;
   }
-  NSString* text = [NSString stringWithFormat:@"Converting %@…", ToNS(out_dir.filename().string())];
-  MgrModToolsProgress* progress = [[MgrModToolsProgress alloc] initWithText:text cancellable:NO];
-  const auto args = mgr_modtools::ConverterArgs(input, out_dir, context.layout.game / "media");
-  const fs::path program = context.tools.executable;
+  const size_t done = size_t(
+      std::count_if(outcomes.begin(), outcomes.end(), [](const Outcome& o) { return o.ok; }));
+  std::string lines;
+  for (const Outcome& outcome : outcomes) lines += (lines.empty() ? "" : "\n") + outcome.line;
+  lines += "\n\nEach mod folder has a modconv-report.json with the details.";
+  if (any_save)
+    lines += "\nQuit the game and open it again to load the converted save.";
+  else
+    lines += "\nRestart the game to load them; turn them off in Options > Mods.";
+  NSString* title = [NSString stringWithFormat:@"Converted %zu of %zu", done, outcomes.size()];
+  const auto style = done == outcomes.size() ? NSAlertStyleInformational : NSAlertStyleWarning;
+  if (Ask(title, ToNS(lines), @[ @"OK", @"Show Mods Folder" ], style) == NSAlertSecondButtonReturn)
+    MgrRevealFolder(mods_root);
+}
+
+// Converts each input in turn behind one progress window, then shows one result.
+void ConvertAll(const Context& context, const std::vector<fs::path>& inputs) {
+  if (inputs.empty()) return;
+  MgrModToolsProgress* progress = [[MgrModToolsProgress alloc] initWithText:@"Converting…"
+                                                                cancellable:NO];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    const TaskResult result = RunTask(program, args);
+    std::vector<Outcome> outcomes;
+    for (size_t n = 0; n < inputs.size(); ++n) {
+      NSString* text = [NSString stringWithFormat:@"Converting %zu of %zu: %@…", n + 1,
+                                                  inputs.size(), ToNS(InputName(inputs[n]))];
+      dispatch_async(dispatch_get_main_queue(), ^{
+        progress.label.stringValue = text;
+      });
+      outcomes.push_back(ConvertOne(context, inputs[n]));
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
       [progress close];
-      ShowConversionResult(result, input, out_dir);
+      ShowOutcomes(outcomes, context.mods_root);
     });
   });
 }
 
-bool IsPcSave(const fs::path& input) {
-  NSString* extension = ToNS(input.extension().string()).lowercaseString;
-  return [extension isEqualToString:@".sav"];
-}
-
 void PickAndConvert(const Context& context) {
   NSOpenPanel* panel = [NSOpenPanel openPanel];
-  panel.message = @"Pick a PC mod: a mod folder, a .zip, a .dat or .dtt file, or a TexMod .tpf pack";
+  panel.message =
+      @"Pick PC mods or saves: mod folders, .zip, .dat or .dtt files, TexMod .tpf packs, MGR.sav. "
+      @"A folder of packs converts every pack in it";
   panel.prompt = @"Convert";
   panel.canChooseFiles = YES;
   panel.canChooseDirectories = YES;
-  panel.allowsMultipleSelection = NO;
-  if ([panel runModal] != NSModalResponseOK || !panel.URL) return;
-  const fs::path input = panel.URL.path.fileSystemRepresentation;
-  if (IsPcSave(input)) {
-    ShowProblem(@"PC saves are not converted here",
-                @"Convert MGR.sav with tools/mods/mgr_modconv.py from a source checkout (see the README).");
-    return;
-  }
-  Convert(context, input);
+  panel.allowsMultipleSelection = YES;
+  NSString* last = [NSUserDefaults.standardUserDefaults stringForKey:kLastFolderKey];
+  const BOOL last_exists = last && [NSFileManager.defaultManager fileExistsAtPath:last];
+  panel.directoryURL = last_exists
+                           ? [NSURL fileURLWithPath:last isDirectory:YES]
+                           : [NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory
+                                                                  inDomains:NSUserDomainMask]
+                                 .firstObject;
+  if ([panel runModal] != NSModalResponseOK || panel.URLs.count == 0) return;
+  [NSUserDefaults.standardUserDefaults setObject:panel.URL.URLByDeletingLastPathComponent.path
+                                          forKey:kLastFolderKey];
+  std::vector<fs::path> picked;
+  for (NSURL* url in panel.URLs) picked.emplace_back(url.path.fileSystemRepresentation);
+  // Walking a picked folder stays off the main thread.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    std::vector<fs::path> inputs;
+    for (const fs::path& path : picked)
+      for (fs::path& input : mgr_modtools::ExpandPicked(path)) inputs.push_back(std::move(input));
+    dispatch_async(dispatch_get_main_queue(), ^{
+      ConvertAll(context, inputs);
+    });
+  });
 }
 
-void Download(const Context& context, const Source& source, const AfterDownload& after) {
+void Download(const Context& context, const Source& source, const AfterDownload& after,
+              int attempt = 1) {
   NSString* text = [NSString stringWithFormat:@"Downloading the mod tools (%s)…", kDownloadSize];
   MgrModToolsProgress* progress = [[MgrModToolsProgress alloc] initWithText:text cancellable:YES];
   __block NSURLSessionDownloadTask* task = nil;
@@ -304,6 +477,8 @@ void Download(const Context& context, const Source& source, const AfterDownload&
           if (error) {
             problem = error.code == NSURLErrorCancelled ? "" : error.localizedDescription.UTF8String;
           } else if (http && http.statusCode != 200) {
+            REXLOG_ERROR("Mod tools: {} answered {}", source.url.absoluteString.UTF8String,
+                         (int)http.statusCode);
             problem = "The server answered " + std::to_string(http.statusCode) + ".";
           } else {
             problem = InstallZip(location.path.fileSystemRepresentation, source, context);  // before location goes
@@ -312,6 +487,10 @@ void Download(const Context& context, const Source& source, const AfterDownload&
           dispatch_async(dispatch_get_main_queue(), ^{
             [progress close];
             if (cancelled) return;
+            if (problem == kDamagedDownload && attempt < kDownloadAttempts) {
+              REXLOG_WARN("Mod tools: retrying the download");
+              return Download(context, source, after, attempt + 1);
+            }
             if (!problem.empty()) {
               REXLOG_ERROR("Mod tools: download failed: {}", problem);
               ShowProblem(@"Could not get the mod tools", ToNS(problem));
@@ -382,32 +561,60 @@ void CopyModFolder(const Context& context, const fs::path& input) {
   });
 }
 
-void ConvertDropped(const Context& context, const fs::path& input) {
-  if (mgr_modtools::IsInstalled(context.tools, context.app_version)) return Convert(context, input);
-  OfferDownload(context, [input](const Context& ready) { Convert(ready, input); });
+void ConvertDropped(const Context& context, const std::vector<fs::path>& inputs) {
+  if (mgr_modtools::IsInstalled(context.tools, context.app_version))
+    return ConvertAll(context, inputs);
+  OfferDownload(context, [inputs](const Context& ready) { ConvertAll(ready, inputs); });
 }
 
-void HandleDrop(const Context& context, const fs::path& input, mgr_modtools::DropKind kind) {
-  switch (kind) {
-    case mgr_modtools::DropKind::kModFolder: return CopyModFolder(context, input);
-    case mgr_modtools::DropKind::kConvert: return ConvertDropped(context, input);
-    case mgr_modtools::DropKind::kPcSave:
-      return ShowProblem(@"PC saves are not converted here",
-                         @"Convert MGR.sav with tools/mods/mgr_modconv.py from a source checkout "
-                         @"(see the README).");
-    case mgr_modtools::DropKind::kUnsupported:
-      return ShowProblem(@"This is not a mod the game can load",
-                         @"Drop a mod folder, a .zip, a .dat or .dtt file, or a TexMod .tpf pack.");
+constexpr double kDropGatherSeconds = 0.3;  // dropping several files delivers one event per file
+constexpr size_t kNamesShown = 3;
+
+// What a drop holds: ready mod folders to copy, packs and saves to convert, and the rest.
+struct DropPlan {
+  std::vector<fs::path> folders, converts, unsupported;
+};
+
+// Classifying walks the dropped folders, so this stays off the main thread.
+DropPlan PlanDrop(const std::vector<fs::path>& dropped) {
+  using mgr_modtools::DropKind;
+  DropPlan plan;
+  for (const fs::path& input : dropped) {
+    switch (mgr_modtools::ClassifyDrop(input)) {
+      case DropKind::kModFolder: plan.folders.push_back(input); continue;
+      case DropKind::kConvert:
+      case DropKind::kPcSave: plan.converts.push_back(input); continue;
+      case DropKind::kUnsupported: break;
+    }
+    // A folder of packs is not a mod itself: it converts every pack inside.
+    const auto packs = mgr_modtools::ExpandPicked(input);
+    if (!packs.empty() && packs.front() != input)
+      plan.converts.insert(plan.converts.end(), packs.begin(), packs.end());
+    else
+      plan.unsupported.push_back(input);
   }
+  return plan;
 }
 
-// Classifying walks the dropped folder, so it stays off the main thread.
-void InstallDropped(const fs::path& input) {
+void ShowUnsupported(const std::vector<fs::path>& items) {
+  std::string names;
+  for (size_t i = 0; i < items.size() && i < kNamesShown; ++i)
+    names += (i ? ", " : "") + InputName(items[i]);
+  if (items.size() > kNamesShown)
+    names += " and " + std::to_string(items.size() - kNamesShown) + " more";
+  ShowProblem(@"Not something the game can load",
+              ToNS(names + "\n\nDrop a mod folder, .zip, .dat or .dtt, a TexMod .tpf, a PC save, "
+                           "or a folder of packs."));
+}
+
+void InstallDropped(std::vector<fs::path> dropped) {
   const Context context = CurrentContext();
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    const auto kind = mgr_modtools::ClassifyDrop(input);
+    const DropPlan plan = PlanDrop(dropped);
     dispatch_async(dispatch_get_main_queue(), ^{
-      HandleDrop(context, input, kind);
+      for (const fs::path& folder : plan.folders) CopyModFolder(context, folder);
+      if (!plan.converts.empty()) ConvertDropped(context, plan.converts);
+      if (!plan.unsupported.empty()) ShowUnsupported(plan.unsupported);
     });
   });
 }
@@ -423,10 +630,17 @@ void MgrConvertPcMod() {
 }
 
 void MgrInstallDroppedMod(const std::filesystem::path& input) {
+  static std::vector<fs::path> gathered;  // main thread only
   const fs::path dropped = input;
   // Not from inside the event handler: the dialogs run their own event loop.
   dispatch_async(dispatch_get_main_queue(), ^{
-    InstallDropped(dropped);
+    const bool first = gathered.empty();
+    gathered.push_back(dropped);
+    if (!first) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(kDropGatherSeconds * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                     InstallDropped(std::exchange(gathered, {}));
+                   });
   });
 }
 
