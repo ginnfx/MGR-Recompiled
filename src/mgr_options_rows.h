@@ -39,8 +39,6 @@ extern const std::span<const Choice> kScale;
 
 // The rows that apply to this run's renderer (fixed at launch), computed once.
 std::span<const Option> VideoRows();
-// VideoRows() without the rows that only work with MSAA on.
-std::span<const Option> VideoRowsWithoutMsaa();
 std::span<const Option> GameRows();
 std::span<const Option> CheatRows();
 // Keyboard and mouse binds (keybind_* cvars, rows with no choices), then the

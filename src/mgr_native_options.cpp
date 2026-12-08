@@ -8,6 +8,7 @@
 #include "mgr_aa_choice.h"
 #include "mgr_crash_export.h"
 #include "mgr_options_i18n.h"
+#include "mgr_option_locks.h"
 #include "mgr_quality_preset.h"
 #include "mgr_keybind_text.h"
 #include "mgr_mods.h"
@@ -323,9 +324,7 @@ void RefreshMods() {
 }
 std::span<const Option> Options() {
   switch (menu.page) {
-    case Page::Video:
-      return rex::cvar::GetFlagByName("mgr_msaa") == "0" ? mgr_options_rows::VideoRowsWithoutMsaa()
-                                                         : mgr_options_rows::VideoRows();
+    case Page::Video: return mgr_options_rows::VideoRows();
     case Page::Game: return mgr_options_rows::GameRows();
     case Page::Controls: return mgr_options_rows::ControlRows();
     case Page::Cheats: return mgr_options_rows::CheatRows();
@@ -381,6 +380,19 @@ std::string OptionValue(const Option& option) {
     return mgr_window_mode::ValueOf(rex::cvar::GetFlagByName("fullscreen"),
                                     rex::cvar::GetFlagByName("mgr_fullscreen_spaces"));
   return rex::cvar::GetFlagByName(option.key);
+}
+// A row's value by key: the Game and Video rows (retail bytes included), else a cvar.
+std::string ValueByKey(std::string_view key) {
+  for (const auto rows : {mgr_options_rows::GameRows(), mgr_options_rows::VideoRows()})
+    for (const auto& option : rows)
+      if (std::string_view(option.key) == key) return OptionValue(option);
+  return rex::cvar::GetFlagByName(std::string(key));
+}
+// Why a row cannot be changed right now (mgr_option_locks.h), or empty. Only the settings pages
+// lock.
+std::string_view LockReason(const Option& option) {
+  if (menu.page != Page::Video && menu.page != Page::Game) return {};
+  return mgr_option_locks::Reason(option.key, ValueByKey);
 }
 // Sets a row's cvar (both cvars for ANTI-ALIASING). True when anything changed.
 bool SetOptionValue(std::string_view key, std::string_view value) {
@@ -455,6 +467,7 @@ std::string Value(const Option& option) {
     if (menu.binding_row >= 0 && Options()[menu.binding_row].key == option.key) return "PRESS A KEY";
     return mgr_keybind_text::Display(rex::cvar::GetFlagByName(option.key));
   }
+  if (!LockReason(option).empty()) return "LOCKED";
   const auto value = OptionValue(option);
   const int index = ChoiceIndex(option.choices, value);
   return index >= 0 ? option.choices[index].label : value;
@@ -625,6 +638,9 @@ void Labels(uint8_t* base) {
         !mgrn::MgrNativeUpscalerActive() && rex::cvar::GetFlagByName("mgr_msaa") != "0")
       wrapped = "Off: needs MetalFX, or anti-aliasing off.";
   }
+  if (menu.page != Page::Categories && menu.row < int(Options().size()))
+    if (const auto reason = LockReason(Options()[menu.row]); !reason.empty())
+      wrapped = "Locked. " + std::string(reason);
   if (menu.page == Page::Controls) wrapped = ControlsHelp(wrapped);
   size_t start = 0;
   while (wrapped.size() - start > kHelpWidth) {
@@ -1096,6 +1112,7 @@ void AdjustOption(PPCContext& ctx, uint8_t* base, bool right) {
   }
   if (menu.row >= int(Options().size()) || Options()[menu.row].choices.empty()) return;
   const auto& option = Options()[menu.row];
+  if (!LockReason(option).empty()) return Sound(ctx, base, kSoundBack);
   const bool deferred = IsDeferred(option);
   const std::string current = OptionValue(option);
   const size_t i = size_t(std::max(0, ChoiceIndex(option.choices, current)));

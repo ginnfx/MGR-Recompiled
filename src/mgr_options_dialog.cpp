@@ -2,6 +2,7 @@
 #include "mgr_game_options.h"
 #include "mgr_key_labels.h"
 #include "mgr_menu_fonts.h"
+#include "mgr_option_locks.h"
 #include "mgr_settings.h"
 
 #include <rex/cvar.h>
@@ -746,8 +747,14 @@ void MgrOptionsDialog::PollController(ImGuiIO& io) {
 bool MgrOptionsDialog::DrawKeyboard() {
   bool changed = DrawSection("KEYBOARD / MOUSE", kControls);
   float sensitivity = std::strtof(rex::cvar::GetFlagByName("mnk_sensitivity").c_str(), nullptr);
+  const std::string_view locked = mgr_option_locks::Reason(
+      "mnk_sensitivity",
+      [](std::string_view key) { return rex::cvar::GetFlagByName(std::string(key)); });
+  ImGui::BeginDisabled(!locked.empty());
   if (ImGui::SliderFloat("Mouse sensitivity", &sensitivity, 0.01f, 10.0f, "%.2f"))
     changed |= rex::cvar::SetFlagByName("mnk_sensitivity", std::to_string(sensitivity));
+  ImGui::EndDisabled();
+  if (!locked.empty()) ImGui::TextDisabled("Locked. %.*s", int(locked.size()), locked.data());
   ImGui::TextWrapped("Hold Blade Mode and use the camera direction keys for free-angle cutting. "
                      "Action names below follow controller Type A; the System page retains "
                      "the game's controller layout selector.");
