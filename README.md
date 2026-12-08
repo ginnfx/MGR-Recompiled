@@ -77,11 +77,12 @@ git clone https://github.com/ginnfx/MGR-Recompiled.git
 cd MGR-Recompiled
 git clone https://github.com/rexglue/rexglue-sdk.git vendor/rexglue-sdk
 git -C vendor/rexglue-sdk checkout bd833a2
-for p in xenos-gpu-mgr rexglue-macos-message-box rexglue-stfs-damaged-package rexglue-vfs-longest-mount rexglue-host-dir-order rexglue-mnk-pc-keys rexglue-vblank-catchup rexglue-pad-remap rexglue-arm-waits rexglue-cs-spin-cap rexglue-const-vector-masks rexglue-swap16in32-length; do
+for p in xenos-gpu-mgr rexglue-macos-message-box rexglue-stfs-damaged-package rexglue-vfs-longest-mount rexglue-host-dir-order rexglue-mnk-pc-keys rexglue-vblank-catchup rexglue-pad-remap rexglue-arm-waits rexglue-cs-spin-cap rexglue-const-vector-masks rexglue-swap16in32-length rexglue-fp-convert-helpers rexglue-codegen-fpcr-neutral; do
   git -C vendor/rexglue-sdk apply "../../patches/$p.patch"
 done
 patch -p1 -d tools/sdk/mac-arm64 < patches/rexglue-const-vector-masks.patch
-git -C vendor/rexglue-sdk submodule update --init --depth 1 thirdparty/cli11 thirdparty/imgui thirdparty/FFmpeg thirdparty/libmspack
+patch -p1 -d tools/sdk/mac-arm64 < patches/rexglue-fp-convert-helpers.patch
+git -C vendor/rexglue-sdk submodule update --init --depth 1 thirdparty/cli11 thirdparty/imgui thirdparty/FFmpeg thirdparty/libmspack thirdparty/inja
 git clone https://github.com/KhronosGroup/glslang.git vendor/glslang
 git -C vendor/glslang checkout f4f1d8a
 ```
@@ -89,7 +90,8 @@ git -C vendor/glslang checkout f4f1d8a
 ### Build and run
 
 ```sh
-tools/sdk/mac-arm64/bin/rexglue codegen mgr_manifest.toml
+scripts/build-runtime.sh
+build-tools/rexruntime/bin/rexglue codegen mgr_manifest.toml
 scripts/build-optimized.sh
 scripts/run.sh
 ```
