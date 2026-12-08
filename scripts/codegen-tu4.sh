@@ -37,4 +37,6 @@ restore() {
 }
 trap restore EXIT
 
-tools/sdk/mac-arm64/bin/rexglue codegen mgr_manifest_tu4.toml --ignore-stamp "$@"
+REXGLUE=build-tools/rexruntime/bin/rexglue  # patched recompiler (scripts/build-runtime.sh)
+[[ -x "$REXGLUE" ]] || REXGLUE=tools/sdk/mac-arm64/bin/rexglue
+"$REXGLUE" codegen mgr_manifest_tu4.toml --ignore-stamp "$@"

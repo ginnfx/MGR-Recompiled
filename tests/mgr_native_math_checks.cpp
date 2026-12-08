@@ -35,13 +35,17 @@ void Check(const Case& test, Memory& initial, uint32_t dst, uint32_t src,
   ca.r14.u64 = 0x123456789abcdef0; ca.r31.u64 = 0x9988776655443322;
   cb = ca;
   test.original(ca, a.bytes.data());
-  const uint32_t oracle_fp = ca.fpscr.getcsr() & rex::ppc::FPSCRRegister::GuestMask;
+  // The flush mode at return is not compared: generated code treats it as
+  // unknown after every call and sets it again before it matters.
+  constexpr uint32_t kCompared =
+      rex::ppc::FPSCRRegister::GuestMask & ~uint32_t(rex::ppc::FPSCRRegister::FlushMask);
+  const uint32_t oracle_fp = ca.fpscr.getcsr() & kCompared;
   cb.fpscr.setcsr(cb.fpscr.csr);
   if (!MgrRunNativeMath(test.op, cb, b.bytes.data())) {
     ++fallbacks[unsigned(test.op)];
     test.original(cb, b.bytes.data());
   }
-  const uint32_t native_fp = cb.fpscr.getcsr() & rex::ppc::FPSCRRegister::GuestMask;
+  const uint32_t native_fp = cb.fpscr.getcsr() & kCompared;
   // Red-zone scratch is not a return value. All other memory, including guards,
   // inputs and overlapping output, must match byte for byte.
   std::copy_n(a.bytes.data() + kSp - 256, 256, b.bytes.data() + kSp - 256);
