@@ -3,6 +3,7 @@
 //
 //   <frame> press <BUTTON[+BUTTON...]> [hold_frames=4]
 //   <frame> stick <lx> <ly> [hold_frames=4]       left stick, -32768..32767 (live too)
+//   <frame> rstick <rx> <ry> [hold_frames=4]      right stick, Blade Mode cuts (live too)
 //   <frame> key <SDL scancode name> [hold_frames=4] keyboard, e.g. Return, Down
 //   <frame> capture <name>                         <name>-<frame>.ppm in MGR_CAPTURE_DIR
 //                                                  (the image presented before <frame>)
@@ -59,7 +60,19 @@ REXCVAR_DEFINE_INT32(mgr_hold_to_mash_buttons, kMashDefaultMask, "MGR/Accessibil
 
 namespace {
 
-enum class Action { kPress, kStick, kKey, kCapture, kMark, kSet, kSave, kQuit, kMem, kFocus };
+enum class Action {
+  kPress,
+  kStick,
+  kRightStick,
+  kKey,
+  kCapture,
+  kMark,
+  kSet,
+  kSave,
+  kQuit,
+  kMem,
+  kFocus
+};
 
 struct Event {
   uint64_t frame;
@@ -127,10 +140,10 @@ bool ParseAction(std::istringstream& in, Event& e) {
     if (!(in >> e.hold)) e.hold = kDefaultHold;
     return e.scancode != SDL_SCANCODE_UNKNOWN;
   }
-  if (verb == "stick") {
+  if (verb == "stick" || verb == "rstick") {
     int lx, ly;
     if (!(in >> lx >> ly) || lx < -32768 || lx > 32767 || ly < -32768 || ly > 32767) return false;
-    e.action = Action::kStick;
+    e.action = verb == "rstick" ? Action::kRightStick : Action::kStick;
     e.lx = int16_t(lx);
     e.ly = int16_t(ly);
     if (!(in >> e.hold)) e.hold = kDefaultHold;
@@ -238,6 +251,8 @@ struct Script {
   std::atomic<uint64_t> live_buttons_until{0};
   std::atomic<uint32_t> live_stick{0};  // lx in the low 16 bits, ly in the high 16 bits
   std::atomic<uint64_t> live_stick_until{0};
+  std::atomic<uint32_t> live_right_stick{0};  // same packing as live_stick
+  std::atomic<uint64_t> live_right_stick_until{0};
   bool focus_sent = false;
 
   Script() {
@@ -277,20 +292,39 @@ struct GamepadOverride {
   uint32_t buttons = 0;
   bool has_stick = false;
   int16_t lx = 0, ly = 0;
+  bool has_right_stick = false;
+  int16_t rx = 0, ry = 0;
 };
+
+// Live stick values pack x in the low 16 bits and y in the high 16 bits.
+uint32_t PackStick(int16_t x, int16_t y) {
+  return uint32_t(uint16_t(x)) | uint32_t(uint16_t(y)) << 16;
+}
+
+void UnpackStick(uint32_t packed, int16_t& x, int16_t& y) {
+  x = int16_t(packed & 0xFFFF);
+  y = int16_t(packed >> 16);
+}
 
 GamepadOverride ScriptedGamepad(const Script& s, uint64_t frame) {
   GamepadOverride out;
   if (frame < s.live_buttons_until.load()) out.buttons = s.live_buttons.load();
   if (frame < s.live_stick_until.load()) {
-    const uint32_t stick = s.live_stick.load();
     out.has_stick = true;
-    out.lx = int16_t(stick & 0xFFFF);
-    out.ly = int16_t(stick >> 16);
+    UnpackStick(s.live_stick.load(), out.lx, out.ly);
+  }
+  if (frame < s.live_right_stick_until.load()) {
+    out.has_right_stick = true;
+    UnpackStick(s.live_right_stick.load(), out.rx, out.ry);
   }
   for (const Event& e : s.events) {
     if (frame < e.frame || frame >= e.frame + e.hold) continue;
     if (e.action == Action::kPress) out.buttons |= e.buttons;
+    if (e.action == Action::kRightStick) {
+      out.has_right_stick = true;
+      out.rx = e.lx;
+      out.ry = e.ly;
+    }
     if (e.action == Action::kStick) {
       out.has_stick = true;
       out.lx = e.lx;
@@ -341,6 +375,8 @@ constexpr uint32_t kStateTriggerLeftOffset = 6;  // XINPUT_GAMEPAD bLeftTrigger
 constexpr uint32_t kStateTriggerRightOffset = 7;
 constexpr uint32_t kStateThumbLxOffset = 8;
 constexpr uint32_t kStateThumbLyOffset = 10;
+constexpr uint32_t kStateThumbRxOffset = 12;
+constexpr uint32_t kStateThumbRyOffset = 14;
 constexpr uint32_t kStateSize = 16;
 
 }  // namespace
@@ -451,8 +487,11 @@ void PollCommand(Script& s, uint64_t frame, bool& quit) {
     s.live_buttons.store(e.buttons);
     s.live_buttons_until.store(frame + e.hold);
   } else if (e.action == Action::kStick) {
-    s.live_stick.store(uint32_t(uint16_t(e.lx)) | uint32_t(uint16_t(e.ly)) << 16);
+    s.live_stick.store(PackStick(e.lx, e.ly));
     s.live_stick_until.store(frame + e.hold);
+  } else if (e.action == Action::kRightStick) {
+    s.live_right_stick.store(PackStick(e.lx, e.ly));
+    s.live_right_stick_until.store(frame + e.hold);
   } else if (e.action == Action::kKey) {
     s.live_keys.push_back(std::move(e));
   } else {
@@ -531,6 +570,10 @@ extern "C" REX_FUNC(__imp__XamInputGetState) {
   if (pad.has_stick) {
     StoreGuestU16(base, state + kStateThumbLxOffset, uint16_t(pad.lx));
     StoreGuestU16(base, state + kStateThumbLyOffset, uint16_t(pad.ly));
+  }
+  if (pad.has_right_stick) {
+    StoreGuestU16(base, state + kStateThumbRxOffset, uint16_t(pad.rx));
+    StoreGuestU16(base, state + kStateThumbRyOffset, uint16_t(pad.ry));
   }
   ApplyHoldToMash(base, state + kStateButtonsOffset);
   ctx.r3.u64 = kXInputErrorSuccess;
