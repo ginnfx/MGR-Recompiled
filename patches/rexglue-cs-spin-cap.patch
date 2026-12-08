@@ -1,0 +1,23 @@
+--- a/src/kernel/xboxkrnl/xboxkrnl_rtl.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_rtl.cpp
+@@ -377,6 +377,11 @@
+ }
+ 
+ namespace {
++// Most spins before RtlEnterCriticalSection blocks. Guest spin counts are sized
++// for Xenon (MGR asks for thousands); here one spin is an `isb` of about 11 ns
++// (M2), so 128 is about 1.5 us, near the cost of blocking and waking.
++constexpr uint32_t kMaxCriticalSectionSpins = 128;
++
+ // One spin-loop pause. ARM `yield` is close to a no-op on Apple cores; `isb`
+ // stalls for a few dozen cycles, which is closer to x86 `pause`.
+ inline void SpinHint() {
+@@ -390,7 +395,7 @@
+ 
+ void RtlEnterCriticalSection_entry(ppc_ptr_t<X_RTL_CRITICAL_SECTION> cs) {
+   uint32_t cur_thread = XThread::GetCurrentThread()->guest_object();
+-  uint32_t spin_count = cs->header.absolute * 256;
++  uint32_t spin_count = std::min<uint32_t>(cs->header.absolute * 256, kMaxCriticalSectionSpins);
+ 
+   if (cs->owning_thread == cur_thread) {
+     // We already own the lock.
