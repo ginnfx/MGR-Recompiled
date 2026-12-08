@@ -29,6 +29,13 @@ inline double WidenFov(double fov, double aspect) {
   return 2.0 * std::atan(std::tan(fov * 0.5) * kGame / aspect);
 }
 
+// The menu camera (v4 sub_82989AA0: fov 0.95, near 0, far 100) is the
+// only one with a near plane under 0.01 (scene cameras use 0.1). Its layout is 2D and is
+// stretched with the rest of the 2D layer; widening it squeezed menu rows away from flat
+// sprites such as the Options selection band.
+inline constexpr double kMenuNearMax = 0.01;
+inline bool IsMenuCamera(double near_plane) { return near_plane < kMenuNearMax; }
+
 // True when the game asked for its own 16:9 picture (not a shadow map or a
 // square render to texture).
 inline bool IsGameAspect(double aspect) { return std::fabs(aspect - kGame) < 0.01; }

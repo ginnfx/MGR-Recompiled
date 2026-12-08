@@ -44,7 +44,7 @@ double MgrAspect() { return aspect.load(std::memory_order_relaxed); }
 // (matrix, f1 = vertical fov, f2 = aspect, f3 = near, f4 = far)
 extern "C" REX_FUNC(Game_PerspectiveFov) {
   const double target = MgrAspect();
-  if (mgr_aspect::IsGameAspect(ctx.f2.f64)) {
+  if (mgr_aspect::IsGameAspect(ctx.f2.f64) && !mgr_aspect::IsMenuCamera(ctx.f3.f64)) {
     ctx.f1.f64 = MgrScaleFov(ctx.f1.f64, MgrFovPercent());
     if (target != mgr_aspect::kGame) {
       ctx.f1.f64 = mgr_aspect::WidenFov(ctx.f1.f64, target);
