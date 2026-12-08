@@ -26,7 +26,7 @@ REX_EXTERN(MGR_IMP(Game_DevicePresent));
 REX_EXTERN(MGR_IMP(Game_FenceWait));
 
 REXCVAR_DEFINE_BOOL(mgr_precise_pacing, true, "MGR/Graphics",
-                    "Wait for the frame cap by sleeping, then yielding for the last 1.5 ms");
+                    "Wait for the frame cap in shrinking sleeps, then yield for the last 0.2 ms");
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -110,15 +110,22 @@ struct Samples {
 // on the traced path. Per-thread samples also avoid racing any indirect users.
 thread_local Samples samples;
 
-// sleep_until on macOS wakes up to a millisecond or more late, which shows as
-// uneven frame times under a cap; sleep to just before the slot, then yield.
-constexpr auto kSpinMargin = std::chrono::microseconds(1500);
+// macOS timers have slack of about a quarter of the requested sleep (an 8 ms
+// sleep wakes about 2 ms late), so one sleep to a fixed margin before the slot
+// either oversleeps it (60 fps: ~2.3 ms late with a 1.5 ms margin) or spins
+// for most of a short frame (~20% of a core at 240 fps). Sleep three quarters
+// of what is left until it is under 200 us, then yield for the rest.
+constexpr auto kSpinMargin = std::chrono::microseconds(200);
+constexpr int kSleepShareNumerator = 3;
+constexpr int kSleepShareDenominator = 4;
 void SleepUntil(Clock::time_point start) {
   if (!REXCVAR_GET(mgr_precise_pacing)) {
     if (start > Clock::now()) std::this_thread::sleep_until(start);
     return;
   }
-  if (start - Clock::now() > kSpinMargin) std::this_thread::sleep_until(start - kSpinMargin);
+  for (auto left = start - Clock::now(); left > kSpinMargin; left = start - Clock::now()) {
+    std::this_thread::sleep_for(left * kSleepShareNumerator / kSleepShareDenominator);
+  }
   while (Clock::now() < start) std::this_thread::yield();
 }
 
