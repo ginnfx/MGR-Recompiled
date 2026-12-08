@@ -469,11 +469,10 @@ bool Encode(const Frame &f) {
     scaler.outputTexture = output;
     scaler.inputContentWidth = f.input_width;
     scaler.inputContentHeight = f.input_height;
-    // The scaler takes the sample position within the pixel, the opposite of
-    // the shift applied to the geometry (of the four sign combinations, this
-    // one keeps the most detail on a still scene).
-    scaler.jitterOffsetX = -f.jitter_x;
-    scaler.jitterOffsetY = -f.jitter_y;
+    // The scaler takes the same pixel shift that was applied to the geometry
+    // (right and down). The opposite sign left a grid of input pixels and blur.
+    scaler.jitterOffsetX = f.jitter_x;
+    scaler.jitterOffsetY = f.jitter_y;
     scaler.motionVectorScaleX = 1.0f;
     scaler.motionVectorScaleY = 1.0f;
     scaler.depthReversed = f.depth_reversed;
