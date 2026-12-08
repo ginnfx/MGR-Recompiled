@@ -87,6 +87,26 @@ void TestDroppedItems() {
   assert(ClassifyDrop(root / "MGR.sav") == DropKind::kPcSave);
   assert(ClassifyDrop(root / "missing") == DropKind::kUnsupported);
 
+  // A folder of packs becomes its packs; a mod folder, a file and a folder with nothing to convert
+  // stay as picked.
+  Write(root / "packs" / "HD MAP.tpf", "x");
+  Write(root / "packs" / "HD SHADOW.TPF", "x");
+  Write(root / "packs" / "Saves" / "Everything.zip", "x");
+  Write(root / "packs" / "Saves" / "MGR.sav", "x");
+  Write(root / "packs" / "Saves" / "._Everything.zip", "x");  // macOS resource fork
+  Write(root / "packs" / "readme.txt", "x");
+  using mgr_modtools::ExpandPicked;
+  const auto packs = ExpandPicked(root / "packs");
+  assert(packs.size() == 4);
+  assert(packs[0] == root / "packs" / "HD MAP.tpf");
+  assert(packs[1] == root / "packs" / "HD SHADOW.TPF");
+  assert(packs[2] == root / "packs" / "Saves" / "Everything.zip");
+  assert(packs[3] == root / "packs" / "Saves" / "MGR.sav");
+  assert(ExpandPicked(root / "pc") == std::vector<fs::path>{root / "pc"});
+  assert(ExpandPicked(root / "ready") == std::vector<fs::path>{root / "ready"});
+  assert(ExpandPicked(root / "notes") == std::vector<fs::path>{root / "notes"});
+  assert(ExpandPicked(root / "pack.zip") == std::vector<fs::path>{root / "pack.zip"});
+
   std::string error;
   const fs::path mods = root / "mods";
   assert(mgr_modtools::InstallModFolder(root / "ready", mods / "ready", &error));
