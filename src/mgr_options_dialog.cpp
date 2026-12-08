@@ -89,12 +89,10 @@ struct Option {
 constexpr Choice kOnOff[] = {{"On", "true"}, {"Off", "false"}};
 constexpr Choice kFrameRate[] = {{"30 FPS", "30"},
                                  {"40 FPS (even on a 120 Hz display)", "40"},
-                                 {"50 FPS", "50"},
                                  {"60 FPS (original)", "60"},
-                                 {"90 FPS (experimental)", "90"},
                                  {"120 FPS (experimental)", "120"},
                                  {"144 FPS (experimental)", "144"},
-                                 {"Unlocked (240 Hz ceiling)", "unlocked"}};
+                                 {"240 FPS (experimental)", "240"}};
 constexpr Choice kResolution[] = {
     {"1280x720 (original)", "1"}, {"1920x1080", "1.5"}, {"2560x1440", "2"},
     {"3840x2160", "3"}};
@@ -112,7 +110,7 @@ constexpr Option kDisplay[] = {
      false},
     {"mgr_frame_rate", "Frame rate",
      "Above 60 is experimental: physics, cutscenes, Blade Mode and QTEs need verification. "
-     "Unlocked removes the host cap, with a 240 Hz guest refresh ceiling.",
+     "240 is the highest the game's refresh goes.",
      kFrameRate, false},
 };
 constexpr Option kGraphics[] = {
