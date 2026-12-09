@@ -1,6 +1,6 @@
 # Contributing
 
-PRs and bug reports are welcome, testing on Macs other than mine helps the most
+PRs, testing and bug reports are welcome
 Never commit or upload game files, ISOs or saves
 
 ## Building
@@ -22,7 +22,7 @@ SDL_MAC_BACKGROUND_APP=1 MGR_TEST_HIDDEN=1 MGR_TEST_SCRIPT=nav.txt MGR_CAPTURE_D
 
 The script format is at the top of `src/mgr_test_script.cpp`
 `<frame> capture <name>` saves a screenshot to `MGR_CAPTURE_DIR`
-For performance trust the fps on the HUD
+
 
 ## Tests
 
@@ -48,7 +48,7 @@ CI runs the last two and clang-format
 
 ## PRs
 
-Keep them small, one change each, branched from `main`
+ideally small, one change each, branched from `main`
 Commit titles like `feat: ...`, `fix: ...`, `docs: ...`
 Say what you tested and device
 Format only the lines you touch (`git clang-format`)
