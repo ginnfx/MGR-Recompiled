@@ -1,5 +1,6 @@
 Metal Gear Rising: Revengeance recompiled from the Xbox 360 version using [ReXGlue](https://github.com/rexglue/rexglue-sdk)
 WIP, most of the game plays but don't expect good performance yet
+
 No Win11 build planned since that one works fine on steam
 
 No game files included, you need your own copy of the Xbox 360 game
@@ -38,6 +39,7 @@ Turn mods on or off in Options > MODS
 
 Drag a mod folder or PC mod onto the game window to install it
 Convert PC mods first with **Convert PC Mod…** in the app menu
+
 The first time it downloads the mod tools (if that keeps failing, unzip `MGR-Recompiled-<version>-modtools.zip` from the GitHub release into `~/Library/Application Support/MGR-Recompiled/modtools/` and put the version, like `0.1.6`, in a file called `VERSION` there)
 Works on a mod folder, a `.zip`, a single `.dat`/`.dtt`, a TexMod `.tpf` pack or a PC `MGR.sav` (also zipped)
 Pick several at once, or a folder of packs to convert every pack in it
