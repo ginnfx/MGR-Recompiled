@@ -168,7 +168,7 @@ index 7b0d088..7f7d15b 100644
              mtlr_preload_dumped_shaders();   // and then mtlr_prewarm
          else
 diff --git a/win32/runtime/dsound.c b/win32/runtime/dsound.c
-index 7bceea3..d8d0be3 100644
+index 7bceea3..aaf5fa3 100644
 --- a/win32/runtime/dsound.c
 +++ b/win32/runtime/dsound.c
 @@ -8,6 +8,8 @@
@@ -193,7 +193,7 @@ index 7bceea3..d8d0be3 100644
      memset(o, 0, n * 2 * sizeof(float));
      pthread_mutex_lock(&dmu);
      for (int i = 0; i < nbufs; i++) {
-@@ -232,11 +232,61 @@ static void render(void *context, float *const *channels, uint32_t n) {
+@@ -232,18 +232,75 @@ static void render(void *context, float *const *channels, uint32_t n) {
          o[k] = o[k] > 1 ? 1 : o[k] < -1 ? -1 : o[k];
  }
  
@@ -204,6 +204,8 @@ index 7bceea3..d8d0be3 100644
 +#define STALL_NS 100000000ull   // 100 ms
 +#define CLOCK_STEP_NS 10000000ull   // 10 ms
 +#define CLOCK_CHUNK 512   // frames mixed at a time
++#define OUTPUT_RETRY_NS 1000000000ull   // a stalled output is restarted at most once a second: it comes back when the
++                                         // device does (AirPods reconnecting) or plays on the new default device
 +static uint64_t last_callback_ns;   // the host output's last callback (atomic)
 +static uint64_t now_ns(void) {
 +    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
@@ -218,6 +220,7 @@ index 7bceea3..d8d0be3 100644
 +    (void)unused;
 +    static float scratch[CLOCK_CHUNK * 2];
 +    uint64_t clock_ns = 0;   // how far the clock has moved the cursors; 0: the output is running
++    uint64_t last_retry_ns = 0;
 +    for (;;) {
 +        struct timespec step = {0, (long)CLOCK_STEP_NS};
 +        nanosleep(&step, NULL);
@@ -232,6 +235,11 @@ index 7bceea3..d8d0be3 100644
 +        if (!clock_ns) {
 +            rt_log("[dsound] the audio output stopped: keeping time without it");
 +            clock_ns = last_callback;
++        }
++        if (stream && now - last_retry_ns >= OUTPUT_RETRY_NS) {
++            host_audio_stream_stop(stream);
++            host_audio_stream_start(stream);
++            last_retry_ns = now;
 +        }
 +        uint64_t frames = (now - clock_ns) * OUT_RATE / 1000000000ull;
 +        if (frames > OUT_RATE / 4)
@@ -249,12 +257,23 @@ index 7bceea3..d8d0be3 100644
          return;
      output_started = 1;
 +    __atomic_store_n(&last_callback_ns, now_ns(), __ATOMIC_RELEASE);
++    // the stream is set before the clock thread starts, which reads it to restart a stalled output
+     stream = host_audio_stream_open(OUT_RATE, HOST_AUDIO_INTERLEAVED, render, NULL);
+-    if (!stream) {
++    if (!stream)
+         rt_log("[dsound] no audio output device");
+-        return;
+-    }
+-    if (!host_audio_stream_start(stream))
+-        rt_log("[dsound] can't start the audio output");
++    else if (!host_audio_stream_start(stream))
++        rt_log("[dsound] can't start the audio output: trying again while the game runs");
 +    pthread_t clock;
 +    if (!pthread_create(&clock, NULL, clock_thread, NULL))
 +        pthread_detach(clock);
-     stream = host_audio_stream_open(OUT_RATE, HOST_AUDIO_INTERLEAVED, render, NULL);
-     if (!stream) {
-         rt_log("[dsound] no audio output device");
+ }
+ 
+ static void add_buffer(Buffer *b) {   // under dmu
 diff --git a/win32/runtime/imports.c b/win32/runtime/imports.c
 index 518a2f6..4ab4f3c 100644
 --- a/win32/runtime/imports.c
@@ -483,10 +502,21 @@ index 7ed1803..91cf3a0 100644
  void mtlr_set_indices(uint32_t guest_addr, int bytes_per_index);
  
 diff --git a/win32/runtime/mtl_render.m b/win32/runtime/mtl_render.m
-index b3e61ee..c87c568 100644
+index b3e61ee..21b2263 100644
 --- a/win32/runtime/mtl_render.m
 +++ b/win32/runtime/mtl_render.m
-@@ -107,6 +107,14 @@ static void load_source_batches(const char *dir);
+@@ -48,7 +48,9 @@ static void wrap_guest(void *base, uint64_t size) {
+         rt_log("[mtl] couldn't wrap the guest window as a Metal buffer");
+         return;
+     }
+-    queue = [device newCommandQueueWithMaxCommandBufferCount:16];
++    // a frame can be split into many command buffers (occlusion query batches, waits on buffers the GPU still reads),
++    // and FRAMES_IN_FLIGHT frames of them may be queued
++    queue = [device newCommandQueueWithMaxCommandBufferCount:64];
+     active = 1;
+     rt_log("[mtl] %s, guest window wrapped (%llu MiB max buffer)", device.name.UTF8String,
+            (unsigned long long)(device.maxBufferLength >> 20));
+@@ -107,6 +109,14 @@ static void load_source_batches(const char *dir);
  static NSMutableDictionary<NSString *, id<MTLLibrary>> *batch_library;
  static NSMutableDictionary<NSString *, NSString *> *batch_function_name;
  static int batches_pending;
@@ -501,7 +531,7 @@ index b3e61ee..c87c568 100644
  void mtlr_load_shaders(const char *path, const Sm3ShaderInfo *table, int count) {
      if (!active)
          return;
-@@ -164,10 +172,10 @@ static int feat2(uint32_t flag) {   // rt_game.features2 (rt32.h RT_F2_*)
+@@ -164,10 +174,10 @@ static int feat2(uint32_t flag) {   // rt_game.features2 (rt32.h RT_F2_*)
  // attribute scales as a float4 per input (sm3msl scale_inputs; a float each before, which scaled the z and w that
  // Metal fills in for a SHORT2): a shader cached under the old name has the old signature and would read the scales
  // wrongly, so the folder has a new name and those shaders are converted again. It is apart for each precision too, so
@@ -515,7 +545,7 @@ index b3e61ee..c87c568 100644
  }
  static uint32_t shader_nconst(const Sm3ShaderInfo *shader, int stage) {
      // trimmed uploads only with RT_F_METAL_STATE_CACHE; RT_METAL_FULL_CONSTS (measuring) turns them off
-@@ -357,8 +365,76 @@ static MTLCompileOptions *shader_compile_options(void) {
+@@ -357,8 +367,76 @@ static MTLCompileOptions *shader_compile_options(void) {
  #endif
      return options;
  }
@@ -592,7 +622,7 @@ index b3e61ee..c87c568 100644
      if (!active || mtlr_shader_info(hash))
          return hash;
      char cache_folder[1100];
-@@ -441,7 +517,7 @@ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens) {
+@@ -441,7 +519,7 @@ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens) {
          }
      }
      pthread_mutex_unlock(&shaders_mutex);
@@ -601,7 +631,77 @@ index b3e61ee..c87c568 100644
      // batches: one library of 10000 shaders takes metallib hours to link): taken from there, a shader costs no Metal
      // compile at all.
      static NSMutableDictionary<NSString *, id<MTLLibrary>> *cache_libs;
-@@ -1773,6 +1849,7 @@ void mtlr_wait_idle(void) {
+@@ -841,6 +919,7 @@ static dispatch_semaphore_t frames_in_flight;
+ static id<MTLBuffer> rings[FRAMES_IN_FLIGHT];
+ static uint32_t ring_frame, ring_pos;
+ static id<MTLCommandBuffer> last_committed;
++static int frame_open;   // the frame being encoded holds a frames_in_flight slot, given back when its present completes
+ 
+ void mtlr_set_window(uint32_t hwnd, int width, int height) {
+     if (!active)
+@@ -936,22 +1015,34 @@ static void ensure_command_buffer(void) {
+         const char *setting = getenv("RT_METAL_TIMING");
+         timing_on = setting && atoi(setting) > 0;
+     }
+-    double wait_start = timing_on ? now_ms_early() : 0;
+-    dispatch_semaphore_wait(frames_in_flight, DISPATCH_TIME_FOREVER);
+-    if (timing_on) {
+-        double waited = now_ms_early() - wait_start;
+-        timing_wait_ms += waited;
+-        if (waited > 0.05)
+-            timing_waits++;
++    // frames in flight are counted per frame, not per command buffer: a frame split into many command buffers (MGR:
++    // ~10, its occlusion query batches) otherwise kept the GPU a fraction of a frame ahead, waiting on each other.
++    // The frame's upload ring is reused when the frame's slot comes back (its present, the last command buffer, done)
++    if (!frame_open) {
++        double wait_start = timing_on ? now_ms_early() : 0;
++        dispatch_semaphore_wait(frames_in_flight, DISPATCH_TIME_FOREVER);
++        if (timing_on) {
++            double waited = now_ms_early() - wait_start;
++            timing_wait_ms += waited;
++            if (waited > 0.05)
++                timing_waits++;
++        }
++        frame_open = 1;
++        ring_frame = (ring_frame + 1) % FRAMES_IN_FLIGHT;
++        ring_pos = 0;
+     }
+     command_buffer = [queue commandBuffer];
+     flush_uploads(command_buffer);
++}
++// the frame ends with the command buffer that presents it: its completion gives the frame's slot back
++static void end_frame_on(id<MTLCommandBuffer> presenting) {
++    if (!frame_open)
++        return;
++    frame_open = 0;
+     dispatch_semaphore_t in_flight = frames_in_flight;
+-    [command_buffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
++    [presenting addCompletedHandler:^(id<MTLCommandBuffer> done) {
+         dispatch_semaphore_signal(in_flight);
+     }];
+-    ring_frame = (ring_frame + 1) % FRAMES_IN_FLIGHT;
+-    ring_pos = 0;
+ }
+ static uint32_t ring_put(const void *data, uint32_t size) {
+     ring_pos = (ring_pos + 255) & ~255u;
+@@ -1199,7 +1290,7 @@ static void log_frame_timing(void) {
+     pthread_mutex_unlock(&gpu_mutex);
+     if (wall > 0)
+         rt_log("[mtl] timing, per frame: %.2f ms (%.0f fps); GPU busy %.2f ms (%.0f%%); %.1f command buffers; "
+-               "waited %.2f ms for a free command buffer (%d waits); waited %.2f ms for a drawable",
++               "waited %.2f ms for a frame slot (%d waits); waited %.2f ms for a drawable",
+                wall / 120, 120e3 / wall, gpu_busy / 120, 100 * gpu_busy / wall, timing_command_buffers / 120.0,
+                timing_wait_ms / 120, timing_waits, timing_drawable_ms / 120);
+     timing_wait_ms = 0;
+@@ -1246,6 +1337,7 @@ static void present_impl(int interval) {
+         copy_backbuffer_to(drawable);
+         [command_buffer presentDrawable:drawable];
+     }
++    end_frame_on(command_buffer);
+     commit_command_buffer();
+     log_frame_counts();
+ }
+@@ -1773,6 +1865,7 @@ void mtlr_wait_idle(void) {
  }
  
  // ---------------- state ----------------
@@ -609,7 +709,7 @@ index b3e61ee..c87c568 100644
  typedef struct {
      uint32_t addr, stride, rate;
  } Stream;
-@@ -1793,6 +1870,7 @@ static struct {
+@@ -1793,6 +1886,7 @@ static struct {
      int consts_dirty[2];
      int consts_lo[2];   // the lowest register changed since the last upload (INT32_MAX: none)
      int alpha_func, alpha_ref;
@@ -617,7 +717,7 @@ index b3e61ee..c87c568 100644
      uint32_t bools[2][16];
      Stream streams[16];
      uint32_t index_addr;
-@@ -1841,6 +1919,9 @@ void mtlr_set_consts(int stage, int first, const float *values, int count) {
+@@ -1841,6 +1935,9 @@ void mtlr_set_consts(int stage, int first, const float *values, int count) {
  void mtlr_set_bools(int stage, const uint32_t b[16]) {
      memcpy(bound.bools[stage], b, sizeof bound.bools[stage]);
  }
@@ -627,7 +727,7 @@ index b3e61ee..c87c568 100644
  void mtlr_set_alpha_test(int func, int ref) {
      bound.alpha_func = func;
      bound.alpha_ref = ref;
-@@ -2313,7 +2394,7 @@ void mtlr_prewarm(void) {
+@@ -2313,7 +2410,7 @@ void mtlr_prewarm(void) {
      rt_log("[mtl] building %d recorded pipelines in the background (%d skipped)", queued, skipped);
  }
  
@@ -636,7 +736,7 @@ index b3e61ee..c87c568 100644
  // background thread, then the pipelines recorded by earlier runs are built from them.
  #include <dirent.h>
  // Shaders converted while the game ran that no cache library has yet (new materials, a new map) are compiled into
-@@ -2789,6 +2870,7 @@ static struct {
+@@ -2789,6 +2886,7 @@ static struct {
      int at_set;
      Sm3AlphaTest at;
      uint8_t clip_set[2], point_set[2];
@@ -644,7 +744,7 @@ index b3e61ee..c87c568 100644
      uint32_t texk[2][16];   // texture handle * 2 + sRGB view, + 1 (0: nothing set)
      uint8_t samp_set[2][16];
      MtlSampler samp[2][16];
-@@ -3802,7 +3884,16 @@ static void bind_stage_floats(int stage, const Sm3ShaderInfo *shader) {
+@@ -3802,7 +3900,16 @@ static void bind_stage_floats(int stage, const Sm3ShaderInfo *shader) {
      static __unsafe_unretained id<MTLBuffer> last_ring[2];
      uint32_t count = shader_nconst(shader, stage);
      uint32_t offset;
@@ -662,7 +762,7 @@ index b3e61ee..c87c568 100644
          bound.consts_lo[stage] >= (int)count)
          offset = last_offset[stage];
      else {
-@@ -3861,8 +3952,11 @@ static void bind_stage_constants(int stage, const Sm3ShaderInfo *shader) {
+@@ -3861,8 +3968,11 @@ static void bind_stage_constants(int stage, const Sm3ShaderInfo *shader) {
              [encoder setVertexBytes:&planes length:sizeof planes atIndex:SM3_BUFFER_BASE + SM3_CBV_CLIP_PLANES];
          ec.clip_set[stage] = 1;
      }
@@ -676,7 +776,7 @@ index b3e61ee..c87c568 100644
          if (stage)
              [encoder setFragmentBytes:&point_args
                                 length:sizeof point_args
-@@ -4002,6 +4096,7 @@ static uint64_t draw_ns_take(void) {
+@@ -4002,6 +4112,7 @@ static uint64_t draw_ns_take(void) {
      return total;
  }
  void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
@@ -684,7 +784,7 @@ index b3e61ee..c87c568 100644
      draw_first = first;
      draw_count = count;
      draw_indexed = 0;
-@@ -4015,6 +4110,7 @@ void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
+@@ -4015,6 +4126,7 @@ void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
          draw_ns += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - started;
  }
  void mtlr_draw_indexed(int prim, uint32_t first, uint32_t count, int32_t base, uint32_t inst) {

@@ -85,9 +85,9 @@ int main(int argc, char **argv) {
         .docs_dir = "C:\\Users\\Player\\Documents",
         .image = "orig.exe",
         .steam_app_id = 235460,
-        .features = RT_F_MOUSE_GRAB | RT_F_NO_APP_NAP | RT_F_METAL_HUD | RT_F_METAL_PIPELINE_ARCHIVE |
-                    RT_F_METAL_STATE_CACHE | RT_F_COM_DSOUND_DSHOW | RT_F_GUEST_MIMALLOC | RT_F_CHDIR_GAME_DIR |
-                    RT_F_THREAD_QOS | RT_F_CENTER_WINDOW | RT_F_WM_CHAR | RT_F_SYSTEM_DLL_HANDLES,
+        .features = RT_F_MOUSE_GRAB | RT_F_NO_APP_NAP | RT_F_METAL_HUD | RT_F_METAL_2_FRAMES |
+                    RT_F_METAL_PIPELINE_ARCHIVE | RT_F_METAL_STATE_CACHE | RT_F_COM_DSOUND_DSHOW | RT_F_GUEST_MIMALLOC |
+                    RT_F_CHDIR_GAME_DIR | RT_F_THREAD_QOS | RT_F_CENTER_WINDOW | RT_F_WM_CHAR | RT_F_SYSTEM_DLL_HANDLES,
         .features2 = RT_F2_METAL_DEPTH_CLEARS | RT_F2_METAL_CONSTANT_STREAMS | RT_F2_METAL_SHORT_PIPELINE_WAIT |
                      RT_F2_WIN32_KEY_LPARAM | RT_F2_STEAM_INTERFACES | RT_F2_FULLSCREEN_ON_DISPLAY |
                      RT_F2_CURSOR_ON_ACTIVATE | RT_F2_XAUDIO2_7_COM,
