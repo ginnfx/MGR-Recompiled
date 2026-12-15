@@ -8,6 +8,7 @@
 #include "rt32.h"
 #include "mtl_render.h"
 #include "exe_check.h"
+#include "mods.h"
 #include "pc_release.h"
 #include "saves.h"
 #include "shader_seed.h"
@@ -165,6 +166,7 @@ int main(int argc, char **argv) {
     }
     saves_prepare(rt_data_dir, rt_game_dir, rt_game.steam_app_id);
     prepare_shaders();
+    mods_setup();
     mtlr_init();   // the Direct3D 9 device on Metal: before rt_init, which maps the guest window
     rt_init(image);
     rt_run();

@@ -23,6 +23,16 @@ Saves are shared with the Windows version (and Steam Cloud) when Steam has a Ste
 Otherwise they go in `~/Library/Application Support/mgr-pc-recomp/MGR/`
 The save is backed up at each launch in `save-backups/` there, the last 10 are kept
 
+## Mods
+
+Put each mod in its own folder in `~/Library/Application Support/mgr-pc-recomp/mods`, with the same paths as in `GameData`
+(`mods/my-bgm/sound/bgm/BGM.bnk`)
+- Works for files the game reads from folders: sound banks and music, movies, shaders
+- Models and textures inside the CPK archives don't load this way yet
+- Mods with `.asi` or `.dll` files can't load: they are Windows code
+- A mod listed in `mods/.disabled` (comma separated) is skipped. When two mods have the same file the first by name wins
+- `MGRPC_NO_MODS=1` turns mods off, `MGRPC_MODS_LOG=1` logs every GameData file the game asks for
+
 ## Layout
 
 `framework/` Recomp-Framework (submodule), `patches/` our changes to it

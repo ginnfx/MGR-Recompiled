@@ -11,7 +11,7 @@ GAME_EXE  = orig.exe
 APP_NAME  = MGRPC
 APP_DISPLAY = MGR-PC
 BUNDLE_ID = com.mgr-recompiled.pc
-GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c ../common/steam_library.c src/shader_seed.c ../common/exe_check.c
+GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c ../common/steam_library.c src/shader_seed.c src/mod_overlay.c src/mod_tree.c src/mods.c ../common/exe_check.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 # dxvk: the game's Direct3D 9 calls run on DXVK, for getting the game going; none: the project renders natively
@@ -65,5 +65,12 @@ test-common:
 	$(CC) -Wall -Wextra -I../common ../common/tests/test_exe_check.c ../common/exe_check.c -o $(BUILD)/test_exe_check
 	$(BUILD)/test_exe_check
 .PHONY: test-common
+
+# src/mod_overlay.c and src/mod_tree.c on their own
+test-mod-overlay:
+	@mkdir -p $(BUILD)
+	$(CC) -Wall -Wextra -Isrc tests/test_mod_overlay.c src/mod_overlay.c src/mod_tree.c -o $(BUILD)/test_mod_overlay
+	$(BUILD)/test_mod_overlay
+.PHONY: test-mod-overlay
 
 

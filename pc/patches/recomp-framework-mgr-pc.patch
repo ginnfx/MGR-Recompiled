@@ -275,13 +275,19 @@ index 7bceea3..aaf5fa3 100644
  
  static void add_buffer(Buffer *b) {   // under dmu
 diff --git a/win32/runtime/imports.c b/win32/runtime/imports.c
-index 518a2f6..4ab4f3c 100644
+index 518a2f6..b9068aa 100644
 --- a/win32/runtime/imports.c
 +++ b/win32/runtime/imports.c
-@@ -262,7 +262,26 @@ static int path_above_game_dir(const char *win, char *host_path, size_t size) {
+@@ -262,7 +262,32 @@ static int path_above_game_dir(const char *win, char *host_path, size_t size) {
  
  // The game opens files relative to its folder (nativePC\...), and its saves through SHGetFolderPath; drive
  // letters map to the game folder (C:\ -> /) only for absolute paths the game built from GetCurrentDirectory.
++// A game may send a host path elsewhere (a mods folder over the game's data): rewrite path in place
++__attribute__((weak)) void rt_game_redirect_path(char *path, size_t size) {
++    (void)path;
++    (void)size;
++}
++
 +const char *rt_current_directory(void);
  const char *rt_host_path(const char *win, char *out, size_t n) {
 +    // relative to the game's current directory once it set one (SetCurrentDirectory: MGR's "GameData\"); the
@@ -305,6 +311,13 @@ index 518a2f6..4ab4f3c 100644
      char host_path[1024];
      size_t length = 0;
      const char *rest = win;   // what's still to copy, or NULL once host_path is complete
+@@ -290,5 +315,6 @@ const char *rt_host_path(const char *win, char *out, size_t n) {
+         if (*p == '\\')
+             *p = '/';
+     ansi_to_utf8(host_path, out, n);
++    rt_game_redirect_path(out, n);
+     return out;
+ }
 diff --git a/win32/runtime/kernel32.c b/win32/runtime/kernel32.c
 index 0b75090..2396085 100644
 --- a/win32/runtime/kernel32.c
@@ -965,10 +978,10 @@ index c107d65..bf429a2 100644
      for (int k = 0; k < 24; k++) {
          uint32_t slot = c->esp + 4 * k;
 diff --git a/win32/runtime/rt32.h b/win32/runtime/rt32.h
-index 1f26f43..23da9c1 100644
+index 1f26f43..d800346 100644
 --- a/win32/runtime/rt32.h
 +++ b/win32/runtime/rt32.h
-@@ -202,6 +202,7 @@ void rt_dinput_queue_key_event(uint8_t dik, int down);
+@@ -202,10 +202,13 @@ void rt_dinput_queue_key_event(uint8_t dik, int down);
  #define RT_F2_CURSOR_ON_ACTIVATE  (1u << 12)   // cocoa: the game's cursor state is applied again when the app comes
                                                 // to the front
  #define RT_F2_STEAM_INTERFACES    (1u << 13)   // steam32: ISteamClient's GetISteam* calls return the interfaces
@@ -976,6 +989,12 @@ index 1f26f43..23da9c1 100644
  extern RtGame32 rt_game;
  
  // paths: Windows path in the game -> host path (backslashes, drive letters, the save folder)
+ const char *rt_host_path(const char *win, char *out, size_t n);
++// weak, the game may define it: rewrite a host path rt_host_path made, in place (size: the buffer)
++void rt_game_redirect_path(char *path, size_t size);
+ extern char rt_game_dir[1024], rt_data_dir[1024], rt_exe_dir[1024];
+ void rt_log_to_file(const char *name);   // not on a terminal: log to ~/Library/Logs/<name>.log (keeps 4 old ones)
+ // set before rt_init: called once with the whole guest window while it is still mapped read/write and before anything
 diff --git a/win32/runtime/xaudio2_9.c b/win32/runtime/xaudio2_9.c
 index 2a844aa..948547a 100644
 --- a/win32/runtime/xaudio2_9.c
