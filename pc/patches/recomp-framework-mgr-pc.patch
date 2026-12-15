@@ -502,7 +502,7 @@ index 7ed1803..91cf3a0 100644
  void mtlr_set_indices(uint32_t guest_addr, int bytes_per_index);
  
 diff --git a/win32/runtime/mtl_render.m b/win32/runtime/mtl_render.m
-index b3e61ee..21b2263 100644
+index b3e61ee..8af819f 100644
 --- a/win32/runtime/mtl_render.m
 +++ b/win32/runtime/mtl_render.m
 @@ -48,7 +48,9 @@ static void wrap_guest(void *base, uint64_t size) {
@@ -516,10 +516,12 @@ index b3e61ee..21b2263 100644
      active = 1;
      rt_log("[mtl] %s, guest window wrapped (%llu MiB max buffer)", device.name.UTF8String,
             (unsigned long long)(device.maxBufferLength >> 20));
-@@ -107,6 +109,14 @@ static void load_source_batches(const char *dir);
+@@ -107,6 +109,16 @@ static void load_source_batches(const char *dir);
  static NSMutableDictionary<NSString *, id<MTLLibrary>> *batch_library;
  static NSMutableDictionary<NSString *, NSString *> *batch_function_name;
  static int batches_pending;
++static NSMutableSet<NSString *> *batch_expected;   // shaders the source batches hold ("// shader <name>" lines)
++static NSString *batch_folder;   // where the batches are read from and new ones written (write_source_batches)
 +// a file in the app's Resources (for a bare binary: beside it); 0 if there is none
 +int mtlr_bundle_resource(const char *name, char *out, size_t size) {
 +    NSString *path = [[NSBundle mainBundle] pathForResource:@(name) ofType:nil];
@@ -531,7 +533,7 @@ index b3e61ee..21b2263 100644
  void mtlr_load_shaders(const char *path, const Sm3ShaderInfo *table, int count) {
      if (!active)
          return;
-@@ -164,10 +174,10 @@ static int feat2(uint32_t flag) {   // rt_game.features2 (rt32.h RT_F2_*)
+@@ -164,10 +176,10 @@ static int feat2(uint32_t flag) {   // rt_game.features2 (rt32.h RT_F2_*)
  // attribute scales as a float4 per input (sm3msl scale_inputs; a float each before, which scaled the z and w that
  // Metal fills in for a SHORT2): a shader cached under the old name has the old signature and would read the scales
  // wrongly, so the folder has a new name and those shaders are converted again. It is apart for each precision too, so
@@ -545,7 +547,62 @@ index b3e61ee..21b2263 100644
  }
  static uint32_t shader_nconst(const Sm3ShaderInfo *shader, int stage) {
      // trimmed uploads only with RT_F_METAL_STATE_CACHE; RT_METAL_FULL_CONSTS (measuring) turns them off
-@@ -357,8 +367,76 @@ static MTLCompileOptions *shader_compile_options(void) {
+@@ -217,11 +229,19 @@ static void load_source_batches(const char *folder) {
+             [names addObject:file_name];
+         }
+     }
++    NSMutableSet<NSString *> *expected = [NSMutableSet new];
++    for (NSString *source in batches)
++        for (NSString *line in [source componentsSeparatedByString:@"\n"])
++            if ([line hasPrefix:@"// shader "])
++                [expected addObject:[line substringFromIndex:10]];
+     pthread_mutex_lock(&shaders_mutex);
++    batch_folder = @(folder);
++    batch_expected = expected;
+     batches_pending = (int)batches.count;
+     // all counted before the first compile starts: a cached batch finishes at once
+     pthread_mutex_unlock(&shaders_mutex);
+     rt_log("[mtl] compiling %d shader source batches from %s", batches_pending, folder);
++    NSString *folder_path = @(folder);   // the blocks below run after the caller's buffer is gone
+     for (NSUInteger i = 0; i < batches.count; i++) {
+         NSString *source = batches[i];
+         NSString *file_name = names[i];
+@@ -238,8 +258,14 @@ static void load_source_batches(const char *folder) {
+                                batch_library[plain] = library;
+                                batch_function_name[plain] = qualified;
+                            }
+-                       else
+-                           rt_log("[mtl] %s: %s", file_name.UTF8String, error.localizedDescription.UTF8String);
++                       else {   // its shaders were skipped by mtlr_shader_add: set the batch aside for the next launch
++                           rt_log("[mtl] %s: %s (set aside)", file_name.UTF8String,
++                                  error.localizedDescription.UTF8String);
++                           NSString *path = [folder_path stringByAppendingPathComponent:file_name];
++                           [[NSFileManager defaultManager] moveItemAtPath:path
++                                                                   toPath:[path stringByAppendingString:@".failed"]
++                                                                    error:nil];
++                       }
+                        if (--batches_pending == 0)
+                            rt_log("[mtl] shader sources compiled (%.1f s)", (now_ms_early() - batches_start_ms) / 1000);
+                        pthread_cond_broadcast(&shader_compiled);
+@@ -323,8 +349,15 @@ static id<MTLFunction> function_alpha(const Sm3ShaderInfo *shader, bool on) {
+         with_alpha = [NSMutableDictionary new];
+     NSMutableDictionary<NSString *, id<MTLFunction>> *cache = on ? with_alpha : no_alpha;
+     id<MTLFunction> found = cache[name];
+-    id<MTLLibrary> library = runtime_libraries[name] ?: batch_library[name] ?: shader_library;
+-    NSString *qualified_name = batch_function_name[name] ?: name;
++    // the library the function came from, with its name there: a source batch's is namespaced ("bN::name")
++    id<MTLLibrary> library = runtime_libraries[name];
++    NSString *qualified_name = name;
++    if (!library && batch_library[name]) {
++        library = batch_library[name];
++        qualified_name = batch_function_name[name];
++    }
++    if (!library)
++        library = shader_library;
+     pthread_mutex_unlock(&shaders_mutex);
+     if (found)
+         return found;
+@@ -357,8 +390,76 @@ static MTLCompileOptions *shader_compile_options(void) {
  #endif
      return options;
  }
@@ -622,7 +679,7 @@ index b3e61ee..21b2263 100644
      if (!active || mtlr_shader_info(hash))
          return hash;
      char cache_folder[1100];
-@@ -441,7 +519,7 @@ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens) {
+@@ -441,7 +542,7 @@ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens) {
          }
      }
      pthread_mutex_unlock(&shaders_mutex);
@@ -631,7 +688,23 @@ index b3e61ee..21b2263 100644
      // batches: one library of 10000 shaders takes metallib hours to link): taken from there, a shader costs no Metal
      // compile at all.
      static NSMutableDictionary<NSString *, id<MTLLibrary>> *cache_libs;
-@@ -841,6 +919,7 @@ static dispatch_semaphore_t frames_in_flight;
+@@ -484,6 +585,15 @@ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens) {
+             added = 0;
+         }
+     }
++    if (added) {   // in a source batch (compiled at startup): no library of its own
++        pthread_mutex_lock(&shaders_mutex);
++        if ([batch_expected containsObject:function_name]) {
++            [pending removeObjectForKey:function_name];
++            pthread_cond_broadcast(&shader_compiled);
++            added = 0;
++        }
++        pthread_mutex_unlock(&shaders_mutex);
++    }
+     if (added)
+         [device newLibraryWithSource:source
+                              options:shader_compile_options()
+@@ -841,6 +951,7 @@ static dispatch_semaphore_t frames_in_flight;
  static id<MTLBuffer> rings[FRAMES_IN_FLIGHT];
  static uint32_t ring_frame, ring_pos;
  static id<MTLCommandBuffer> last_committed;
@@ -639,7 +712,7 @@ index b3e61ee..21b2263 100644
  
  void mtlr_set_window(uint32_t hwnd, int width, int height) {
      if (!active)
-@@ -936,22 +1015,34 @@ static void ensure_command_buffer(void) {
+@@ -936,22 +1047,34 @@ static void ensure_command_buffer(void) {
          const char *setting = getenv("RT_METAL_TIMING");
          timing_on = setting && atoi(setting) > 0;
      }
@@ -684,7 +757,7 @@ index b3e61ee..21b2263 100644
  }
  static uint32_t ring_put(const void *data, uint32_t size) {
      ring_pos = (ring_pos + 255) & ~255u;
-@@ -1199,7 +1290,7 @@ static void log_frame_timing(void) {
+@@ -1199,7 +1322,7 @@ static void log_frame_timing(void) {
      pthread_mutex_unlock(&gpu_mutex);
      if (wall > 0)
          rt_log("[mtl] timing, per frame: %.2f ms (%.0f fps); GPU busy %.2f ms (%.0f%%); %.1f command buffers; "
@@ -693,7 +766,7 @@ index b3e61ee..21b2263 100644
                 wall / 120, 120e3 / wall, gpu_busy / 120, 100 * gpu_busy / wall, timing_command_buffers / 120.0,
                 timing_wait_ms / 120, timing_waits, timing_drawable_ms / 120);
      timing_wait_ms = 0;
-@@ -1246,6 +1337,7 @@ static void present_impl(int interval) {
+@@ -1246,6 +1369,7 @@ static void present_impl(int interval) {
          copy_backbuffer_to(drawable);
          [command_buffer presentDrawable:drawable];
      }
@@ -701,7 +774,7 @@ index b3e61ee..21b2263 100644
      commit_command_buffer();
      log_frame_counts();
  }
-@@ -1773,6 +1865,7 @@ void mtlr_wait_idle(void) {
+@@ -1773,6 +1897,7 @@ void mtlr_wait_idle(void) {
  }
  
  // ---------------- state ----------------
@@ -709,7 +782,7 @@ index b3e61ee..21b2263 100644
  typedef struct {
      uint32_t addr, stride, rate;
  } Stream;
-@@ -1793,6 +1886,7 @@ static struct {
+@@ -1793,6 +1918,7 @@ static struct {
      int consts_dirty[2];
      int consts_lo[2];   // the lowest register changed since the last upload (INT32_MAX: none)
      int alpha_func, alpha_ref;
@@ -717,7 +790,7 @@ index b3e61ee..21b2263 100644
      uint32_t bools[2][16];
      Stream streams[16];
      uint32_t index_addr;
-@@ -1841,6 +1935,9 @@ void mtlr_set_consts(int stage, int first, const float *values, int count) {
+@@ -1841,6 +1967,9 @@ void mtlr_set_consts(int stage, int first, const float *values, int count) {
  void mtlr_set_bools(int stage, const uint32_t b[16]) {
      memcpy(bound.bools[stage], b, sizeof bound.bools[stage]);
  }
@@ -727,7 +800,7 @@ index b3e61ee..21b2263 100644
  void mtlr_set_alpha_test(int func, int ref) {
      bound.alpha_func = func;
      bound.alpha_ref = ref;
-@@ -2313,7 +2410,7 @@ void mtlr_prewarm(void) {
+@@ -2313,7 +2442,7 @@ void mtlr_prewarm(void) {
      rt_log("[mtl] building %d recorded pipelines in the background (%d skipped)", queued, skipped);
  }
  
@@ -736,7 +809,86 @@ index b3e61ee..21b2263 100644
  // background thread, then the pipelines recorded by earlier runs are built from them.
  #include <dirent.h>
  // Shaders converted while the game ran that no cache library has yet (new materials, a new map) are compiled into
-@@ -2789,6 +2886,7 @@ static struct {
+@@ -2373,6 +2502,70 @@ static void cache_new_shaders(void) {
+     rt_log("[mtl] shader cache: %lu new shaders added (%.0f s, exit status %d); used from the next launch",
+            (unsigned long)missing.count, (now_ms() - started) / 1000, status);
+ }
++// Shaders converted at run time that no source batch holds yet are packed into new batches (tools/msl_batches.py's
++// layout: one namespace per shader, the shared header once) in the batch folder: from the next launch they compile as
++// a few large libraries, which macOS caches, instead of one library per shader at every launch. Only when there are
++// at least SOURCE_BATCH_MIN_NEW of them, so a launch that meets a few new shaders doesn't add a batch each time.
++enum { SOURCE_BATCH_SIZE = 200, SOURCE_BATCH_MIN_NEW = 32 };
++static NSString *const SOURCE_BATCH_HEADER = @"#pragma clang diagnostic ignored \"-Wmissing-prototypes\"\n"
++                                             @"#include <metal_stdlib>\n#include <simd/simd.h>\nusing namespace metal;\n"
++                                             @"constant bool rn_alpha_test_fc [[function_constant(0)]];\n";
++static NSString *batch_body(NSString *msl) {
++    static NSSet<NSString *> *header_lines;
++    if (!header_lines)
++        header_lines = [NSSet setWithArray:[SOURCE_BATCH_HEADER componentsSeparatedByString:@"\n"]];
++    NSMutableArray<NSString *> *kept = [NSMutableArray new];
++    for (NSString *line in [msl componentsSeparatedByString:@"\n"]) {
++        NSString *trimmed = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
++        if (!trimmed.length || ![header_lines containsObject:trimmed])
++            [kept addObject:line];
++    }
++    return [kept componentsJoinedByString:@"\n"];
++}
++static void write_source_batches(void) {
++    pthread_mutex_lock(&shaders_mutex);
++    NSString *folder = batch_folder;
++    NSSet<NSString *> *expected = [batch_expected copy];
++    pthread_mutex_unlock(&shaders_mutex);
++    if (!folder || shader_library)
++        return;
++    char cache_folder[1100];
++    shader_cache_dir(cache_folder, sizeof cache_folder);
++    NSString *cache = @(cache_folder);
++    NSMutableArray<NSString *> *names = [NSMutableArray new];
++    for (NSString *file_name in [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:cache error:nil]
++             sortedArrayUsingSelector:@selector(compare:)]) {
++        NSString *name = [file_name stringByDeletingPathExtension];
++        if ([file_name hasSuffix:@".metal"] && ![expected containsObject:name])
++            [names addObject:name];
++    }
++    if (names.count < SOURCE_BATCH_MIN_NEW)
++        return;
++    long stamp = (long)time(NULL);
++    int written = 0;
++    for (NSUInteger first = 0; first < names.count; first += SOURCE_BATCH_SIZE) {
++        NSMutableString *batch = [SOURCE_BATCH_HEADER mutableCopy];
++        NSUInteger end = MIN(first + SOURCE_BATCH_SIZE, names.count);
++        for (NSUInteger i = first; i < end; i++) {
++            NSString *msl = [NSString stringWithContentsOfFile:[cache stringByAppendingPathComponent:
++                                                                           [names[i] stringByAppendingString:@".metal"]]
++                                                      encoding:NSUTF8StringEncoding
++                                                         error:nil];
++            if (msl)
++                [batch appendFormat:@"// shader %@\nnamespace b%lu {\n%@\n}\n", names[i], (unsigned long)i,
++                                    batch_body(msl)];
++        }
++        NSString *path = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"batch_%ld_%03lu.metal",
++                                                                                           stamp,
++                                                                                           (unsigned long)(first / SOURCE_BATCH_SIZE)]];
++        if ([batch writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil])
++            written++;
++        else
++            rt_log("[mtl] could not write %s", path.UTF8String);
++    }
++    rt_log("[mtl] %lu shaders packed into %d source batches in %s, compiled from the next launch",
++           (unsigned long)names.count, written, folder.UTF8String);
++}
+ static void *preload_main(void *arg) {
+     (void)arg;
+     @autoreleasepool {
+@@ -2400,6 +2593,7 @@ static void *preload_main(void *arg) {
+             closedir(d);
+         }
+         rt_log("[mtl] %d dumped shaders queued for compiling (%.0f ms)", n, now_ms() - t0);
++        write_source_batches();
+         mtlr_prewarm();
+         cache_new_shaders();
+     }
+@@ -2789,6 +2983,7 @@ static struct {
      int at_set;
      Sm3AlphaTest at;
      uint8_t clip_set[2], point_set[2];
@@ -744,7 +896,7 @@ index b3e61ee..21b2263 100644
      uint32_t texk[2][16];   // texture handle * 2 + sRGB view, + 1 (0: nothing set)
      uint8_t samp_set[2][16];
      MtlSampler samp[2][16];
-@@ -3802,7 +3900,16 @@ static void bind_stage_floats(int stage, const Sm3ShaderInfo *shader) {
+@@ -3802,7 +3997,16 @@ static void bind_stage_floats(int stage, const Sm3ShaderInfo *shader) {
      static __unsafe_unretained id<MTLBuffer> last_ring[2];
      uint32_t count = shader_nconst(shader, stage);
      uint32_t offset;
@@ -762,7 +914,7 @@ index b3e61ee..21b2263 100644
          bound.consts_lo[stage] >= (int)count)
          offset = last_offset[stage];
      else {
-@@ -3861,8 +3968,11 @@ static void bind_stage_constants(int stage, const Sm3ShaderInfo *shader) {
+@@ -3861,8 +4065,11 @@ static void bind_stage_constants(int stage, const Sm3ShaderInfo *shader) {
              [encoder setVertexBytes:&planes length:sizeof planes atIndex:SM3_BUFFER_BASE + SM3_CBV_CLIP_PLANES];
          ec.clip_set[stage] = 1;
      }
@@ -776,7 +928,7 @@ index b3e61ee..21b2263 100644
          if (stage)
              [encoder setFragmentBytes:&point_args
                                 length:sizeof point_args
-@@ -4002,6 +4112,7 @@ static uint64_t draw_ns_take(void) {
+@@ -4002,6 +4209,7 @@ static uint64_t draw_ns_take(void) {
      return total;
  }
  void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
@@ -784,7 +936,7 @@ index b3e61ee..21b2263 100644
      draw_first = first;
      draw_count = count;
      draw_indexed = 0;
-@@ -4015,6 +4126,7 @@ void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
+@@ -4015,6 +4223,7 @@ void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
          draw_ns += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - started;
  }
  void mtlr_draw_indexed(int prim, uint32_t first, uint32_t count, int32_t base, uint32_t inst) {

@@ -7,6 +7,7 @@
 #include "rt32.h"
 #include "mtl_render.h"
 #include "saves.h"
+#include "shader_seed.h"
 #include "steam_library.h"
 #include <strings.h>
 #include <sys/stat.h>
@@ -39,6 +40,23 @@ static void take_game_dir_argument(const char *argument) {
     }
     if (is_game_dir(dir))
         snprintf(rt_game_dir, sizeof rt_game_dir, "%s", dir);
+}
+
+// Builds without MGR's prebuilt shaders (make game-shaders needs Apple's Metal Toolchain, and its output comes from the
+// game's files so it can't ship): the game's own shaders go to <data dir>/shaders, which the runtime converts in the
+// background from the first launch and packs into Metal source batches that macOS compiles once and caches, instead of
+// converting each when the game first draws with it. MGRPC_NO_SHADER_SEED=1 turns it off.
+__attribute__((weak)) extern const int rt_d3d9_shader_count;
+static void prepare_shaders(void) {
+    char library[1200];
+    int has_prebuilt = &rt_d3d9_shader_count && rt_d3d9_shader_count > 0 &&
+                       mtlr_bundle_resource("shaders.metallib", library, sizeof library);
+    if ((has_prebuilt && !getenv("RT_D3DM_NO_PREBUILT")) || getenv("MGRPC_NO_SHADER_SEED"))
+        return;
+    char game_data[1200];
+    snprintf(game_data, sizeof game_data, "%s/GameData", rt_game_dir);
+    if (shader_seed(game_data, rt_data_dir) < 0)
+        fprintf(stderr, "MGRPC: some game shaders could not be read; they are converted when first used\n");
 }
 
 static const char *const GAME_INSTALL_FOLDER = "METAL GEAR RISING REVENGEANCE";
@@ -105,6 +123,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     saves_prepare(rt_data_dir, rt_game_dir, rt_game.steam_app_id);
+    prepare_shaders();
     mtlr_init();   // the Direct3D 9 device on Metal: before rt_init, which maps the guest window
     rt_init(image);
     rt_run();
