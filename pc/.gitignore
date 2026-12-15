@@ -1,0 +1,7 @@
+# built from your own copy of the game, or local links into ~/.mgr-build: never commit these
+gen
+build
+build-*/
+export/
+orig.exe
+.venv
