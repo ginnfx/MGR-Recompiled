@@ -1,5 +1,7 @@
 #include "mgr_setup_wizard_internal.h"
 
+#include "mgr_pc_game.h"
+
 namespace mgr_setup_wizard_detail {
 
 // Below a tenth of a GiB (costume packs, the VR missions) MiB reads better.
@@ -56,6 +58,8 @@ void SetupWizard::Finish(bool installed) {
   if (finished_) return;
   finished_ = true;
   REXLOG_INFO("Setup: {}", installed ? "game files ready" : "closed without installing");
+  // Xbox 360 files installed: that game runs from now on, not the Steam PC version.
+  if (installed) mgr_pc::SetChosen(data_root_, false);
   auto done = std::move(done_);
   Close();
   done(installed);
@@ -72,6 +76,7 @@ void SetupWizard::Act(const std::string& id) {
   else if (id == "add-content") { add_content_ = true; Go(Screen::kDlc); }
   else if (id == "add-files") Pick(false);
   else if (id == "add-folder") Pick(true);
+  else if (id == "pc-game") UsePcGame();
   else if (id == "game-next") Go(Screen::kDlc);
   else if (id == "add-dlc") PickDlc();
   else if (id == "change-location")

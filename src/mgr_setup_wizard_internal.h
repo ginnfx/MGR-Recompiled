@@ -105,6 +105,7 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   static bool SDLCALL WatchPad(void* self, SDL_Event* event);
   void Go(Screen screen);
   void Finish(bool installed);
+  void UsePcGame();
   void Pick(bool folder);
   void PickDlc();
   void PickLocation();
@@ -164,6 +165,7 @@ class SetupWizard final : public rex::ui::ImGuiDialog {
   std::string copy_name_;
   XexCheck xex_ = XexCheck::kNotXex;
   bool picked_ = false;
+  std::string pc_problem_;  // why the Steam PC version can't be used (empty: not tried)
 
   std::mutex dlc_mutex_;
   std::vector<Dlc> dlc_;

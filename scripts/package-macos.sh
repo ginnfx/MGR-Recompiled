@@ -102,6 +102,14 @@ for f in mgr librexruntimerd.dylib libTracyClientrd.dylib \
   cp "$BUILD/$f" "$APP/Contents/MacOS/"
 done
 cp "$BUILD_TU4/mgr" "$APP/Contents/MacOS/mgr_tu4"
+# The Steam PC version's executable (pc/, src/mgr_pc_game.h), when it has been built: MGR_PC_BINARY=<path> or
+# pc/build/MGRPC. It holds no game files; setup checks the player's own Steam copy.
+PC_BINARY="${MGR_PC_BINARY:-$ROOT/pc/build/MGRPC}"
+if [[ -f "$PC_BINARY" ]]; then
+  cp "$PC_BINARY" "$APP/Contents/MacOS/MGRPC"
+else
+  echo "package-macos: no $PC_BINARY; the app ships without the Steam PC version" >&2
+fi
 cp -R "$BUILD/vulkan" "$APP/Contents/Resources/vulkan"
 find "$APP/Contents/Resources/vulkan" -name .DS_Store -delete
 cp "$BUILD/mgr_native_shaders.xrnb" "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES" \
@@ -145,7 +153,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 MACHO=()
 while IFS= read -r f; do MACHO+=("$f"); done < <(
-  find "$APP/Contents" -type f \( -name mgr -o -name mgr_tu4 -o -name '*.dylib' \) | sort)
+  find "$APP/Contents" -type f \( -name mgr -o -name mgr_tu4 -o -name MGRPC -o -name '*.dylib' \) | sort)
 
 # --- Symbols -----------------------------------------------------------------
 # Keep .dSYMs (for crash reports) out of the shipped app, then drop debug info.

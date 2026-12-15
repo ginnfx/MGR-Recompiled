@@ -34,6 +34,7 @@
 #include "mgr_first_run.h"
 #include "mgr_game_install.h"
 #include "mgr_options_dialog.h"
+#include "mgr_pc_game.h"
 #include "mgr_settings.h"
 #include "mgr_setup.h"
 #include "mgr_setup_ui.h"
@@ -365,6 +366,8 @@ class MgrApp : public rex::ReXApp {
       const auto result = mgr_install::InstallTitleUpdate(tu, root);
       std::fprintf(stderr, "[mgr] title update install: %s\n", result.ok ? "ok" : result.error.c_str());
     }
+    // The Steam PC version chosen in setup: its own executable runs the game (Option opens setup instead).
+    if (mgr_pc::IsChosen(root) && !MgrSetupRequested()) mgr_pc::Launch();
     SwitchBuildIfNeeded(root);
     if (is_default("user_data_root")) paths.user_data_root = bundle_layout_->user;
     if (is_default("cache_root")) paths.cache_root = bundle_layout_->cache;
