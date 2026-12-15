@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 void rt_init(const char *image_path);
+void pace_trace_start(void);   // src/pace_trace.c, test only
 void rt_run(void);
 extern char rt_cmdline[1024];
 
@@ -167,6 +168,7 @@ int main(int argc, char **argv) {
     saves_prepare(rt_data_dir, rt_game_dir, rt_game.steam_app_id);
     prepare_shaders();
     mods_setup();
+    pace_trace_start();
     mtlr_init();   // the Direct3D 9 device on Metal: before rt_init, which maps the guest window
     rt_init(image);
     rt_run();
