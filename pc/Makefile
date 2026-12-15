@@ -11,7 +11,7 @@ GAME_EXE  = orig.exe
 APP_NAME  = MGRPC
 APP_DISPLAY = MGR-PC
 BUNDLE_ID = com.mgr-recompiled.pc
-GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c src/steam_library.c
+GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c src/steam_library.c src/shader_seed.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 # dxvk: the game's Direct3D 9 calls run on DXVK, for getting the game going; none: the project renders natively
@@ -55,3 +55,10 @@ test-steam-library:
 	$(CC) -Wall -Wextra -Isrc tests/test_steam_library.c src/steam_library.c -o $(BUILD)/test_steam_library
 	$(BUILD)/test_steam_library
 .PHONY: test-steam-library
+
+# src/shader_seed.c on its own, against a small archive built by the test
+test-shader-seed:
+	@mkdir -p $(BUILD)
+	$(CC) -Wall -Wextra -Isrc tests/test_shader_seed.c src/shader_seed.c -o $(BUILD)/test_shader_seed
+	$(BUILD)/test_shader_seed
+.PHONY: test-shader-seed
