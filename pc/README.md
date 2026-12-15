@@ -14,7 +14,7 @@ Xcode's Metal compiler is optional, without it shaders compile while the game ru
 pc/scripts/build.sh "/path/to/METAL GEAR RISING REVENGEANCE"
 ```
 
-Without a path it looks in the Steam library
+Without a path it looks in your Steam libraries
 Needs this exact exe (SHA-256)
 `7174741f46ab4c222304b0f1b9291a2281d53368016347e65d2ea404ff07ad34`
 
