@@ -1,0 +1,5 @@
+# Guest functions replaced by native C (in src/): "address name" per line.
+# The translated original is kept, and RT_NATIVE_OFF=all (or a list of addresses) switches back to it.
+# Example: 401000 N_my_function
+fdbd90 N_mgr_memmove   # memcpy (overlap-safe in MSVC's CRT too)
+fdc9f0 N_mgr_memmove   # memmove

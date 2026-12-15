@@ -1,0 +1,7 @@
+{
+  "name": "MGRPC-Recomp",
+  "target": "win32",
+  "game_folder": "METAL GEAR RISING REVENGEANCE",
+  "game_file": "METAL GEAR RISING REVENGEANCE.exe",
+  "env_prefix": "MGRPC"
+}

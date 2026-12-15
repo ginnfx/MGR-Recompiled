@@ -1,0 +1,945 @@
+diff --git a/win32/dxvk.mk b/win32/dxvk.mk
+index cd9d2bd..3cc975c 100644
+--- a/win32/dxvk.mk
++++ b/win32/dxvk.mk
+@@ -19,7 +19,7 @@ $(DXVK_PATCHED): $(wildcard $(W32)/patches/dxvk/*.patch)
+ 	done
+ 	@mkdir -p $(DXVK_OUT)
+ 	@touch $@
+-$(BUILD)/w32/d3d9_bridge.o: $(DXVK_PATCHED)
++$(BUILD)/w32/d3d9_bridge.o $(BUILD)/w32/d3d9_metal.o: $(DXVK_PATCHED)
+ $(DXVK_LIB): $(DXVK_PATCHED)
+ 	@test -d $(DXVK_BUILD) || meson setup $(DXVK_BUILD) $(DXVK_SRC) --buildtype=release -Denable_d3d9=true -Denable_d3d8=false \
+ 	    -Denable_d3d10=false -Denable_d3d11=false -Denable_dxgi=false -Dnative_sdl3=disabled -Dnative_sdl2=disabled -Dnative_glfw=disabled
+diff --git a/win32/runtime/cocoa32.m b/win32/runtime/cocoa32.m
+index 94bf082..d5e3260 100644
+--- a/win32/runtime/cocoa32.m
++++ b/win32/runtime/cocoa32.m
+@@ -1142,6 +1142,7 @@ static Window *auto_window(void) {
+ // real key events, posted to this process (they take the normal keyboard path: AppKit -> the view -> DirectInput state
+ // and window messages); RT_AUTOKEYS_INTERNAL=1 injects into that path directly instead
+ static void autokey(unsigned short code, int down) {
++    rt_log("[auto] key %u %s", code, down ? "down" : "up");   // scripts can line these up with the game's own log
+     static int internal = -1;
+     if (internal < 0)
+         internal = getenv("RT_AUTOKEYS_INTERNAL") != NULL;
+@@ -1425,11 +1426,11 @@ static void autokeys_schedule(const char *keys) {
+             rt_auto_pad_on = 1;
+             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(at * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                 rt_auto_pad |= pad_button;
++                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * NSEC_PER_SEC)), dispatch_get_main_queue(),
++                               ^{
++                                   rt_auto_pad &= (uint16_t)~pad_button;
++                               });
+             });
+-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((at + hold) * NSEC_PER_SEC)),
+-                           dispatch_get_main_queue(), ^{
+-                               rt_auto_pad &= (uint16_t)~pad_button;
+-                           });
+             continue;
+         }
+         unsigned short code = !strcmp(name, "ret")     ? MAC_KEY_RETURN
+@@ -1440,13 +1441,14 @@ static void autokeys_schedule(const char *keys) {
+                               : !strcmp(name, "left")  ? MAC_KEY_LEFT
+                               : !strcmp(name, "right") ? MAC_KEY_RIGHT
+                                                        : (unsigned short)atoi(name);
++        // the release is timed from the press: dispatch_after may run a block late by about a tenth of its delay, and
++        // a press and release both timed from launch can then arrive together, the key never seen held
+         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(at * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+             autokey(code, 1);
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++                autokey(code, 0);
++            });
+         });
+-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((at + hold) * NSEC_PER_SEC)),
+-                       dispatch_get_main_queue(), ^{
+-                           autokey(code, 0);
+-                       });
+     }
+     free(list);
+ }
+diff --git a/win32/runtime/d3d9_metal.cpp b/win32/runtime/d3d9_metal.cpp
+index 7b0d088..7f7d15b 100644
+--- a/win32/runtime/d3d9_metal.cpp
++++ b/win32/runtime/d3d9_metal.cpp
+@@ -47,6 +47,8 @@ static HRESULT d3dm_unimpl(const char *what) {
+ }
+ #include "d3d9_mtl_stubs.h"
+ 
++static const float MAX_POINT_SIZE = 256.f;   // the caps' MaxPointSize (Metal draws points up to 511)
++
+ namespace {
+ 
+ static int trace_on() {
+@@ -996,7 +998,7 @@ struct Device : Obj<DefDevice9> {
+     } streams[16];
+     IndexBuffer *indices = nullptr;
+     uint32_t bools[2][16] = {};
+-    bool dirty_blend = true, dirty_ds = true, dirty_rs = true, dirty_targets = true, dirty_alpha = true,
++    bool dirty_blend = true, dirty_ds = true, dirty_rs = true, dirty_targets = true, dirty_alpha = true, dirty_point = true,
+          dirty_scissor = true;
+     uint32_t dirty_samplers = ~0u;   // bit per sampler slot (0-19)
+     // UP draws and converted fans: a ring in guest memory, four chunks, each reused once the GPU is done with it
+@@ -1186,6 +1188,12 @@ struct Device : Obj<DefDevice9> {
+             raster.slope_bias = float_bits(render_states[D3DRS_SLOPESCALEDEPTHBIAS]);
+             mtlr_set_raster(&raster);
+         }
++        if (dirty_point) {   // point sprites: D3DRS_POINTSIZE is the size with a vertex shader (no scaling: that is
++            dirty_point = false;   // fixed-function only), clamped to POINTSIZE_MIN..POINTSIZE_MAX and the caps
++            float size_max = float_bits(render_states[D3DRS_POINTSIZE_MAX]);
++            mtlr_set_points(render_states[D3DRS_POINTSPRITEENABLE] != 0, float_bits(render_states[D3DRS_POINTSIZE]),
++                            float_bits(render_states[D3DRS_POINTSIZE_MIN]), size_max < MAX_POINT_SIZE ? size_max : MAX_POINT_SIZE);
++        }
+         if (dirty_alpha) {
+             dirty_alpha = false;
+             mtlr_set_alpha_test(render_states[D3DRS_ALPHATESTENABLE] ? compare_function(render_states[D3DRS_ALPHAFUNC])
+@@ -2324,6 +2332,12 @@ struct Device : Obj<DefDevice9> {
+         case D3DRS_ALPHAREF:
+             dirty_alpha = true;
+             break;
++        case D3DRS_POINTSIZE:
++        case D3DRS_POINTSIZE_MIN:
++        case D3DRS_POINTSIZE_MAX:
++        case D3DRS_POINTSPRITEENABLE:
++            dirty_point = true;
++            break;
+         case D3DRS_SRGBWRITEENABLE:
+             dirty_targets = true;
+             break;
+@@ -3188,7 +3202,7 @@ HRESULT Direct3D::GetDeviceCaps(UINT, D3DDEVTYPE dt, D3DCAPS9 *c) {
+     c->MaxSimultaneousTextures = 8;
+     c->MaxUserClipPlanes = 6;
+     c->MaxVertexBlendMatrices = 4;
+-    c->MaxPointSize = 256.f;
++    c->MaxPointSize = MAX_POINT_SIZE;
+     c->MaxPrimitiveCount = 0x00555555;
+     c->MaxVertexIndex = 0x00FFFFFF;
+     c->MaxStreams = 16;
+@@ -3279,6 +3293,8 @@ void Device::init_state() {
+     render_states[D3DRS_SRCBLENDALPHA] = D3DBLEND_ONE;
+     render_states[D3DRS_DESTBLENDALPHA] = D3DBLEND_ZERO;
+     render_states[D3DRS_BLENDFACTOR] = 0xFFFFFFFF;
++    render_states[D3DRS_POINTSIZE] = render_states[D3DRS_POINTSIZE_MIN] = 0x3F800000;   // 1.0f
++    render_states[D3DRS_POINTSIZE_MAX] = 0x42800000;   // 64.0f
+     for (auto &s : sampler_states) {
+         s[D3DSAMP_ADDRESSU] = s[D3DSAMP_ADDRESSV] = s[D3DSAMP_ADDRESSW] = D3DTADDRESS_WRAP;
+         s[D3DSAMP_MAGFILTER] = s[D3DSAMP_MINFILTER] = D3DTEXF_POINT;
+@@ -3435,6 +3451,25 @@ HRESULT Query::GetDevice(IDirect3DDevice9 **out) {
+ // the shader bytecode seen in earlier runs (<data dir>/shaders) is converted and compiled in the background at startup,
+ // then the pipelines recorded by earlier runs are built (mtlr_prewarm), so a known scene draws without compiling
+ extern "C" int rt_cocoa_client_coords;   // cocoa32.m
++// a game's prebuilt shaders (make shaders SHADER_SRC=...): it defines the table from sm3_shaders.inc, and
++// shaders.metallib goes in the app's Resources (or beside the binary). Without them every shader is converted at run
++// time, and the first launch compiles them all while the game waits.
++extern "C" {
++__attribute__((weak)) extern const Sm3ShaderInfo rt_d3d9_shader_table[];
++__attribute__((weak)) extern const int rt_d3d9_shader_count;
++}
++static bool load_prebuilt_shaders() {
++    if (!&rt_d3d9_shader_count || rt_d3d9_shader_count <= 0 || getenv("RT_D3DM_NO_PREBUILT"))
++        return false;
++    char library[1200];
++    if (!mtlr_bundle_resource("shaders.metallib", library, sizeof library)) {
++        rt_log("[d3dm] %d prebuilt shaders linked in, but no shaders.metallib in the app: converting at run time",
++               rt_d3d9_shader_count);
++        return false;
++    }
++    mtlr_load_shaders(library, rt_d3d9_shader_table, rt_d3d9_shader_count);
++    return true;
++}
+ extern "C" IDirect3D9 *d3d9_metal_create(UINT) {
+     static bool loaded;
+     if (!mtlr_active()) {
+@@ -3443,10 +3478,12 @@ extern "C" IDirect3D9 *d3d9_metal_create(UINT) {
+     }
+     if (!loaded) {
+         loaded = true;
+-        char dir[1200];
+-        snprintf(dir, sizeof dir, "%s/msl_none", rt_data_dir);
+-        mkdir(dir, 0755);
+-        mtlr_load_shaders(dir, nullptr, 0);
++        if (!load_prebuilt_shaders()) {
++            char dir[1200];
++            snprintf(dir, sizeof dir, "%s/msl_none", rt_data_dir);
++            mkdir(dir, 0755);
++            mtlr_load_shaders(dir, nullptr, 0);
++        }
+         if (!getenv("RT_D3DM_NO_PRELOAD"))
+             mtlr_preload_dumped_shaders();   // and then mtlr_prewarm
+         else
+diff --git a/win32/runtime/dsound.c b/win32/runtime/dsound.c
+index 7bceea3..d8d0be3 100644
+--- a/win32/runtime/dsound.c
++++ b/win32/runtime/dsound.c
+@@ -8,6 +8,8 @@
+ // Formats: PCM 8/16/24/32-bit and IEEE float (WAVEFORMATEX / EXTENSIBLE).
+ #include "com32.h"
+ #include <math.h>
++#include <pthread.h>
++#include <time.h>
+ #include "host/audio.h"
+ 
+ #define DS_OK 0
+@@ -215,10 +217,8 @@ static void mix_buffer(Buffer *b, float *o, uint32_t n) {
+     }
+ }
+ 
+-// the stream's render callback, on the host's audio thread: n interleaved stereo frames
+-static void render(void *context, float *const *channels, uint32_t n) {
+-    (void)context;
+-    float *o = channels[0];
++// Mixes n interleaved stereo frames into o and moves the play cursors.
++static void mix_all(float *o, uint32_t n) {
+     memset(o, 0, n * 2 * sizeof(float));
+     pthread_mutex_lock(&dmu);
+     for (int i = 0; i < nbufs; i++) {
+@@ -232,11 +232,61 @@ static void render(void *context, float *const *channels, uint32_t n) {
+         o[k] = o[k] > 1 ? 1 : o[k] < -1 ? -1 : o[k];
+ }
+ 
++// When the host output stops asking for audio (a Bluetooth device connecting, switching or gone), the play cursors
++// still move in real time, as on Windows: games such as Wwise ones only advance their sound engine when a buffer
++// has room, and some wait on it (a title screen that never takes a key). The clock takes over after STALL_NS
++// without a callback and hands back when the output calls again.
++#define STALL_NS 100000000ull   // 100 ms
++#define CLOCK_STEP_NS 10000000ull   // 10 ms
++#define CLOCK_CHUNK 512   // frames mixed at a time
++static uint64_t last_callback_ns;   // the host output's last callback (atomic)
++static uint64_t now_ns(void) {
++    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++}
++// the stream's render callback, on the host's audio thread: n interleaved stereo frames
++static void render(void *context, float *const *channels, uint32_t n) {
++    (void)context;
++    mix_all(channels[0], n);
++    __atomic_store_n(&last_callback_ns, now_ns(), __ATOMIC_RELEASE);
++}
++static void *clock_thread(void *unused) {
++    (void)unused;
++    static float scratch[CLOCK_CHUNK * 2];
++    uint64_t clock_ns = 0;   // how far the clock has moved the cursors; 0: the output is running
++    for (;;) {
++        struct timespec step = {0, (long)CLOCK_STEP_NS};
++        nanosleep(&step, NULL);
++        uint64_t now = now_ns();
++        uint64_t last_callback = __atomic_load_n(&last_callback_ns, __ATOMIC_ACQUIRE);
++        if (now - last_callback < STALL_NS) {
++            if (clock_ns)
++                rt_log("[dsound] the audio output is back");
++            clock_ns = 0;
++            continue;
++        }
++        if (!clock_ns) {
++            rt_log("[dsound] the audio output stopped: keeping time without it");
++            clock_ns = last_callback;
++        }
++        uint64_t frames = (now - clock_ns) * OUT_RATE / 1000000000ull;
++        if (frames > OUT_RATE / 4)
++            frames = OUT_RATE / 4;   // after a long sleep: don't race through the buffers
++        for (uint64_t done = 0; done < frames; done += CLOCK_CHUNK)
++            mix_all(scratch, (uint32_t)(frames - done < CLOCK_CHUNK ? frames - done : CLOCK_CHUNK));
++        clock_ns = now;
++    }
++    return NULL;
++}
++
+ // the output starts with the first Play
+ static void start_output(void) {
+     if (output_started)
+         return;
+     output_started = 1;
++    __atomic_store_n(&last_callback_ns, now_ns(), __ATOMIC_RELEASE);
++    pthread_t clock;
++    if (!pthread_create(&clock, NULL, clock_thread, NULL))
++        pthread_detach(clock);
+     stream = host_audio_stream_open(OUT_RATE, HOST_AUDIO_INTERLEAVED, render, NULL);
+     if (!stream) {
+         rt_log("[dsound] no audio output device");
+diff --git a/win32/runtime/imports.c b/win32/runtime/imports.c
+index 518a2f6..4ab4f3c 100644
+--- a/win32/runtime/imports.c
++++ b/win32/runtime/imports.c
+@@ -262,7 +262,26 @@ static int path_above_game_dir(const char *win, char *host_path, size_t size) {
+ 
+ // The game opens files relative to its folder (nativePC\...), and its saves through SHGetFolderPath; drive
+ // letters map to the game folder (C:\ -> /) only for absolute paths the game built from GetCurrentDirectory.
++const char *rt_current_directory(void);
+ const char *rt_host_path(const char *win, char *out, size_t n) {
++    // relative to the game's current directory once it set one (SetCurrentDirectory: MGR's "GameData\"); the
++    // host's working directory stays the game folder
++    const char *current = rt_current_directory();
++    int relative = win[0] && win[0] != '\\' && win[0] != '/' && !(isalpha((unsigned char)win[0]) && win[1] == ':');
++    if (relative && current && strcasecmp(current, rt_game.win_dir)) {
++        char absolute[1024];
++        if (!(isalpha((unsigned char)current[0]) && current[1] == ':')) {   // itself relative: to the game folder
++            snprintf(absolute, sizeof absolute, "%s\\%s", rt_game.win_dir, current);
++            current = absolute;
++        }
++        char joined[1024];
++        size_t current_length = strlen(current);
++        int has_separator = current_length && (current[current_length - 1] == '\\' || current[current_length - 1] == '/');
++        snprintf(joined, sizeof joined, "%s%s%s", current, has_separator ? "" : "\\", win);
++        if (!strncmp(win, ".\\", 2) || !strncmp(win, "./", 2))
++            snprintf(joined, sizeof joined, "%s%s%s", current, has_separator ? "" : "\\", win + 2);
++        return rt_host_path(joined, out, n);
++    }
+     char host_path[1024];
+     size_t length = 0;
+     const char *rest = win;   // what's still to copy, or NULL once host_path is complete
+diff --git a/win32/runtime/kernel32.c b/win32/runtime/kernel32.c
+index 0b75090..2396085 100644
+--- a/win32/runtime/kernel32.c
++++ b/win32/runtime/kernel32.c
+@@ -621,26 +621,42 @@ SHIM(kernel32_GetCurrentProcessId, 0) {
+ SHIM(kernel32_GetCurrentProcess, 0) {
+     return CURRENT_PROCESS_HANDLE;
+ }
+-SHIM(kernel32_Sleep, 1) {
+-    uint32_t ms = ARG(0);
+-    if (!ms)
++// Sleep(ms) as Windows does with timeBeginPeriod(1): back about ms later, not a quarter later. macOS wakes a usleep
++// about 25% late (Sleep(4) -> ~5 ms), and frame limiters that loop Sleep(what is left) then lose that slack every
++// frame (MGR: 55 fps against a 60 cap). So sleep three quarters of what is left toward a deadline, and the last
++// stretch under SLEEP_LAST_STEP_NS in one go: a few more wakeups, each step late by a quarter of a smaller one
++#define SLEEP_LAST_STEP_NS 200000ull
++#define SLEEP_SHARE_NUMERATOR 3
++#define SLEEP_SHARE_DENOMINATOR 4
++static void sleep_until_ns(uint64_t deadline_ns) {
++    for (uint64_t now = host_uptime_ns(); now < deadline_ns; now = host_uptime_ns()) {
++        uint64_t remaining_ns = deadline_ns - now;
++        uint64_t step_ns = remaining_ns > SLEEP_LAST_STEP_NS
++                               ? remaining_ns * SLEEP_SHARE_NUMERATOR / SLEEP_SHARE_DENOMINATOR
++                               : remaining_ns;
++        struct timespec step = { (time_t)(step_ns / 1000000000ull), (long)(step_ns % 1000000000ull) };
++        nanosleep(&step, NULL);
++    }
++}
++static void sleep_ms(uint32_t ms) {
++    if (!ms) {
+         sched_yield();
+-    else {
+-        static int trace_sleep = -1;   // overslept Sleep() calls
+-        if (trace_sleep < 0)
+-            trace_sleep = getenv("RT_TRACE_SLEEP") != NULL;
+-        struct timespec before, after;
+-        if (trace_sleep)
+-            clock_gettime(CLOCK_MONOTONIC, &before);
+-        usleep(ms * 1000u);
+-        if (trace_sleep) {
+-            clock_gettime(CLOCK_MONOTONIC, &after);
+-            double slept_ms = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
+-            static int logged;
+-            if (slept_ms > ms * 2 + 2 && logged++ < 200)
+-                rt_log("[k32] Sleep(%u) took %.1f ms", ms, slept_ms);
+-        }
++        return;
+     }
++    static int trace_sleep = -1;   // overslept Sleep() calls
++    if (trace_sleep < 0)
++        trace_sleep = getenv("RT_TRACE_SLEEP") != NULL;
++    uint64_t before_ns = host_uptime_ns();
++    sleep_until_ns(before_ns + ms * 1000000ull);
++    if (trace_sleep) {
++        double slept_ms = (host_uptime_ns() - before_ns) / 1e6;
++        static int logged;
++        if (slept_ms > ms + 1 && logged++ < 200)
++            rt_log("[k32] Sleep(%u) took %.1f ms", ms, slept_ms);
++    }
++}
++SHIM(kernel32_Sleep, 1) {
++    sleep_ms(ARG(0));
+     return 0;
+ }
+ 
+@@ -680,10 +696,7 @@ SHIM(kernel32_SleepEx, 2) {
+         rt_run_apcs();
+         return WAIT_IO_COMPLETION;
+     }
+-    if (!ms)
+-        sched_yield();
+-    else
+-        usleep(ms * 1000u);
++    sleep_ms(ms);
+     if (ARG(1) && apc_pending()) {
+         rt_run_apcs();
+         return WAIT_IO_COMPLETION;
+@@ -2548,17 +2561,62 @@ SHIM(kernel32_SetHandleCount, 1) {
+     return ARG(0);
+ }
+ // environment: empty
+-static uint32_t env_block(void) {
++// The environment the game sees: what a Windows user profile would give a game that builds paths from it (the CRT's
++// getenv reads this block). USERPROFILE is the folder above rt_game.docs_dir, so "%USERPROFILE%\Documents\..." lands
++// in the docs folder the path mapping sends to the save folder. Before this, the block was empty.
++#define ENV_TEXT_MAX 2048
++static size_t env_text(char *out, size_t size) {
++    const char *documents = rt_game.docs_dir ? rt_game.docs_dir : "C:\\Users\\Player\\Documents";
++    char profile[512];
++    snprintf(profile, sizeof profile, "%s", documents);
++    char *last_separator = strrchr(profile, '\\');
++    if (last_separator && last_separator > profile)
++        *last_separator = 0;
++    const char *variables[][2] = {
++        { "USERPROFILE", profile }, { "HOMEDRIVE", "C:" }, { "SystemRoot", "C:\\Windows" },
++        { "windir", "C:\\Windows" }, { "SystemDrive", "C:" },
++    };
++    size_t used = 0;
++    for (size_t i = 0; i < sizeof variables / sizeof *variables && used < size; i++)
++        used += (size_t)snprintf(out + used, size - used, "%s=%s", variables[i][0], variables[i][1]) + 1;
++    char app_data[600], local_app_data[600], temp[600];
++    snprintf(app_data, sizeof app_data, "APPDATA=%s\\AppData\\Roaming", profile);
++    snprintf(local_app_data, sizeof local_app_data, "LOCALAPPDATA=%s\\AppData\\Local", profile);
++    snprintf(temp, sizeof temp, "TEMP=%s\\AppData\\Local\\Temp", profile);
++    const char *more[] = { app_data, local_app_data, temp };
++    for (size_t i = 0; i < 3 && used < size; i++)
++        used += (size_t)snprintf(out + used, size - used, "%s", more[i]) + 1;
++    if (used + 1 >= size)
++        used = size - 2;
++    out[used] = 0;   // the block ends with an empty string
++    return used + 1;
++}
++static uint32_t env_block(void) {   // ANSI
++    static uint32_t block;
++    if (!block) {
++        char text[ENV_TEXT_MAX];
++        size_t length = env_text(text, sizeof text);
++        block = gcalloc(1, (uint32_t)length + 1);
++        memcpy(G2H(block), text, length);
++    }
++    return block;
++}
++static uint32_t env_block_wide(void) {
+     static uint32_t block;
+-    if (!block)
+-        block = gcalloc(1, 8);
++    if (!block) {
++        char text[ENV_TEXT_MAX];
++        size_t length = env_text(text, sizeof text);
++        block = gcalloc(2, (uint32_t)length + 1);
++        for (size_t i = 0; i < length; i++)
++            wr16(block + 2 * (uint32_t)i, (uint8_t)text[i]);
++    }
+     return block;
+ }
+ SHIM(kernel32_GetEnvironmentStrings, 0) {
+     return env_block();
+ }
+ SHIM(kernel32_GetEnvironmentStringsW, 0) {
+-    return env_block();
++    return env_block_wide();
+ }
+ SHIM(kernel32_FreeEnvironmentStringsA, 1) {
+     return 1;
+diff --git a/win32/runtime/misc.c b/win32/runtime/misc.c
+index 0c763ed..4f49604 100644
+--- a/win32/runtime/misc.c
++++ b/win32/runtime/misc.c
+@@ -64,6 +64,12 @@ SHIM(ole32_CoUninitialize, 0) {
+ }
+ uint32_t rt_dsound_create(void);   // dsound.c
+ uint32_t rt_dshow_create_graph(void);   // dshow.m
++// XAudio2 2.7: CLSID_XAudio2 {5a508685-a254-4fba-9b82-9a24b00306af}, CLSID_XAudio2_Debug {db05ea35-0329-4d4b-a53a-6dead03d3852}
++static const uint8_t CLSID_XAudio2_27[16] = { 0x85, 0x86, 0x50, 0x5A, 0x54, 0xA2, 0xBA, 0x4F,
++                                              0x9B, 0x82, 0x9A, 0x24, 0xB0, 0x03, 0x06, 0xAF };
++static const uint8_t CLSID_XAudio2_27_Debug[16] = { 0x35, 0xEA, 0x05, 0xDB, 0x29, 0x03, 0x4B, 0x4D,
++                                                    0xA5, 0x3A, 0x6D, 0xEA, 0xD0, 0x3D, 0x38, 0x52 };
++uint32_t rt_xaudio2_7_create(uint32_t out);   // xaudio2_9.c
+ // CLSID_DirectSound {47d4d946-62e8-11cf-93bc-444553540000}
+ static const uint8_t CLSID_DirectSound[16] = { 0x46, 0xD9, 0xD4, 0x47, 0xE8, 0x62, 0xCF, 0x11,
+                                                0x93, 0xBC, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 };
+@@ -88,6 +94,9 @@ static uint32_t create_filter_graph(CPU *c, uint32_t riid, uint32_t out) {
+ SHIM(ole32_CoCreateInstance, 5) {   // no COM servers, except DirectSound and DirectShow when the game asks for them
+     const uint8_t *clsid = gp(ARG(0));
+     int com_audio_video = (rt_game.features & RT_F_COM_DSOUND_DSHOW) != 0;   // off: not registered, as before
++    if ((rt_game.features2 & RT_F2_XAUDIO2_7_COM) && clsid && ARG(4) &&
++        (!memcmp(clsid, CLSID_XAudio2_27, 16) || !memcmp(clsid, CLSID_XAudio2_27_Debug, 16)))
++        return rt_xaudio2_7_create(ARG(4));
+     if (com_audio_video && clsid && ARG(4)) {
+         if (!memcmp(clsid, CLSID_DirectSound, 16) || !memcmp(clsid, CLSID_DirectSound8, 16)) {
+             wr32(ARG(4), rt_dsound_create());
+diff --git a/win32/runtime/mtl_render.h b/win32/runtime/mtl_render.h
+index 7ed1803..91cf3a0 100644
+--- a/win32/runtime/mtl_render.h
++++ b/win32/runtime/mtl_render.h
+@@ -17,6 +17,8 @@ void mtlr_init(void);   // before rt_init: sets rt_guest_window_hook
+ int mtlr_active(void);   // device and guest buffer ready
+ int mtlr_shadow(void);   // RT_METAL_SHADOW
+ void mtlr_load_shaders(const char *metallib, const Sm3ShaderInfo *table, int count);
++// a file in the app's Resources (for a bare binary: beside it) into out; 0 if there is none
++int mtlr_bundle_resource(const char *name, char *out, size_t size);
+ const Sm3ShaderInfo *mtlr_shader_info(uint32_t hash);
+ // convert at run time if the build did not (cached); -> hash
+ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens);
+@@ -96,7 +98,10 @@ uint32_t mtlr_vertex_layout(const MtlVertexElement *elements, int count);   // i
+ void mtlr_set_shaders(uint32_t vs_hash, uint32_t ps_hash, uint32_t layout);
+ void mtlr_set_consts(int stage, int first, const float *values, int count);   // float4 registers
+ void mtlr_set_bools(int stage, const uint32_t b[16]);   // bool registers (0 / 1 each)
+-void mtlr_set_alpha_test(int func, int ref);   // MTLCompareFunction (Always = off), 0..255
++void mtlr_set_alpha_test(int func, int ref);
++// point sprites (D3DRS_POINTSPRITEENABLE, POINTSIZE, POINTSIZE_MIN/MAX): the size of points the vertex shader doesn't
++// size itself; sprite texture coordinates apply to point-list draws only
++void mtlr_set_points(int sprite, float size, float size_min, float size_max);   // MTLCompareFunction (Always = off), 0..255
+ void mtlr_set_stream(int index, uint32_t guest_addr, uint32_t stride, uint32_t instance_rate);   // rate 0 = per vertex
+ void mtlr_set_indices(uint32_t guest_addr, int bytes_per_index);
+ 
+diff --git a/win32/runtime/mtl_render.m b/win32/runtime/mtl_render.m
+index b3e61ee..c87c568 100644
+--- a/win32/runtime/mtl_render.m
++++ b/win32/runtime/mtl_render.m
+@@ -107,6 +107,14 @@ static void load_source_batches(const char *dir);
+ static NSMutableDictionary<NSString *, id<MTLLibrary>> *batch_library;
+ static NSMutableDictionary<NSString *, NSString *> *batch_function_name;
+ static int batches_pending;
++// a file in the app's Resources (for a bare binary: beside it); 0 if there is none
++int mtlr_bundle_resource(const char *name, char *out, size_t size) {
++    NSString *path = [[NSBundle mainBundle] pathForResource:@(name) ofType:nil];
++    if (!path)
++        return 0;
++    snprintf(out, size, "%s", path.UTF8String);
++    return 1;
++}
+ void mtlr_load_shaders(const char *path, const Sm3ShaderInfo *table, int count) {
+     if (!active)
+         return;
+@@ -164,10 +172,10 @@ static int feat2(uint32_t flag) {   // rt_game.features2 (rt32.h RT_F2_*)
+ // attribute scales as a float4 per input (sm3msl scale_inputs; a float each before, which scaled the z and w that
+ // Metal fills in for a SHORT2): a shader cached under the old name has the old signature and would read the scales
+ // wrongly, so the folder has a new name and those shaders are converted again. It is apart for each precision too, so
+-// a game that changes RT_F_PP_FULL never reads the other kind: full precision is shader_cache_v4, 16-bit (the
+-// default) shader_cache_v4_pp16.
++// a game that changes RT_F_PP_FULL never reads the other kind: full precision is shader_cache_v5, 16-bit (the
++// default) shader_cache_v5_pp16.
+ static void shader_cache_dir(char *dir, size_t size) {
+-    snprintf(dir, size, "%s/shader_cache_v4%s", rt_data_dir, feat(RT_F_PP_FULL) ? "" : "_pp16");
++    snprintf(dir, size, "%s/shader_cache_v5%s", rt_data_dir, feat(RT_F_PP_FULL) ? "" : "_pp16");
+ }
+ static uint32_t shader_nconst(const Sm3ShaderInfo *shader, int stage) {
+     // trimmed uploads only with RT_F_METAL_STATE_CACHE; RT_METAL_FULL_CONSTS (measuring) turns them off
+@@ -357,8 +365,76 @@ static MTLCompileOptions *shader_compile_options(void) {
+ #endif
+     return options;
+ }
++// D3D9: a shader's own constants (def) take the place of the game's in those registers, for relative reads
++// (c[a0.x + n], c[aL + n]) too. The converted shaders read def'd registers as immediates when addressed directly but
++// read the constant buffer when indexed, so for shaders that do both the buffer gets the def'd values laid over it.
++// (MGR's rain: a quad corner table in def c0-c3, read as c[a0.x], fell on a view matrix: drops 90 times too big.)
++#define SHADER_DEFS_SLOTS 1024   // open addressing on the shader hash; only shaders that need it are entered
++#define SHADER_DEFS_MAX 32
++typedef struct {
++    uint32_t hash;   // 0: empty
++    int count;
++    uint16_t reg[SHADER_DEFS_MAX];
++    float value[SHADER_DEFS_MAX][4];
++} ShaderDefs;
++static ShaderDefs *shader_defs;   // SHADER_DEFS_SLOTS entries
++static pthread_mutex_t shader_defs_mutex = PTHREAD_MUTEX_INITIALIZER;
++enum { SM3_OP_DEF = 0x51, SM3_OP_DEFI = 0x30, SM3_OP_DEFB = 0x2F, SM3_OP_COMMENT = 0xFFFE, SM3_REG_CONST = 2,
++       SM3_ADDR_RELATIVE = 0x2000 };
++static int sm3_register_type(uint32_t token) {
++    return (int)(((token >> 28) & 7) | ((token >> 8) & 0x18));
++}
++static void record_shader_defs(uint32_t hash, const uint32_t *tokens, uint32_t ntokens) {
++    ShaderDefs defs = { .hash = hash };
++    int relative = 0;
++    for (uint32_t i = 1; i < ntokens && tokens[i] != 0x0000FFFFu;) {
++        uint32_t token = tokens[i], op = token & 0xFFFF, length = (token >> 24) & 0x0F;
++        if (op == SM3_OP_COMMENT) {
++            i += 1 + (token >> 16);
++            continue;
++        }
++        if (op == SM3_OP_DEF && i + 5 < ntokens && defs.count < SHADER_DEFS_MAX) {
++            defs.reg[defs.count] = (uint16_t)(tokens[i + 1] & 0x7FF);
++            memcpy(defs.value[defs.count], &tokens[i + 2], 16);
++            defs.count++;
++        } else if (op != SM3_OP_DEF && op != SM3_OP_DEFI && op != SM3_OP_DEFB) {
++            for (uint32_t k = 1; k <= length && i + k < ntokens; k++)
++                if ((tokens[i + k] & SM3_ADDR_RELATIVE) && sm3_register_type(tokens[i + k]) == SM3_REG_CONST)
++                    relative = 1;
++        }
++        i += 1 + length;
++    }
++    if (!defs.count || !relative)
++        return;
++    pthread_mutex_lock(&shader_defs_mutex);
++    if (!shader_defs)
++        shader_defs = calloc(SHADER_DEFS_SLOTS, sizeof *shader_defs);
++    for (uint32_t probe = 0; shader_defs && probe < SHADER_DEFS_SLOTS; probe++) {
++        ShaderDefs *slot = &shader_defs[(hash + probe) % SHADER_DEFS_SLOTS];
++        if (slot->hash == hash)
++            break;
++        if (!slot->hash) {
++            *slot = defs;
++            break;
++        }
++    }
++    pthread_mutex_unlock(&shader_defs_mutex);
++}
++static const ShaderDefs *find_shader_defs(uint32_t hash) {   // entries are never removed or moved
++    if (!shader_defs)
++        return NULL;
++    for (uint32_t probe = 0; probe < SHADER_DEFS_SLOTS; probe++) {
++        const ShaderDefs *slot = &shader_defs[(hash + probe) % SHADER_DEFS_SLOTS];
++        if (slot->hash == hash)
++            return slot;
++        if (!slot->hash)
++            return NULL;
++    }
++    return NULL;
++}
+ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens) {
+     uint32_t hash = sm3_hash(tokens, ntokens);
++    record_shader_defs(hash, tokens, ntokens);
+     if (!active || mtlr_shader_info(hash))
+         return hash;
+     char cache_folder[1100];
+@@ -441,7 +517,7 @@ uint32_t mtlr_shader_add(const uint32_t *tokens, uint32_t ntokens) {
+         }
+     }
+     pthread_mutex_unlock(&shaders_mutex);
+-    // shader_cache_v4/shaders_*.metallib (sm3msl.mk: make shader-cache-lib) hold the cached shaders compiled offline (in
++    // shader_cache_v5/shaders_*.metallib (sm3msl.mk: make shader-cache-lib) hold the cached shaders compiled offline (in
+     // batches: one library of 10000 shaders takes metallib hours to link): taken from there, a shader costs no Metal
+     // compile at all.
+     static NSMutableDictionary<NSString *, id<MTLLibrary>> *cache_libs;
+@@ -1773,6 +1849,7 @@ void mtlr_wait_idle(void) {
+ }
+ 
+ // ---------------- state ----------------
++static int draw_is_points;   // the draw being prepared is a point list (point sprites apply)
+ typedef struct {
+     uint32_t addr, stride, rate;
+ } Stream;
+@@ -1793,6 +1870,7 @@ static struct {
+     int consts_dirty[2];
+     int consts_lo[2];   // the lowest register changed since the last upload (INT32_MAX: none)
+     int alpha_func, alpha_ref;
++    Sm3PointArgs points;   // is_point_sprite: the render state; the draw's own value also needs a point list
+     uint32_t bools[2][16];
+     Stream streams[16];
+     uint32_t index_addr;
+@@ -1841,6 +1919,9 @@ void mtlr_set_consts(int stage, int first, const float *values, int count) {
+ void mtlr_set_bools(int stage, const uint32_t b[16]) {
+     memcpy(bound.bools[stage], b, sizeof bound.bools[stage]);
+ }
++void mtlr_set_points(int sprite, float size, float size_min, float size_max) {
++    bound.points = (Sm3PointArgs){ (uint32_t)(sprite != 0), size, size_min, size_max };
++}
+ void mtlr_set_alpha_test(int func, int ref) {
+     bound.alpha_func = func;
+     bound.alpha_ref = ref;
+@@ -2313,7 +2394,7 @@ void mtlr_prewarm(void) {
+     rt_log("[mtl] building %d recorded pipelines in the background (%d skipped)", queued, skipped);
+ }
+ 
+-// shaders seen in earlier runs (<data dir>/shaders): converted (or read from shader_cache_v4) and compiled now, on a
++// shaders seen in earlier runs (<data dir>/shaders): converted (or read from shader_cache_v5) and compiled now, on a
+ // background thread, then the pipelines recorded by earlier runs are built from them.
+ #include <dirent.h>
+ // Shaders converted while the game ran that no cache library has yet (new materials, a new map) are compiled into
+@@ -2789,6 +2870,7 @@ static struct {
+     int at_set;
+     Sm3AlphaTest at;
+     uint8_t clip_set[2], point_set[2];
++    Sm3PointArgs point_args[2];
+     uint32_t texk[2][16];   // texture handle * 2 + sRGB view, + 1 (0: nothing set)
+     uint8_t samp_set[2][16];
+     MtlSampler samp[2][16];
+@@ -3802,7 +3884,16 @@ static void bind_stage_floats(int stage, const Sm3ShaderInfo *shader) {
+     static __unsafe_unretained id<MTLBuffer> last_ring[2];
+     uint32_t count = shader_nconst(shader, stage);
+     uint32_t offset;
+-    if (!ec_off() && last_ring[stage] == rings[ring_frame] && last_count[stage] >= count &&
++    const ShaderDefs *defs = find_shader_defs(shader->hash);
++    if (defs) {   // the game's constants with the shader's def'd ones laid over them, for this shader only
++        float laid[256 * 4];
++        memcpy(laid, bound.consts[stage], count * 16);
++        for (int i = 0; i < defs->count; i++)
++            if (defs->reg[i] < count)
++                memcpy(&laid[defs->reg[i] * 4], defs->value[i], 16);
++        offset = ring_put(laid, count * 16);
++        last_count[stage] = 0;   // the next shader doesn't reuse this copy
++    } else if (!ec_off() && last_ring[stage] == rings[ring_frame] && last_count[stage] >= count &&
+         bound.consts_lo[stage] >= (int)count)
+         offset = last_offset[stage];
+     else {
+@@ -3861,8 +3952,11 @@ static void bind_stage_constants(int stage, const Sm3ShaderInfo *shader) {
+             [encoder setVertexBytes:&planes length:sizeof planes atIndex:SM3_BUFFER_BASE + SM3_CBV_CLIP_PLANES];
+         ec.clip_set[stage] = 1;
+     }
+-    if ((shader->cbv_mask & (1 << SM3_CBV_POINT_ARGS)) && !ec.point_set[stage]) {
+-        Sm3PointArgs point_args = { 0, 1, 1, 64 };
++    Sm3PointArgs point_args = bound.points;
++    point_args.is_point_sprite = point_args.is_point_sprite && draw_is_points;
++    if ((shader->cbv_mask & (1 << SM3_CBV_POINT_ARGS)) &&
++        (!ec.point_set[stage] || memcmp(&ec.point_args[stage], &point_args, sizeof point_args))) {
++        ec.point_args[stage] = point_args;
+         if (stage)
+             [encoder setFragmentBytes:&point_args
+                                length:sizeof point_args
+@@ -4002,6 +4096,7 @@ static uint64_t draw_ns_take(void) {
+     return total;
+ }
+ void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
++    draw_is_points = prim == MTLPrimitiveTypePoint;
+     draw_first = first;
+     draw_count = count;
+     draw_indexed = 0;
+@@ -4015,6 +4110,7 @@ void mtlr_draw(int prim, uint32_t first, uint32_t count, uint32_t inst) {
+         draw_ns += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - started;
+ }
+ void mtlr_draw_indexed(int prim, uint32_t first, uint32_t count, int32_t base, uint32_t inst) {
++    draw_is_points = prim == MTLPrimitiveTypePoint;
+     draw_indexed = 1;
+     uint64_t started = draw_time_on() ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;
+     if (!count || !bound.index_addr || !prepare_draw())
+diff --git a/win32/runtime/rt32.c b/win32/runtime/rt32.c
+index c107d65..bf429a2 100644
+--- a/win32/runtime/rt32.c
++++ b/win32/runtime/rt32.c
+@@ -790,6 +790,15 @@ void guest_backtrace(CPU *c) {
+     fprintf(stderr, "[rt]   in %s  eax=%08x ecx=%08x edx=%08x ebx=%08x esp=%08x ebp=%08x esi=%08x edi=%08x\n",
+             func_name(c->fn, name_buffer, sizeof name_buffer), c->eax, c->ecx, c->edx, c->ebx, c->esp, c->ebp, c->esi,
+             c->edi);
++    fprintf(stderr, "[rt]   thread %u stack 0x%x-0x%x fsbase 0x%x\n", c->thread ? ((RtThread *)c->thread)->tid : 0, c->stack_lo, c->stack_hi, c->fsbase);
++    // esp can be off the thread's stack after a stack overflow or a bad restore: the return addresses still on it
++    fprintf(stderr, "[rt]   real stack:");
++    for (uint32_t slot = c->stack_hi - 4; slot >= c->stack_hi - 0x3000; slot -= 4) {
++        uint32_t value = rd32(slot);
++        if (value >= gimage_base + 0x1000 && value < gimage_base + gimage_size)
++            fprintf(stderr, " %x:%s", slot, func_name(value, name_buffer, sizeof name_buffer));
++    }
++    fprintf(stderr, "\n");
+     fprintf(stderr, "[rt]   stack:");
+     for (int k = 0; k < 24; k++) {
+         uint32_t slot = c->esp + 4 * k;
+diff --git a/win32/runtime/rt32.h b/win32/runtime/rt32.h
+index 1f26f43..23da9c1 100644
+--- a/win32/runtime/rt32.h
++++ b/win32/runtime/rt32.h
+@@ -202,6 +202,7 @@ void rt_dinput_queue_key_event(uint8_t dik, int down);
+ #define RT_F2_CURSOR_ON_ACTIVATE  (1u << 12)   // cocoa: the game's cursor state is applied again when the app comes
+                                                // to the front
+ #define RT_F2_STEAM_INTERFACES    (1u << 13)   // steam32: ISteamClient's GetISteam* calls return the interfaces
++#define RT_F2_XAUDIO2_7_COM       (1u << 14)   // CoCreateInstance gives XAudio2 2.7 (the DirectX SDK of June 2010)
+ extern RtGame32 rt_game;
+ 
+ // paths: Windows path in the game -> host path (backslashes, drive letters, the save folder)
+diff --git a/win32/runtime/xaudio2_9.c b/win32/runtime/xaudio2_9.c
+index 2a844aa..948547a 100644
+--- a/win32/runtime/xaudio2_9.c
++++ b/win32/runtime/xaudio2_9.c
+@@ -99,6 +99,7 @@ typedef struct Voice {
+ } Voice;
+ typedef struct {
+     ComObj base;
++    int is_v27;   // made through CoCreateInstance(CLSID_XAudio2 2.7): its voices get the 2.7 vtables
+ } Engine;
+ 
+ static pthread_mutex_t voices_mutex = PTHREAD_MUTEX_INITIALIZER;
+@@ -821,6 +822,63 @@ static ComClass source_cls = { "IXAudio2SourceVoice", sizeof source_m / sizeof *
+ static ComClass submix_cls = { "IXAudio2SubmixVoice", sizeof submix_m / sizeof *submix_m, submix_m, 0, NULL };
+ static ComClass master_cls = { "IXAudio2MasteringVoice", sizeof master_m / sizeof *master_m, master_m, 0, NULL };
+ 
++// ---------------- XAudio2 2.7 (the DirectX SDK of June 2010, made through COM) ----------------
++// The voices differ from 2.9 in two methods: XAUDIO2_VOICE_DETAILS has no ActiveFlags, and GetState takes no Flags.
++// The mastering voice has no GetChannelMask.
++#define DETAILS27_INPUT_CHANNELS 4
++#define DETAILS27_INPUT_RATE 8
++static uint32_t v27_GetVoiceDetails(CPU *c, ComObj *self, const ComMethod *m) {
++    if (M(1)) {
++        wr32(M(1) + DETAILS_CREATION_FLAGS, V->flags);
++        wr32(M(1) + DETAILS27_INPUT_CHANNELS, V->channels);
++        wr32(M(1) + DETAILS27_INPUT_RATE, V->rate);
++    }
++    return S_OK;
++}
++static uint32_t s27_GetState(CPU *c, ComObj *self, const ComMethod *m) {
++    if (!M(1))
++        return S_OK;
++    pthread_mutex_lock(&voices_mutex);
++    Voice *voice = V;
++    wr32(M(1) + STATE_CURRENT_CONTEXT, voice->queued_count ? voice->queue[0].context : 0);
++    wr32(M(1) + STATE_BUFFERS_QUEUED, (uint32_t)voice->queued_count);
++    wr64(M(1) + STATE_SAMPLES_PLAYED, voice->played);
++    pthread_mutex_unlock(&voices_mutex);
++    return S_OK;
++}
++#define VOICE_METHODS_27                                                                                               \
++    { "GetVoiceDetails", 2, v27_GetVoiceDetails, 0, 0, 0 }, { "SetOutputVoices", 2, v_SetOutputVoices, 0, 0, 0 },      \
++        { "SetEffectChain", 2, v_ok, 0, 0, 0 }, { "EnableEffect", 3, v_ok, 0, 0, 0 },                                  \
++        { "DisableEffect", 3, v_ok, 0, 0, 0 }, { "GetEffectState", 3, v_GetEffectState, 0, 0, 0 },                     \
++        { "SetEffectParameters", 5, v_ok, 0, 0, 0 }, { "GetEffectParameters", 4, v_ok, 0, 0, 0 },                      \
++        { "SetFilterParameters", 3, v_ok, 0, 0, 0 }, { "GetFilterParameters", 2, v_GetFilterParameters, 0, 0, 0 },     \
++        { "SetOutputFilterParameters", 4, v_ok, 0, 0, 0 },                                                             \
++        { "GetOutputFilterParameters", 3, v_GetOutputFilterParameters, 0, 0, 0 },                                      \
++        { "SetVolume", 3, v_SetVolume, 0, 0, 0 }, { "GetVolume", 2, v_GetVolume, 0, 0, 0 },                            \
++        { "SetChannelVolumes", 4, v_SetChannelVolumes, 0, 0, 0 },                                                      \
++        { "GetChannelVolumes", 3, v_GetChannelVolumes, 0, 0, 0 },                                                      \
++        { "SetOutputMatrix", 6, v_SetOutputMatrix, 0, 0, 0 }, { "GetOutputMatrix", 5, v_GetOutputMatrix, 0, 0, 0 },    \
++        { "DestroyVoice", 1, v_DestroyVoice, 0, 0, 0 }
++static const ComMethod source27_m[] = { VOICE_METHODS_27,
++                                        { "Start", 3, s_Start, 0, 0, 0 },
++                                        { "Stop", 3, s_Stop, 0, 0, 0 },
++                                        { "SubmitSourceBuffer", 3, s_SubmitSourceBuffer, 0, 0, 0 },
++                                        { "FlushSourceBuffers", 1, s_FlushSourceBuffers, 0, 0, 0 },
++                                        { "Discontinuity", 1, v_ok, 0, 0, 0 },
++                                        { "ExitLoop", 2, s_ExitLoop, 0, 0, 0 },
++                                        { "GetState", 2, s27_GetState, 0, 0, 0 },
++                                        { "SetFrequencyRatio", 3, s_SetFrequencyRatio, 0, 0, 0 },
++                                        { "GetFrequencyRatio", 2, s_GetFrequencyRatio, 0, 0, 0 },
++                                        { "SetSourceSampleRate", 2, s_SetSourceSampleRate, 0, 0, 0 } };
++static const ComMethod voice27_m[] = { VOICE_METHODS_27 };
++static ComClass source27_cls = { "IXAudio2SourceVoice (2.7)", sizeof source27_m / sizeof *source27_m, source27_m, 0,
++                                 NULL };
++static ComClass submix27_cls = { "IXAudio2SubmixVoice (2.7)", sizeof voice27_m / sizeof *voice27_m, voice27_m, 0,
++                                 NULL };
++static ComClass master27_cls = { "IXAudio2MasteringVoice (2.7)", sizeof voice27_m / sizeof *voice27_m, voice27_m, 0,
++                                 NULL };
++#define ENGINE_IS_V27(self) (((Engine *)(self))->is_v27)
++
+ static Voice *new_voice(int kind, uint32_t channels, uint32_t rate, uint32_t flags, const ComClass *cls, uint32_t out) {
+     Voice *voice = calloc(1, sizeof *voice);
+     voice->kind = kind;
+@@ -883,7 +941,7 @@ static uint32_t e_CreateSourceVoice(CPU *c, ComObj *self, const ComMethod *m) {
+         tag = subformat == WAVE_FORMAT_IEEE_FLOAT ? WAVE_FORMAT_IEEE_FLOAT : subformat;
+         is_float = subformat == WAVE_FORMAT_IEEE_FLOAT;
+     }
+-    Voice *voice = new_voice(V_SOURCE, channels, rate, M(3), &source_cls, M(1));
++    Voice *voice = new_voice(V_SOURCE, channels, rate, M(3), ENGINE_IS_V27(self) ? &source27_cls : &source_cls, M(1));
+     voice->tag = tag;
+     voice->bits = bits;
+     voice->block_align = align;
+@@ -910,7 +968,7 @@ static uint32_t e_CreateSourceVoice(CPU *c, ComObj *self, const ComMethod *m) {
+ static uint32_t e_CreateSubmixVoice(CPU *c, ComObj *self, const ComMethod *m) {
+     if (!M(1))
+         return E_INVALIDARG;
+-    Voice *voice = new_voice(V_SUBMIX, M(2), M(3), M(4), &submix_cls, M(1));
++    Voice *voice = new_voice(V_SUBMIX, M(2), M(3), M(4), ENGINE_IS_V27(self) ? &submix27_cls : &submix_cls, M(1));
+     voice->stage = M(5);
+     parse_sends(voice, M(6));
+     return S_OK;
+@@ -919,7 +977,8 @@ static uint32_t e_CreateSubmixVoice(CPU *c, ComObj *self, const ComMethod *m) {
+ static uint32_t e_CreateMasteringVoice(CPU *c, ComObj *self, const ComMethod *m) {
+     if (!M(1))
+         return E_INVALIDARG;
+-    Voice *voice = new_voice(V_MASTER, M(2) ? M(2) : 2, M(3) ? M(3) : RATE, M(4), &master_cls, M(1));
++    Voice *voice = new_voice(V_MASTER, M(2) ? M(2) : 2, M(3) ? M(3) : RATE, M(4),
++                             ENGINE_IS_V27(self) ? &master27_cls : &master_cls, M(1));
+     master = voice;
+     start_audio();
+     return S_OK;
+@@ -954,6 +1013,76 @@ static const ComMethod engine_m[] = {
+ };
+ static ComClass engine_cls = { "IXAudio2", sizeof engine_m / sizeof *engine_m, engine_m, 0, NULL };
+ 
++// 2.7 engine: GetDeviceCount, GetDeviceDetails and Initialize after IUnknown; the mastering voice takes a device index
++// (one device: the Mac's output, reported as 48 kHz stereo float)
++#define DEVICE27_DISPLAY_NAME 512
++#define DEVICE27_ROLE 1024
++#define DEVICE27_FORMAT 1028
++#define DEVICE27_SIZE 1068
++#define DEVICE27_ROLE_GLOBAL_DEFAULT 0xF
++static uint32_t e27_GetDeviceCount(CPU *c, ComObj *self, const ComMethod *m) {
++    if (M(1))
++        wr32(M(1), 1);
++    return S_OK;
++}
++static void write_wide(uint32_t at, const char *text) {
++    for (uint32_t i = 0; text[i]; i++)
++        wr16(at + 2 * i, (uint8_t)text[i]);
++}
++static uint32_t e27_GetDeviceDetails(CPU *c, ComObj *self, const ComMethod *m) {
++    uint32_t details = M(2);
++    if (M(1) != 0 || !details)
++        return E_INVALIDARG;
++    memset(G2H(details), 0, DEVICE27_SIZE);
++    write_wide(details, "mac-default-output");
++    write_wide(details + DEVICE27_DISPLAY_NAME, "Mac audio output");
++    wr32(details + DEVICE27_ROLE, DEVICE27_ROLE_GLOBAL_DEFAULT);
++    uint32_t format = details + DEVICE27_FORMAT;   // WAVEFORMATEXTENSIBLE, IEEE float stereo
++    static const uint8_t subtype_float[16] = { 3, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71 };
++    wr16(format + WAVEFORMAT_TAG, WAVE_FORMAT_EXTENSIBLE);
++    wr16(format + WAVEFORMAT_CHANNELS, 2);
++    wr32(format + WAVEFORMAT_RATE, RATE);
++    wr32(format + 8, RATE * 8);   // nAvgBytesPerSec
++    wr16(format + WAVEFORMAT_BLOCK_ALIGN, 8);
++    wr16(format + WAVEFORMAT_BITS, 32);
++    wr16(format + WAVEFORMAT_EXTRA_SIZE, WAVEFORMATEXTENSIBLE_EXTRA);
++    wr16(format + 18, 32);   // wValidBitsPerSample
++    wr32(format + 20, 3);    // dwChannelMask: front left | front right
++    memcpy(G2H(format + WAVEFORMAT_SUBFORMAT), subtype_float, sizeof subtype_float);
++    return S_OK;
++}
++static const ComMethod engine27_m[] = {
++    { "QueryInterface", 3, e_QueryInterface, 0, 0, 0 },
++    { "AddRef", 1, com_AddRef, 0, 0, 0 },
++    { "Release", 1, com_Release, 0, 0, 0 },
++    { "GetDeviceCount", 2, e27_GetDeviceCount, 0, 0, 0 },
++    { "GetDeviceDetails", 3, e27_GetDeviceDetails, 0, 0, 0 },
++    { "Initialize", 3, v_ok, 0, 0, 0 },
++    { "RegisterForCallbacks", 2, e_RegisterForCallbacks, 0, 0, 0 },
++    { "UnregisterForCallbacks", 2, e_UnregisterForCallbacks, 0, 0, 0 },
++    { "CreateSourceVoice", 8, e_CreateSourceVoice, 0, 0, 0 },
++    { "CreateSubmixVoice", 8, e_CreateSubmixVoice, 0, 0, 0 },
++    { "CreateMasteringVoice", 7, e_CreateMasteringVoice, 0, 0, 0 },
++    { "StartEngine", 1, e_StartEngine, 0, 0, 0 },
++    { "StopEngine", 1, e_StopEngine, 0, 0, 0 },
++    { "CommitChanges", 2, v_ok, 0, 0, 0 },
++    { "GetPerformanceData", 2, e_GetPerformanceData, 0, 0, 0 },
++    { "SetDebugConfiguration", 3, v_ok, 0, 0, 0 },
++};
++static ComClass engine27_cls = { "IXAudio2 (2.7)", sizeof engine27_m / sizeof *engine27_m, engine27_m, 0, NULL };
++
++// CoCreateInstance(CLSID_XAudio2 / CLSID_XAudio2_Debug of 2.7) with RT_F2_XAUDIO2_7_COM: the engine for *out
++uint32_t rt_xaudio2_7_create(uint32_t out) {
++    if (!out)
++        return E_INVALIDARG;
++    Engine *engine = calloc(1, sizeof *engine);
++    engine->is_v27 = 1;
++    wr32(out, com_wrap(&engine->base, &engine27_cls));
++    if (rt_verbose)
++        rt_log("[xaudio2] XAudio2 2.7 (COM) -> 0x%x", rd32(out));
++    return S_OK;
++}
++
+ // effect objects (CreateAudioReverb / CreateAudioVolumeMeter): pass-through, IUnknown only
+ static const ComMethod fx_m[] = { COM_IUNKNOWN };
+ static ComClass fx_cls = { "XAPO (pass-through)", 3, fx_m, 0, NULL };
+diff --git a/win32/sm3msl.mk b/win32/sm3msl.mk
+index 252eabf..682da67 100644
+--- a/win32/sm3msl.mk
++++ b/win32/sm3msl.mk
+@@ -59,12 +59,12 @@ shaders: shaders-src
+ 	xcrun -sdk macosx metallib $(SHADER_OUT)/air/*.air -o $(SHADER_OUT)/shaders.metallib
+ 	@echo "$$(ls $(SHADER_OUT)/air | wc -l | tr -d ' ') shaders -> $(SHADER_OUT)/shaders.metallib"
+ 
+-# shader-cache-lib: compile the shaders a game converted while running (<data dir>/shader_cache_v4/*.metal, from
+-# mtlr_shader_add) into shader_cache_v4/shaders_*.metallib, which the runtime then uses instead of compiling Metal
++# shader-cache-lib: compile the shaders a game converted while running (<data dir>/shader_cache_v5/*.metal, from
++# mtlr_shader_add) into shader_cache_v5/shaders_*.metallib, which the runtime then uses instead of compiling Metal
+ # source (needs Apple's Metal Toolchain: xcrun metal). Only new or changed shaders are recompiled. Linked in batches of
+ # 250: metallib slows down badly with thousands of inputs (10000: hours).
+ # the runtime's folder for the game's precision (mtl_render.m shader_cache_dir): SM3_PP_FULL = 1 matches RT_F_PP_FULL
+-SHADER_CACHE ?= $(HOME)/Library/Application Support/$(APP_NAME)/shader_cache_v4$(if $(filter 1,$(SM3_PP_FULL)),,_pp16)
++SHADER_CACHE ?= $(HOME)/Library/Application Support/$(APP_NAME)/shader_cache_v5$(if $(filter 1,$(SM3_PP_FULL)),,_pp16)
+ shader-cache-lib:
+ 	@cd "$(SHADER_CACHE)" && mkdir -p air && ls | sed -n 's/\.metal$$//p' > air/list.txt && \
+ 	    xargs -P $$(sysctl -n hw.ncpu) -I{} sh -c 'test air/{}.air -nt {}.metal || xcrun -sdk macosx metal $(METAL_FLAGS) -c {}.metal -o air/{}.air' < air/list.txt && \
+diff --git a/win32/tools/sm3msl/sm3msl.cpp b/win32/tools/sm3msl/sm3msl.cpp
+index b408cc3..fe1abfb 100644
+--- a/win32/tools/sm3msl/sm3msl.cpp
++++ b/win32/tools/sm3msl/sm3msl.cpp
+@@ -203,6 +203,13 @@ bool convert(const std::vector<uint32_t> &tokens, Info &info, std::string &msl,
+         }
+         compiler.rename_entry_point(entry_points[0].name, info.name, entry_points[0].execution_model);
+         msl = compiler.compile();
++        // SPIRV-Cross keeps exact multiplies (NoContraction) apart with [[clang::optnone]] helpers (spvFMul ...), and
++        // optnone also stops them being inlined: every dp4 became a real function call on the GPU, which made most
++        // pixel shaders many times slower. Inlined, their explicit fma(a, b, -0.0) still isn't fused with what follows.
++        static const std::string optnone = "[[clang::optnone]]";
++        static const std::string inlined = "static inline __attribute__((always_inline))";
++        for (size_t at = msl.find(optnone); at != std::string::npos; at = msl.find(optnone, at + inlined.size()))
++            msl.replace(at, optnone.size(), inlined);
+         auto resources = compiler.get_shader_resources();
+         for (auto &buffer : resources.uniform_buffers) {
+             uint32_t binding = compiler.get_decoration(buffer.id, spv::DecorationBinding);
