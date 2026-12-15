@@ -19,7 +19,9 @@ Needs this exact exe (SHA-256)
 `7174741f46ab4c222304b0f1b9291a2281d53368016347e65d2ea404ff07ad34`
 
 The app ends up in `pc/build/`
-Saves: `~/Library/Application Support/mgr-pc-recomp/`
+Saves are shared with the Windows version (and Steam Cloud) when Steam has a Steam Play folder for it, like with NotProton
+Otherwise they go in `~/Library/Application Support/mgr-pc-recomp/MGR/`
+The save is backed up at each launch in `save-backups/` there, the last 10 are kept
 
 ## Layout
 
