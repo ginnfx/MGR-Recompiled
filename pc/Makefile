@@ -11,7 +11,7 @@ GAME_EXE  = orig.exe
 APP_NAME  = MGRPC
 APP_DISPLAY = MGR-PC
 BUNDLE_ID = com.mgr-recompiled.pc
-GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c src/steam_library.c src/shader_seed.c
+GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c ../common/steam_library.c src/shader_seed.c ../common/exe_check.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 # dxvk: the game's Direct3D 9 calls run on DXVK, for getting the game going; none: the project renders natively
@@ -28,6 +28,7 @@ APP_RESOURCES += $(BUILD)/shaders/shaders.metallib
 endif
 include $(FW)/win32/win32.mk
 # after the include: win32.mk sets CFLAGS only if it isn't set yet
+CFLAGS += -I../common
 ifneq ($(wildcard $(BUILD)/shaders/sm3_shaders.inc),)
 CFLAGS += -I$(BUILD)/shaders
 endif
@@ -49,16 +50,20 @@ test-saves:
 	$(BUILD)/test_saves
 .PHONY: test-saves
 
-# src/steam_library.c on its own, against a temporary Steam folder
-test-steam-library:
-	@mkdir -p $(BUILD)
-	$(CC) -Wall -Wextra -Isrc tests/test_steam_library.c src/steam_library.c -o $(BUILD)/test_steam_library
-	$(BUILD)/test_steam_library
-.PHONY: test-steam-library
-
 # src/shader_seed.c on its own, against a small archive built by the test
 test-shader-seed:
 	@mkdir -p $(BUILD)
 	$(CC) -Wall -Wextra -Isrc tests/test_shader_seed.c src/shader_seed.c -o $(BUILD)/test_shader_seed
 	$(BUILD)/test_shader_seed
 .PHONY: test-shader-seed
+
+# ../common (code shared with the 360 app), each file on its own
+test-common:
+	@mkdir -p $(BUILD)
+	$(CC) -Wall -Wextra -I../common ../common/tests/test_steam_library.c ../common/steam_library.c -o $(BUILD)/test_steam_library
+	$(BUILD)/test_steam_library
+	$(CC) -Wall -Wextra -I../common ../common/tests/test_exe_check.c ../common/exe_check.c -o $(BUILD)/test_exe_check
+	$(BUILD)/test_exe_check
+.PHONY: test-common
+
+
