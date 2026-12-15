@@ -3,17 +3,23 @@
 // usage: MGRPC [game folder | METAL GEAR RISING REVENGEANCE.exe] [--image orig.exe]
 //   game folder: the folder with METAL GEAR RISING REVENGEANCE.exe (or the exe in it). Default:
 //                MGRPC_GAME_DIR, else the first Steam library (steamapps/libraryfolders.vdf) with the game installed
-//   --image:     the executable to load; by default orig.exe in the app's Resources or next to this binary
+//   --image:     the executable to load; by default the game folder's own exe. Its SHA-256 must be MGR_PC_EXE_SHA256
+//                (the release this build was translated from); MGRPC_ANY_EXE=1 skips the check
 #include "rt32.h"
 #include "mtl_render.h"
+#include "exe_check.h"
+#include "mods.h"
+#include "pc_release.h"
 #include "saves.h"
 #include "shader_seed.h"
 #include "steam_library.h"
+#include <CoreFoundation/CoreFoundation.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 void rt_init(const char *image_path);
+void pace_trace_start(void);   // src/pace_trace.c, test only
 void rt_run(void);
 extern char rt_cmdline[1024];
 
@@ -59,7 +65,32 @@ static void prepare_shaders(void) {
         fprintf(stderr, "MGRPC: some game shaders could not be read; they are converted when first used\n");
 }
 
-static const char *const GAME_INSTALL_FOLDER = "METAL GEAR RISING REVENGEANCE";
+// A startup problem the player has to fix: in the log, and in an alert when started from Finder (no terminal)
+static void report_startup_error(const char *message) {
+    fprintf(stderr, "MGRPC: %s\n", message);
+    if (isatty(STDERR_FILENO))
+        return;
+    CFStringRef text = CFStringCreateWithCString(NULL, message, kCFStringEncodingUTF8);
+    CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, NULL, NULL, NULL,
+                                   CFSTR("Metal Gear Rising (PC) can't start"), text, NULL, NULL, NULL, NULL);
+    if (text)
+        CFRelease(text);
+}
+
+// 1 when the image is the supported release (or the check is turned off), else explains why on stderr
+static int image_is_supported(const char *image) {
+    if (getenv("MGRPC_ANY_EXE") || exe_check_matches(image, MGR_PC_EXE_SHA256))
+        return 1;
+    char actual[65] = "unreadable";
+    exe_check_sha256(image, actual, sizeof actual);
+    char message[1600];
+    snprintf(message, sizeof message,
+             "%s is not the release of the game this app supports (SHA-256 %s, expected %s). Update the game in Steam "
+             "or verify its files.",
+             image, actual, MGR_PC_EXE_SHA256);
+    report_startup_error(message);
+    return 0;
+}
 
 static void find_game_dir(const char *home) {
     const char *from_environment = getenv("MGRPC_GAME_DIR");
@@ -70,8 +101,8 @@ static void find_game_dir(const char *home) {
     // any Steam library (an external drive too), else the default library's place for the error message
     char steam[1100];
     snprintf(steam, sizeof steam, "%s/Library/Application Support/Steam", home);
-    if (!steam_library_find_game_from(steam, GAME_INSTALL_FOLDER, rt_game_dir, sizeof rt_game_dir))
-        snprintf(rt_game_dir, sizeof rt_game_dir, "%s/steamapps/common/%s", steam, GAME_INSTALL_FOLDER);
+    if (!steam_library_find_game_from(steam, MGR_PC_INSTALL_FOLDER, rt_game_dir, sizeof rt_game_dir))
+        snprintf(rt_game_dir, sizeof rt_game_dir, "%s/steamapps/common/%s", steam, MGR_PC_INSTALL_FOLDER);
 }
 
 int main(int argc, char **argv) {
@@ -87,8 +118,12 @@ int main(int argc, char **argv) {
     rt_log_to_file("MGRPC-recomp");   // started from Finder or Steam: ~/Library/Logs/MGRPC-recomp.log
     find_game_dir(home);
     if (!is_game_dir(rt_game_dir)) {
-        fprintf(stderr, "MGRPC: METAL GEAR RISING REVENGEANCE.exe was not found in %s (pass the game's folder)\n",
-                rt_game_dir);
+        char message[1300];
+        snprintf(message, sizeof message,
+                 "METAL GEAR RISING REVENGEANCE.exe was not found in %s. Install the game with Steam, or pass its "
+                 "folder.",
+                 rt_game_dir);
+        report_startup_error(message);
         return 1;
     }
 
@@ -100,6 +135,14 @@ int main(int argc, char **argv) {
         snprintf(absolute_image, sizeof absolute_image, "%s/%s", cwd, image);
         image = absolute_image;
     }
+
+    char game_exe[1200];
+    if (!image) {   // the player's own exe, read in place
+        snprintf(game_exe, sizeof game_exe, "%s/%s", rt_game_dir, MGR_PC_EXE);
+        image = game_exe;
+    }
+    if (!image_is_supported(image))
+        return 1;
 
     snprintf(rt_data_dir, sizeof rt_data_dir, "%s/Library/Application Support/mgr-pc-recomp", home);
     mkdir(rt_data_dir, 0755);
@@ -124,6 +167,8 @@ int main(int argc, char **argv) {
     }
     saves_prepare(rt_data_dir, rt_game_dir, rt_game.steam_app_id);
     prepare_shaders();
+    mods_setup();
+    pace_trace_start();
     mtlr_init();   // the Direct3D 9 device on Metal: before rt_init, which maps the guest window
     rt_init(image);
     rt_run();
