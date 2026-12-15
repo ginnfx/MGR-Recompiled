@@ -11,7 +11,7 @@ GAME_EXE  = orig.exe
 APP_NAME  = MGRPC
 APP_DISPLAY = MGR-PC
 BUNDLE_ID = com.mgr-recompiled.pc
-GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c
+GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 # dxvk: the game's Direct3D 9 calls run on DXVK, for getting the game going; none: the project renders natively
