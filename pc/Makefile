@@ -11,7 +11,7 @@ GAME_EXE  = orig.exe
 APP_NAME  = MGRPC
 APP_DISPLAY = MGR-PC
 BUNDLE_ID = com.mgr-recompiled.pc
-GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c
+GAME_SRC  = src/game.c src/win32_extra.c src/d3dx9_43.c src/d3dx9_constant_table.c src/crt_natives.c src/saves.c src/test_unlock.c src/steam_library.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 # dxvk: the game's Direct3D 9 calls run on DXVK, for getting the game going; none: the project renders natively
@@ -48,3 +48,10 @@ test-saves:
 	$(CC) -Wall -Wextra -Itests/stub -Isrc tests/test_saves.c src/saves.c -o $(BUILD)/test_saves
 	$(BUILD)/test_saves
 .PHONY: test-saves
+
+# src/steam_library.c on its own, against a temporary Steam folder
+test-steam-library:
+	@mkdir -p $(BUILD)
+	$(CC) -Wall -Wextra -Isrc tests/test_steam_library.c src/steam_library.c -o $(BUILD)/test_steam_library
+	$(BUILD)/test_steam_library
+.PHONY: test-steam-library

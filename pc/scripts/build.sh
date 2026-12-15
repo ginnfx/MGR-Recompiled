@@ -12,9 +12,17 @@ GAME_FILE="METAL GEAR RISING REVENGEANCE.exe"
 # SHA-256 of the release this project is written against; empty: any build is accepted
 GAME_SHA256="7174741f46ab4c222304b0f1b9291a2281d53368016347e65d2ea404ff07ad34"
 
+# every Steam library listed in libraryfolders.vdf ("path" lines), the default one first
 find_game() {
-    local candidate="$HOME/Library/Application Support/Steam/steamapps/common/METAL GEAR RISING REVENGEANCE"
-    [[ -f "$candidate/$GAME_FILE" ]] && echo "$candidate"
+    local steam="$HOME/Library/Application Support/Steam"
+    local library
+    { echo "$steam"; sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' \
+        "$steam/steamapps/libraryfolders.vdf" 2>/dev/null; } | while IFS= read -r library; do
+        if [[ -f "$library/steamapps/common/METAL GEAR RISING REVENGEANCE/$GAME_FILE" ]]; then
+            echo "$library/steamapps/common/METAL GEAR RISING REVENGEANCE"
+            break
+        fi
+    done
     return 0
 }
 GAME="${1:-$(find_game)}"

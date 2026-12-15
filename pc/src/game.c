@@ -2,11 +2,12 @@
 //
 // usage: MGRPC [game folder | METAL GEAR RISING REVENGEANCE.exe] [--image orig.exe]
 //   game folder: the folder with METAL GEAR RISING REVENGEANCE.exe (or the exe in it). Default:
-//                MGRPC_GAME_DIR, else the Steam library's steamapps/common/METAL GEAR RISING REVENGEANCE
+//                MGRPC_GAME_DIR, else the first Steam library (steamapps/libraryfolders.vdf) with the game installed
 //   --image:     the executable to load; by default orig.exe in the app's Resources or next to this binary
 #include "rt32.h"
 #include "mtl_render.h"
 #include "saves.h"
+#include "steam_library.h"
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -40,13 +41,19 @@ static void take_game_dir_argument(const char *argument) {
         snprintf(rt_game_dir, sizeof rt_game_dir, "%s", dir);
 }
 
+static const char *const GAME_INSTALL_FOLDER = "METAL GEAR RISING REVENGEANCE";
+
 static void find_game_dir(const char *home) {
     const char *from_environment = getenv("MGRPC_GAME_DIR");
     if (!rt_game_dir[0] && from_environment)
         snprintf(rt_game_dir, sizeof rt_game_dir, "%s", from_environment);
-    if (!rt_game_dir[0])
-        snprintf(rt_game_dir, sizeof rt_game_dir, "%s/Library/Application Support/Steam/steamapps/common/%s", home,
-                 "METAL GEAR RISING REVENGEANCE");
+    if (rt_game_dir[0])
+        return;
+    // any Steam library (an external drive too), else the default library's place for the error message
+    char steam[1100];
+    snprintf(steam, sizeof steam, "%s/Library/Application Support/Steam", home);
+    if (!steam_library_find_game_from(steam, GAME_INSTALL_FOLDER, rt_game_dir, sizeof rt_game_dir))
+        snprintf(rt_game_dir, sizeof rt_game_dir, "%s/steamapps/common/%s", steam, GAME_INSTALL_FOLDER);
 }
 
 int main(int argc, char **argv) {
