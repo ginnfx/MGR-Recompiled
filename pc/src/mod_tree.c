@@ -1,9 +1,11 @@
 #include "mod_tree.h"
+#include "cpk_patch.h"
 #include <dirent.h>
 #include <errno.h>
 #include <ftw.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -83,6 +85,28 @@ static int add_file(const char *merged_dir, const char *relative, const char *ho
     return symlink(host, path);
 }
 
+// Every CPK at the top of GameData with a replaced entry becomes a patched clone in the tree (cpk_patch.h).
+static void patch_archives(const ModOverlay *overlay, const char *game_data_dir, const char *merged_dir) {
+    DIR *dir = opendir(game_data_dir);
+    if (!dir)
+        return;
+    struct dirent *item;
+    while ((item = readdir(dir))) {
+        size_t length = strlen(item->d_name);
+        if (length < 4 || strcasecmp(item->d_name + length - 4, ".cpk"))
+            continue;
+        char from[PATH_SIZE], to[PATH_SIZE];
+        snprintf(from, sizeof from, "%s/%s", game_data_dir, item->d_name);
+        snprintf(to, sizeof to, "%s/%s", merged_dir, item->d_name);
+        int replaced = cpk_patch(overlay, from, to);
+        if (replaced > 0)
+            fprintf(stderr, "[mods] %s: %d files replaced\n", item->d_name, replaced);
+        else if (replaced < 0)
+            symlink(from, to);   // the game's own archive, unchanged
+    }
+    closedir(dir);
+}
+
 int mod_tree_build(const ModOverlay *overlay, const char *game_data_dir, const char *merged_dir) {
     if (remove_tree(merged_dir) || mkdir(merged_dir, 0755) || link_children(game_data_dir, merged_dir)) {
         fprintf(stderr, "[mods] can't build %s from %s: %s\n", merged_dir, game_data_dir, strerror(errno));
@@ -92,5 +116,6 @@ int mod_tree_build(const ModOverlay *overlay, const char *game_data_dir, const c
     for (size_t i = 0; mod_overlay_entry(overlay, i, &relative, &host); i++)
         if (add_file(merged_dir, relative, host))
             fprintf(stderr, "[mods] %s not used: %s\n", relative, strerror(errno));
+    patch_archives(overlay, game_data_dir, merged_dir);
     return 0;
 }
