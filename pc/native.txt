@@ -3,3 +3,5 @@
 # Example: 401000 N_my_function
 fdbd90 N_mgr_memmove   # memcpy (overlap-safe in MSVC's CRT too)
 fdc9f0 N_mgr_memmove   # memmove
+9c5130 N_mgr_chapter_cleared   # chapter cleared check (stage, difficulty), test unlock in src/test_unlock.c
+9c51b0 N_mgr_stage_reached     # stage reached check (stage, difficulty), test unlock in src/test_unlock.c
