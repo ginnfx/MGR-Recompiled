@@ -3,7 +3,7 @@
 # SDK boilerplate lives in generated/rexglue.cmake.
 
 cmake_minimum_required(VERSION 3.25)
-project(mgr LANGUAGES CXX)
+project(mgr LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -186,7 +186,7 @@ if(MGR_LOCALIZE_LEAF_REGISTERS)
 endif()
 
 
-target_include_directories(mgr PRIVATE src/thirdparty/mgrr_perf)
+target_include_directories(mgr PRIVATE src/thirdparty/mgrr_perf common)
 target_link_libraries(mgr PRIVATE "-framework CoreText" "-framework CoreGraphics"
                       "-framework CoreFoundation")
 execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -200,7 +200,7 @@ target_sources(mgr PRIVATE src/mgr_game_install.cpp src/mgr_disc_source.cpp src/
     src/mgr_setup_wizard_intro.cpp src/mgr_setup_wizard_game.cpp src/mgr_setup_wizard_dlc.cpp src/mgr_setup_wizard_space.cpp
     src/mgr_setup_wizard_install.cpp src/mgr_setup_wizard_result.cpp
     src/mgr_mods.cpp src/mgr_mods_paths.cpp src/mgr_mods_report.cpp src/mgr_modtools.cpp src/mgr_uninstall.cpp src/mgr_safe_files.cpp
-    src/mgr_image_mac.cpp src/mgr_first_run.cpp
+    src/mgr_image_mac.cpp src/mgr_first_run.cpp src/mgr_pc_game.cpp common/steam_library.c common/exe_check.c
     src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm src/mgr_achievements_menu_mac.mm src/mgr_display_mac.mm
     src/mgr_save_backup_mac.mm src/mgr_cursor_release_mac.mm)
 set_source_files_properties(src/mgr_setup_mac.mm src/mgr_modtools_mac.mm src/mgr_uninstall_mac.mm
