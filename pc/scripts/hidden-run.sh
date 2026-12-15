@@ -11,8 +11,12 @@ GAME="$HOME/Library/Application Support/Steam/steamapps/common/METAL GEAR RISING
 OUT="$ROOT/build/runs/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 echo "run folder: $OUT"
+# test runs never touch the real saves: their own folder, optionally seeded with a copy (TEST_SAVE=path/to/MGR.sav)
+TEST_SAVES="$ROOT/build/test-saves"
+mkdir -p "$TEST_SAVES/SaveData"
+if [[ -n "${TEST_SAVE:-}" ]]; then cp "$TEST_SAVE" "$TEST_SAVES/SaveData/MGR.sav"; fi
 run() {
-    env RT_BACKGROUND=1 RT_LOG_STDERR=1 RT_SHOT_DIR="$OUT" RT_SHOT_AT="$SHOTS" "$@" \
+    env MGRPC_SAVE_DIR="$TEST_SAVES" RT_BACKGROUND=1 RT_LOG_STDERR=1 RT_SHOT_DIR="$OUT" RT_SHOT_AT="$SHOTS" "$@" \
         "$ROOT/build/MGRPC" "$GAME" --image "$ROOT/orig.exe" > "$OUT/log.txt" 2>&1 &
     local pid=$!
     local waited=0
@@ -28,6 +32,6 @@ run() {
     fi
 }
 export -f run
-"$ROOT/../experiments/lock.sh" bash -c "$(declare -f run); ROOT='$ROOT' GAME='$GAME' OUT='$OUT' SHOTS='$SHOTS' SECONDS_LIMIT='$SECONDS_LIMIT' run $*"
+"$ROOT/../experiments/lock.sh" bash -c "$(declare -f run); ROOT='$ROOT' TEST_SAVES='$TEST_SAVES' GAME='$GAME' OUT='$OUT' SHOTS='$SHOTS' SECONDS_LIMIT='$SECONDS_LIMIT' run $*"
 tail -n 40 "$OUT/log.txt"
 ls "$OUT"

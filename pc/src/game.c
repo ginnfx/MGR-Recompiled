@@ -6,6 +6,7 @@
 //   --image:     the executable to load; by default orig.exe in the app's Resources or next to this binary
 #include "rt32.h"
 #include "mtl_render.h"
+#include "saves.h"
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -96,6 +97,7 @@ int main(int argc, char **argv) {
         perror("chdir");
         return 1;
     }
+    saves_prepare(rt_data_dir, rt_game_dir, rt_game.steam_app_id);
     mtlr_init();   // the Direct3D 9 device on Metal: before rt_init, which maps the guest window
     rt_init(image);
     rt_run();
